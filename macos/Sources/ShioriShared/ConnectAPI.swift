@@ -35,6 +35,8 @@ public final class ConnectAPI: Sendable {
 
         switch method {
         case "app.status": return try await unary(observation.getStatus)
+        case "updates.status": return try await unary(observation.getUpdateStatus)
+        case "updates.manage": return try await unary(observation.manageUpdate)
         case "providers.diagnostics": return try await unary(observation.getProviderDiagnostics)
         case "skills.list": return try await unary(observation.listSkills)
         case "models.list": return try await unary(observation.listModels)

@@ -349,3 +349,30 @@ func TestLegacyDeviceAndTargetAreDiscarded(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUpdateRPCScopes(t *testing.T) {
+	status := func(ctx context.Context, _ json.RawMessage) (any, *socketapi.Error) {
+		if CallerID(ctx) == "" {
+			t.Error("missing caller")
+		}
+		return map[string]any{"status": map[string]any{"phase": "idle", "granted": false, "bytes": int64(21)}}, nil
+	}
+	g, _, c := testGateway(t, socketapi.Methods{"updates.status": status, "updates.manage": status})
+	testPair(t, g, c)
+	var result struct {
+		Status struct {
+			Phase string
+			Bytes int64
+		}
+	}
+	if err := c.RPC(t.Context(), "updates.manage", map[string]string{"action": "check"}, &result); err != nil || result.Status.Phase != "idle" || result.Status.Bytes != 21 {
+		t.Fatal(err, result)
+	}
+	if err := g.Devices.SetScope(c.target.DeviceID, wire.ReadOnly); err != nil {
+		t.Fatal(err)
+	}
+	wantFailure(t, c.RPC(t.Context(), "updates.manage", nil, nil), "forbidden")
+	if err := c.RPC(t.Context(), "updates.status", nil, &result); err != nil {
+		t.Fatal(err)
+	}
+}

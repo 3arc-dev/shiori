@@ -22,6 +22,7 @@ type Settings struct {
 	Checks  string `json:"checks"`
 }
 type Status struct {
+	Granted bool `json:"granted"`
 	Settings
 	Installed string `json:"installed"`
 	Target    string `json:"target"`
@@ -38,6 +39,7 @@ type Status struct {
 	Message   string `json:"message"`
 }
 type operation struct {
+	Actor authority
 	Status
 	Asset                          release.Asset
 	Expiry                         time.Time
@@ -167,6 +169,14 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		return s, unmanaged
 	}
 	s.Installed = r.Asset.Tag
+	actor, _ := ctx.Value(actorKey{}).(authority)
+	if len(args) == 4 && args[0] == "update" && args[1] == "access" && actor.Device == "" {
+		err = i.access(args[2], args[3])
+		if err == nil {
+			s.Phase = "saved"
+		}
+		return s, err
+	}
 	if slices.Equal(args, []string{"update", "status"}) {
 		o, err := i.operation()
 		if err != nil {
@@ -280,6 +290,15 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if o.Settings != p || time.Now().After(o.Expiry) {
 			return s, stale
 		}
+		if actor.Device != "" {
+			if o.Actor.Device != "" && o.Actor.Device != actor.Device {
+				return s, invalid
+			}
+			o.Actor = actor
+			if err = i.save("operation", o); err != nil {
+				return s, err
+			}
+		}
 		if err = i.save("accepted", ""); err != nil {
 			return s, err
 		}
@@ -341,6 +360,6 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	s.ID = rand.Text()
 	s.Phase = "awaiting confirmation"
 	s.Message = "Install and restart the running desktop and daemon with shiori update confirm " + s.ID
-	o = operation{Status: s, Asset: a, Old: r, Expiry: time.Now().Add(24 * time.Hour)}
+	o = operation{Actor: actor, Status: s, Asset: a, Old: r, Expiry: time.Now().Add(24 * time.Hour)}
 	return s, i.save("operation", o)
 }

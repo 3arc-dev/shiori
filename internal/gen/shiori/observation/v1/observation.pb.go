@@ -1631,6 +1631,394 @@ func (x *WatchPullRequestUrls) GetItems() []string {
 	return nil
 }
 
+type GetUpdateStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetUpdateStatusRequest) Reset() {
+	*x = GetUpdateStatusRequest{}
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetUpdateStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetUpdateStatusRequest) ProtoMessage() {}
+
+func (x *GetUpdateStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetUpdateStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetUpdateStatusRequest) Descriptor() ([]byte, []int) {
+	return file_shiori_observation_v1_observation_proto_rawDescGZIP(), []int{27}
+}
+
+type GetUpdateStatusResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *UpdateStatus          `protobuf:"bytes,1,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetUpdateStatusResponse) Reset() {
+	*x = GetUpdateStatusResponse{}
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetUpdateStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetUpdateStatusResponse) ProtoMessage() {}
+
+func (x *GetUpdateStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetUpdateStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetUpdateStatusResponse) Descriptor() ([]byte, []int) {
+	return file_shiori_observation_v1_observation_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *GetUpdateStatusResponse) GetStatus() *UpdateStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type ManageUpdateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Action        *string                `protobuf:"bytes,1,opt,name=action,proto3,oneof" json:"action,omitempty"`
+	Version       *string                `protobuf:"bytes,2,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	Id            *string                `protobuf:"bytes,3,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	RequestId     *string                `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
+	WhenIdle      *bool                  `protobuf:"varint,5,opt,name=when_idle,json=whenIdle,proto3,oneof" json:"when_idle,omitempty"`
+	Open          *bool                  `protobuf:"varint,6,opt,name=open,proto3,oneof" json:"open,omitempty"`
+	Channel       *string                `protobuf:"bytes,7,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
+	Checks        *string                `protobuf:"bytes,8,opt,name=checks,proto3,oneof" json:"checks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManageUpdateRequest) Reset() {
+	*x = ManageUpdateRequest{}
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageUpdateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageUpdateRequest) ProtoMessage() {}
+
+func (x *ManageUpdateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageUpdateRequest.ProtoReflect.Descriptor instead.
+func (*ManageUpdateRequest) Descriptor() ([]byte, []int) {
+	return file_shiori_observation_v1_observation_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ManageUpdateRequest) GetAction() string {
+	if x != nil && x.Action != nil {
+		return *x.Action
+	}
+	return ""
+}
+
+func (x *ManageUpdateRequest) GetVersion() string {
+	if x != nil && x.Version != nil {
+		return *x.Version
+	}
+	return ""
+}
+
+func (x *ManageUpdateRequest) GetId() string {
+	if x != nil && x.Id != nil {
+		return *x.Id
+	}
+	return ""
+}
+
+func (x *ManageUpdateRequest) GetRequestId() string {
+	if x != nil && x.RequestId != nil {
+		return *x.RequestId
+	}
+	return ""
+}
+
+func (x *ManageUpdateRequest) GetWhenIdle() bool {
+	if x != nil && x.WhenIdle != nil {
+		return *x.WhenIdle
+	}
+	return false
+}
+
+func (x *ManageUpdateRequest) GetOpen() bool {
+	if x != nil && x.Open != nil {
+		return *x.Open
+	}
+	return false
+}
+
+func (x *ManageUpdateRequest) GetChannel() string {
+	if x != nil && x.Channel != nil {
+		return *x.Channel
+	}
+	return ""
+}
+
+func (x *ManageUpdateRequest) GetChecks() string {
+	if x != nil && x.Checks != nil {
+		return *x.Checks
+	}
+	return ""
+}
+
+type ManageUpdateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *UpdateStatus          `protobuf:"bytes,1,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManageUpdateResponse) Reset() {
+	*x = ManageUpdateResponse{}
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageUpdateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageUpdateResponse) ProtoMessage() {}
+
+func (x *ManageUpdateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageUpdateResponse.ProtoReflect.Descriptor instead.
+func (*ManageUpdateResponse) Descriptor() ([]byte, []int) {
+	return file_shiori_observation_v1_observation_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ManageUpdateResponse) GetStatus() *UpdateStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type UpdateStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Installed     *string                `protobuf:"bytes,1,opt,name=installed,proto3,oneof" json:"installed,omitempty"`
+	Target        *string                `protobuf:"bytes,2,opt,name=target,proto3,oneof" json:"target,omitempty"`
+	Phase         *string                `protobuf:"bytes,3,opt,name=phase,proto3,oneof" json:"phase,omitempty"`
+	Id            *string                `protobuf:"bytes,4,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	Channel       *string                `protobuf:"bytes,5,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
+	Checks        *string                `protobuf:"bytes,6,opt,name=checks,proto3,oneof" json:"checks,omitempty"`
+	Message       *string                `protobuf:"bytes,7,opt,name=message,proto3,oneof" json:"message,omitempty"`
+	Bytes         *int64                 `protobuf:"varint,8,opt,name=bytes,proto3,oneof" json:"bytes,omitempty"`
+	Total         *int64                 `protobuf:"varint,9,opt,name=total,proto3,oneof" json:"total,omitempty"`
+	Runs          *int64                 `protobuf:"varint,10,opt,name=runs,proto3,oneof" json:"runs,omitempty"`
+	Approvals     *int64                 `protobuf:"varint,11,opt,name=approvals,proto3,oneof" json:"approvals,omitempty"`
+	Queued        *int64                 `protobuf:"varint,12,opt,name=queued,proto3,oneof" json:"queued,omitempty"`
+	Open          *bool                  `protobuf:"varint,13,opt,name=open,proto3,oneof" json:"open,omitempty"`
+	WhenIdle      *bool                  `protobuf:"varint,14,opt,name=when_idle,json=whenIdle,proto3,oneof" json:"when_idle,omitempty"`
+	Withdrawn     *bool                  `protobuf:"varint,15,opt,name=withdrawn,proto3,oneof" json:"withdrawn,omitempty"`
+	Granted       *bool                  `protobuf:"varint,16,opt,name=granted,proto3,oneof" json:"granted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateStatus) Reset() {
+	*x = UpdateStatus{}
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateStatus) ProtoMessage() {}
+
+func (x *UpdateStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_observation_v1_observation_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateStatus.ProtoReflect.Descriptor instead.
+func (*UpdateStatus) Descriptor() ([]byte, []int) {
+	return file_shiori_observation_v1_observation_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *UpdateStatus) GetInstalled() string {
+	if x != nil && x.Installed != nil {
+		return *x.Installed
+	}
+	return ""
+}
+
+func (x *UpdateStatus) GetTarget() string {
+	if x != nil && x.Target != nil {
+		return *x.Target
+	}
+	return ""
+}
+
+func (x *UpdateStatus) GetPhase() string {
+	if x != nil && x.Phase != nil {
+		return *x.Phase
+	}
+	return ""
+}
+
+func (x *UpdateStatus) GetId() string {
+	if x != nil && x.Id != nil {
+		return *x.Id
+	}
+	return ""
+}
+
+func (x *UpdateStatus) GetChannel() string {
+	if x != nil && x.Channel != nil {
+		return *x.Channel
+	}
+	return ""
+}
+
+func (x *UpdateStatus) GetChecks() string {
+	if x != nil && x.Checks != nil {
+		return *x.Checks
+	}
+	return ""
+}
+
+func (x *UpdateStatus) GetMessage() string {
+	if x != nil && x.Message != nil {
+		return *x.Message
+	}
+	return ""
+}
+
+func (x *UpdateStatus) GetBytes() int64 {
+	if x != nil && x.Bytes != nil {
+		return *x.Bytes
+	}
+	return 0
+}
+
+func (x *UpdateStatus) GetTotal() int64 {
+	if x != nil && x.Total != nil {
+		return *x.Total
+	}
+	return 0
+}
+
+func (x *UpdateStatus) GetRuns() int64 {
+	if x != nil && x.Runs != nil {
+		return *x.Runs
+	}
+	return 0
+}
+
+func (x *UpdateStatus) GetApprovals() int64 {
+	if x != nil && x.Approvals != nil {
+		return *x.Approvals
+	}
+	return 0
+}
+
+func (x *UpdateStatus) GetQueued() int64 {
+	if x != nil && x.Queued != nil {
+		return *x.Queued
+	}
+	return 0
+}
+
+func (x *UpdateStatus) GetOpen() bool {
+	if x != nil && x.Open != nil {
+		return *x.Open
+	}
+	return false
+}
+
+func (x *UpdateStatus) GetWhenIdle() bool {
+	if x != nil && x.WhenIdle != nil {
+		return *x.WhenIdle
+	}
+	return false
+}
+
+func (x *UpdateStatus) GetWithdrawn() bool {
+	if x != nil && x.Withdrawn != nil {
+		return *x.Withdrawn
+	}
+	return false
+}
+
+func (x *UpdateStatus) GetGranted() bool {
+	if x != nil && x.Granted != nil {
+		return *x.Granted
+	}
+	return false
+}
+
 var File_shiori_observation_v1_observation_proto protoreflect.FileDescriptor
 
 const file_shiori_observation_v1_observation_proto_rawDesc = "" +
@@ -1833,10 +2221,83 @@ const file_shiori_observation_v1_observation_proto_rawDesc = "" +
 	"\n" +
 	"_truncated\",\n" +
 	"\x14WatchPullRequestUrls\x12\x14\n" +
-	"\x05items\x18\x01 \x03(\tR\x05items2\xbb\b\n" +
+	"\x05items\x18\x01 \x03(\tR\x05items\"\x18\n" +
+	"\x16GetUpdateStatusRequest\"f\n" +
+	"\x17GetUpdateStatusResponse\x12@\n" +
+	"\x06status\x18\x01 \x01(\v2#.shiori.observation.v1.UpdateStatusH\x00R\x06status\x88\x01\x01B\t\n" +
+	"\a_status\"\xdc\x02\n" +
+	"\x13ManageUpdateRequest\x12\x1b\n" +
+	"\x06action\x18\x01 \x01(\tH\x00R\x06action\x88\x01\x01\x12\x1d\n" +
+	"\aversion\x18\x02 \x01(\tH\x01R\aversion\x88\x01\x01\x12\x13\n" +
+	"\x02id\x18\x03 \x01(\tH\x02R\x02id\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"request_id\x18\x04 \x01(\tH\x03R\trequestId\x88\x01\x01\x12 \n" +
+	"\twhen_idle\x18\x05 \x01(\bH\x04R\bwhenIdle\x88\x01\x01\x12\x17\n" +
+	"\x04open\x18\x06 \x01(\bH\x05R\x04open\x88\x01\x01\x12\x1d\n" +
+	"\achannel\x18\a \x01(\tH\x06R\achannel\x88\x01\x01\x12\x1b\n" +
+	"\x06checks\x18\b \x01(\tH\aR\x06checks\x88\x01\x01B\t\n" +
+	"\a_actionB\n" +
+	"\n" +
+	"\b_versionB\x05\n" +
+	"\x03_idB\r\n" +
+	"\v_request_idB\f\n" +
+	"\n" +
+	"_when_idleB\a\n" +
+	"\x05_openB\n" +
+	"\n" +
+	"\b_channelB\t\n" +
+	"\a_checks\"c\n" +
+	"\x14ManageUpdateResponse\x12@\n" +
+	"\x06status\x18\x01 \x01(\v2#.shiori.observation.v1.UpdateStatusH\x00R\x06status\x88\x01\x01B\t\n" +
+	"\a_status\"\x99\x05\n" +
+	"\fUpdateStatus\x12!\n" +
+	"\tinstalled\x18\x01 \x01(\tH\x00R\tinstalled\x88\x01\x01\x12\x1b\n" +
+	"\x06target\x18\x02 \x01(\tH\x01R\x06target\x88\x01\x01\x12\x19\n" +
+	"\x05phase\x18\x03 \x01(\tH\x02R\x05phase\x88\x01\x01\x12\x13\n" +
+	"\x02id\x18\x04 \x01(\tH\x03R\x02id\x88\x01\x01\x12\x1d\n" +
+	"\achannel\x18\x05 \x01(\tH\x04R\achannel\x88\x01\x01\x12\x1b\n" +
+	"\x06checks\x18\x06 \x01(\tH\x05R\x06checks\x88\x01\x01\x12\x1d\n" +
+	"\amessage\x18\a \x01(\tH\x06R\amessage\x88\x01\x01\x12\x19\n" +
+	"\x05bytes\x18\b \x01(\x03H\aR\x05bytes\x88\x01\x01\x12\x19\n" +
+	"\x05total\x18\t \x01(\x03H\bR\x05total\x88\x01\x01\x12\x17\n" +
+	"\x04runs\x18\n" +
+	" \x01(\x03H\tR\x04runs\x88\x01\x01\x12!\n" +
+	"\tapprovals\x18\v \x01(\x03H\n" +
+	"R\tapprovals\x88\x01\x01\x12\x1b\n" +
+	"\x06queued\x18\f \x01(\x03H\vR\x06queued\x88\x01\x01\x12\x17\n" +
+	"\x04open\x18\r \x01(\bH\fR\x04open\x88\x01\x01\x12 \n" +
+	"\twhen_idle\x18\x0e \x01(\bH\rR\bwhenIdle\x88\x01\x01\x12!\n" +
+	"\twithdrawn\x18\x0f \x01(\bH\x0eR\twithdrawn\x88\x01\x01\x12\x1d\n" +
+	"\agranted\x18\x10 \x01(\bH\x0fR\agranted\x88\x01\x01B\f\n" +
+	"\n" +
+	"_installedB\t\n" +
+	"\a_targetB\b\n" +
+	"\x06_phaseB\x05\n" +
+	"\x03_idB\n" +
+	"\n" +
+	"\b_channelB\t\n" +
+	"\a_checksB\n" +
+	"\n" +
+	"\b_messageB\b\n" +
+	"\x06_bytesB\b\n" +
+	"\x06_totalB\a\n" +
+	"\x05_runsB\f\n" +
+	"\n" +
+	"_approvalsB\t\n" +
+	"\a_queuedB\a\n" +
+	"\x05_openB\f\n" +
+	"\n" +
+	"_when_idleB\f\n" +
+	"\n" +
+	"_withdrawnB\n" +
+	"\n" +
+	"\b_granted2\x96\n" +
+	"\n" +
 	"\x12ObservationService\x12d\n" +
 	"\vWatchEvents\x12).shiori.observation.v1.WatchEventsRequest\x1a*.shiori.observation.v1.WatchEventsResponse\x12^\n" +
-	"\tGetStatus\x12'.shiori.observation.v1.GetStatusRequest\x1a(.shiori.observation.v1.GetStatusResponse\x12\x85\x01\n" +
+	"\tGetStatus\x12'.shiori.observation.v1.GetStatusRequest\x1a(.shiori.observation.v1.GetStatusResponse\x12p\n" +
+	"\x0fGetUpdateStatus\x12-.shiori.observation.v1.GetUpdateStatusRequest\x1a..shiori.observation.v1.GetUpdateStatusResponse\x12g\n" +
+	"\fManageUpdate\x12*.shiori.observation.v1.ManageUpdateRequest\x1a+.shiori.observation.v1.ManageUpdateResponse\x12\x85\x01\n" +
 	"\x16GetProviderDiagnostics\x124.shiori.observation.v1.GetProviderDiagnosticsRequest\x1a5.shiori.observation.v1.GetProviderDiagnosticsResponse\x12a\n" +
 	"\n" +
 	"ListSkills\x12(.shiori.observation.v1.ListSkillsRequest\x1a).shiori.observation.v1.ListSkillsResponse\x12a\n" +
@@ -1860,7 +2321,7 @@ func file_shiori_observation_v1_observation_proto_rawDescGZIP() []byte {
 	return file_shiori_observation_v1_observation_proto_rawDescData
 }
 
-var file_shiori_observation_v1_observation_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_shiori_observation_v1_observation_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_shiori_observation_v1_observation_proto_goTypes = []any{
 	(*GetStatusRequest)(nil),               // 0: shiori.observation.v1.GetStatusRequest
 	(*GetStatusResponse)(nil),              // 1: shiori.observation.v1.GetStatusResponse
@@ -1889,7 +2350,12 @@ var file_shiori_observation_v1_observation_proto_goTypes = []any{
 	(*WatchEventsResponse)(nil),            // 24: shiori.observation.v1.WatchEventsResponse
 	(*WatchEvent)(nil),                     // 25: shiori.observation.v1.WatchEvent
 	(*WatchPullRequestUrls)(nil),           // 26: shiori.observation.v1.WatchPullRequestUrls
-	nil,                                    // 27: shiori.observation.v1.ListModelsResponse.ErrorsEntry
+	(*GetUpdateStatusRequest)(nil),         // 27: shiori.observation.v1.GetUpdateStatusRequest
+	(*GetUpdateStatusResponse)(nil),        // 28: shiori.observation.v1.GetUpdateStatusResponse
+	(*ManageUpdateRequest)(nil),            // 29: shiori.observation.v1.ManageUpdateRequest
+	(*ManageUpdateResponse)(nil),           // 30: shiori.observation.v1.ManageUpdateResponse
+	(*UpdateStatus)(nil),                   // 31: shiori.observation.v1.UpdateStatus
+	nil,                                    // 32: shiori.observation.v1.ListModelsResponse.ErrorsEntry
 }
 var file_shiori_observation_v1_observation_proto_depIdxs = []int32{
 	4,  // 0: shiori.observation.v1.GetProviderDiagnosticsResponse.providers:type_name -> shiori.observation.v1.ProviderDiagnostic
@@ -1899,36 +2365,42 @@ var file_shiori_observation_v1_observation_proto_depIdxs = []int32{
 	10, // 4: shiori.observation.v1.ListModelsResponse.agy:type_name -> shiori.observation.v1.ModelOption
 	10, // 5: shiori.observation.v1.ListModelsResponse.claude:type_name -> shiori.observation.v1.ModelOption
 	10, // 6: shiori.observation.v1.ListModelsResponse.cursor:type_name -> shiori.observation.v1.ModelOption
-	27, // 7: shiori.observation.v1.ListModelsResponse.errors:type_name -> shiori.observation.v1.ListModelsResponse.ErrorsEntry
+	32, // 7: shiori.observation.v1.ListModelsResponse.errors:type_name -> shiori.observation.v1.ListModelsResponse.ErrorsEntry
 	11, // 8: shiori.observation.v1.ModelOption.efforts:type_name -> shiori.observation.v1.EffortLevels
 	14, // 9: shiori.observation.v1.GetQuotaResponse.rows:type_name -> shiori.observation.v1.QuotaRow
 	25, // 10: shiori.observation.v1.WatchEventsResponse.events:type_name -> shiori.observation.v1.WatchEvent
 	26, // 11: shiori.observation.v1.WatchEvent.pr_urls:type_name -> shiori.observation.v1.WatchPullRequestUrls
-	23, // 12: shiori.observation.v1.ObservationService.WatchEvents:input_type -> shiori.observation.v1.WatchEventsRequest
-	0,  // 13: shiori.observation.v1.ObservationService.GetStatus:input_type -> shiori.observation.v1.GetStatusRequest
-	2,  // 14: shiori.observation.v1.ObservationService.GetProviderDiagnostics:input_type -> shiori.observation.v1.GetProviderDiagnosticsRequest
-	5,  // 15: shiori.observation.v1.ObservationService.ListSkills:input_type -> shiori.observation.v1.ListSkillsRequest
-	8,  // 16: shiori.observation.v1.ObservationService.ListModels:input_type -> shiori.observation.v1.ListModelsRequest
-	12, // 17: shiori.observation.v1.ObservationService.GetQuota:input_type -> shiori.observation.v1.GetQuotaRequest
-	15, // 18: shiori.observation.v1.ObservationService.WatchChanges:input_type -> shiori.observation.v1.WatchChangesRequest
-	17, // 19: shiori.observation.v1.ObservationService.Notify:input_type -> shiori.observation.v1.NotifyRequest
-	19, // 20: shiori.observation.v1.ObservationService.NotifySubsessionQueue:input_type -> shiori.observation.v1.NotifySubsessionQueueRequest
-	21, // 21: shiori.observation.v1.ObservationService.GetJudgeStatus:input_type -> shiori.observation.v1.GetJudgeStatusRequest
-	24, // 22: shiori.observation.v1.ObservationService.WatchEvents:output_type -> shiori.observation.v1.WatchEventsResponse
-	1,  // 23: shiori.observation.v1.ObservationService.GetStatus:output_type -> shiori.observation.v1.GetStatusResponse
-	3,  // 24: shiori.observation.v1.ObservationService.GetProviderDiagnostics:output_type -> shiori.observation.v1.GetProviderDiagnosticsResponse
-	6,  // 25: shiori.observation.v1.ObservationService.ListSkills:output_type -> shiori.observation.v1.ListSkillsResponse
-	9,  // 26: shiori.observation.v1.ObservationService.ListModels:output_type -> shiori.observation.v1.ListModelsResponse
-	13, // 27: shiori.observation.v1.ObservationService.GetQuota:output_type -> shiori.observation.v1.GetQuotaResponse
-	16, // 28: shiori.observation.v1.ObservationService.WatchChanges:output_type -> shiori.observation.v1.WatchChangesResponse
-	18, // 29: shiori.observation.v1.ObservationService.Notify:output_type -> shiori.observation.v1.NotifyResponse
-	20, // 30: shiori.observation.v1.ObservationService.NotifySubsessionQueue:output_type -> shiori.observation.v1.NotifySubsessionQueueResponse
-	22, // 31: shiori.observation.v1.ObservationService.GetJudgeStatus:output_type -> shiori.observation.v1.GetJudgeStatusResponse
-	22, // [22:32] is the sub-list for method output_type
-	12, // [12:22] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	31, // 12: shiori.observation.v1.GetUpdateStatusResponse.status:type_name -> shiori.observation.v1.UpdateStatus
+	31, // 13: shiori.observation.v1.ManageUpdateResponse.status:type_name -> shiori.observation.v1.UpdateStatus
+	23, // 14: shiori.observation.v1.ObservationService.WatchEvents:input_type -> shiori.observation.v1.WatchEventsRequest
+	0,  // 15: shiori.observation.v1.ObservationService.GetStatus:input_type -> shiori.observation.v1.GetStatusRequest
+	27, // 16: shiori.observation.v1.ObservationService.GetUpdateStatus:input_type -> shiori.observation.v1.GetUpdateStatusRequest
+	29, // 17: shiori.observation.v1.ObservationService.ManageUpdate:input_type -> shiori.observation.v1.ManageUpdateRequest
+	2,  // 18: shiori.observation.v1.ObservationService.GetProviderDiagnostics:input_type -> shiori.observation.v1.GetProviderDiagnosticsRequest
+	5,  // 19: shiori.observation.v1.ObservationService.ListSkills:input_type -> shiori.observation.v1.ListSkillsRequest
+	8,  // 20: shiori.observation.v1.ObservationService.ListModels:input_type -> shiori.observation.v1.ListModelsRequest
+	12, // 21: shiori.observation.v1.ObservationService.GetQuota:input_type -> shiori.observation.v1.GetQuotaRequest
+	15, // 22: shiori.observation.v1.ObservationService.WatchChanges:input_type -> shiori.observation.v1.WatchChangesRequest
+	17, // 23: shiori.observation.v1.ObservationService.Notify:input_type -> shiori.observation.v1.NotifyRequest
+	19, // 24: shiori.observation.v1.ObservationService.NotifySubsessionQueue:input_type -> shiori.observation.v1.NotifySubsessionQueueRequest
+	21, // 25: shiori.observation.v1.ObservationService.GetJudgeStatus:input_type -> shiori.observation.v1.GetJudgeStatusRequest
+	24, // 26: shiori.observation.v1.ObservationService.WatchEvents:output_type -> shiori.observation.v1.WatchEventsResponse
+	1,  // 27: shiori.observation.v1.ObservationService.GetStatus:output_type -> shiori.observation.v1.GetStatusResponse
+	28, // 28: shiori.observation.v1.ObservationService.GetUpdateStatus:output_type -> shiori.observation.v1.GetUpdateStatusResponse
+	30, // 29: shiori.observation.v1.ObservationService.ManageUpdate:output_type -> shiori.observation.v1.ManageUpdateResponse
+	3,  // 30: shiori.observation.v1.ObservationService.GetProviderDiagnostics:output_type -> shiori.observation.v1.GetProviderDiagnosticsResponse
+	6,  // 31: shiori.observation.v1.ObservationService.ListSkills:output_type -> shiori.observation.v1.ListSkillsResponse
+	9,  // 32: shiori.observation.v1.ObservationService.ListModels:output_type -> shiori.observation.v1.ListModelsResponse
+	13, // 33: shiori.observation.v1.ObservationService.GetQuota:output_type -> shiori.observation.v1.GetQuotaResponse
+	16, // 34: shiori.observation.v1.ObservationService.WatchChanges:output_type -> shiori.observation.v1.WatchChangesResponse
+	18, // 35: shiori.observation.v1.ObservationService.Notify:output_type -> shiori.observation.v1.NotifyResponse
+	20, // 36: shiori.observation.v1.ObservationService.NotifySubsessionQueue:output_type -> shiori.observation.v1.NotifySubsessionQueueResponse
+	22, // 37: shiori.observation.v1.ObservationService.GetJudgeStatus:output_type -> shiori.observation.v1.GetJudgeStatusResponse
+	26, // [26:38] is the sub-list for method output_type
+	14, // [14:26] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_shiori_observation_v1_observation_proto_init() }
@@ -1952,13 +2424,17 @@ func file_shiori_observation_v1_observation_proto_init() {
 	file_shiori_observation_v1_observation_proto_msgTypes[23].OneofWrappers = []any{}
 	file_shiori_observation_v1_observation_proto_msgTypes[24].OneofWrappers = []any{}
 	file_shiori_observation_v1_observation_proto_msgTypes[25].OneofWrappers = []any{}
+	file_shiori_observation_v1_observation_proto_msgTypes[28].OneofWrappers = []any{}
+	file_shiori_observation_v1_observation_proto_msgTypes[29].OneofWrappers = []any{}
+	file_shiori_observation_v1_observation_proto_msgTypes[30].OneofWrappers = []any{}
+	file_shiori_observation_v1_observation_proto_msgTypes[31].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_shiori_observation_v1_observation_proto_rawDesc), len(file_shiori_observation_v1_observation_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -9,6 +9,9 @@ service ObservationService {
   // One bounded long poll on the named read socket only.
   rpc WatchEvents(WatchEventsRequest) returns (WatchEventsResponse);
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  rpc GetUpdateStatus(GetUpdateStatusRequest) returns (GetUpdateStatusResponse);
+  // HTTPS only. Requires Full scope and an independent host-local grant.
+  rpc ManageUpdate(ManageUpdateRequest) returns (ManageUpdateResponse);
   rpc GetProviderDiagnostics(GetProviderDiagnosticsRequest) returns (GetProviderDiagnosticsResponse);
   // Local read and UI sockets only.
   rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
@@ -182,4 +185,44 @@ message WatchEvent {
 
 message WatchPullRequestUrls {
   repeated string items = 1;
+}
+
+message GetUpdateStatusRequest {}
+
+message GetUpdateStatusResponse {
+  optional UpdateStatus status = 1;
+}
+
+message ManageUpdateRequest {
+  optional string action = 1;
+  optional string version = 2;
+  optional string id = 3;
+  optional string request_id = 4;
+  optional bool when_idle = 5;
+  optional bool open = 6;
+  optional string channel = 7;
+  optional string checks = 8;
+}
+
+message ManageUpdateResponse {
+  optional UpdateStatus status = 1;
+}
+
+message UpdateStatus {
+  optional string installed = 1;
+  optional string target = 2;
+  optional string phase = 3;
+  optional string id = 4;
+  optional string channel = 5;
+  optional string checks = 6;
+  optional string message = 7;
+  optional int64 bytes = 8;
+  optional int64 total = 9;
+  optional int64 runs = 10;
+  optional int64 approvals = 11;
+  optional int64 queued = 12;
+  optional bool open = 13;
+  optional bool when_idle = 14;
+  optional bool withdrawn = 15;
+  optional bool granted = 16;
 }

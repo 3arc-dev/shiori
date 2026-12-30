@@ -128,6 +128,18 @@ struct SettingsView: View {
                 .disabled(!store.autosavingIDs.isEmpty)
                 if store.device != nil {
                     JudgeStatusSection().id(store.device?.machineID)
+                    if let device = store.device {
+                        HostUpdatesSection(machine: device.machineID, host: device.machineName ?? device.origin.absoluteString)
+                            .id(device.machineID)
+                    }
+                }
+                Section(japanese ? "この iPhone" : "This iPhone") {
+                    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+                    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+                    LabeledContent("Shiori", value: "\(version) (\(build))")
+                    Text(japanese ? "現在は Xcode で更新します。ホストを更新しても iPhone のアプリは変わりません。" :
+                         "Update this build with Xcode. Host updates leave the iPhone app unchanged.")
+                        .foregroundStyle(.secondary)
                 }
                 Section(UIString.notifications.text(language)) {
                     Text(japanese ? "通知の購読は ntfy アプリで管理してください。" : "Manage notification subscriptions in the ntfy app.")
