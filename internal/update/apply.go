@@ -128,7 +128,7 @@ func (i installation) validate(ctx context.Context, o *operation) error {
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(a, o.Asset) || time.Now().After(o.Expiry) || i.cancelled(o) {
+	if !i.authorized(o.Proposer) || !i.authorized(o.Confirmer) || !reflect.DeepEqual(a, o.Asset) || time.Now().After(o.Expiry) || i.cancelled(o) {
 		return stale
 	}
 	return nil
@@ -196,7 +196,7 @@ func (i installation) install(ctx context.Context, o *operation) error {
 		return err
 	}
 	for {
-		if ctx.Err() != nil || i.cancelled(o) {
+		if ctx.Err() != nil || i.cancelled(o) || !i.authorized(o.Proposer) || !i.authorized(o.Confirmer) {
 			return stale
 		}
 		lock, e := i.lock("admission", unix.LOCK_EX)
@@ -262,7 +262,7 @@ func (i installation) install(ctx context.Context, o *operation) error {
 	if err != nil {
 		return err
 	}
-	if i.cancelled(o) {
+	if i.cancelled(o) || !i.authorized(o.Proposer) || !i.authorized(o.Confirmer) {
 		barrier.Close()
 		return stale
 	}

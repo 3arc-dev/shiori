@@ -23,6 +23,7 @@ type Settings struct {
 	Checks  string `json:"checks"`
 }
 type Status struct {
+	Granted bool `json:"granted"`
 	Settings
 	Installed string `json:"installed"`
 	Target    string `json:"target"`
@@ -39,7 +40,8 @@ type Status struct {
 	Message   string `json:"message"`
 }
 type operation struct {
-	Owner runner.Identity
+	Proposer, Confirmer authority
+	Owner               runner.Identity
 	Status
 	Asset                          release.Asset
 	Expiry                         time.Time
@@ -102,7 +104,7 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 		s, err := command(ctx, args, version)
 		if err != nil {
 			s.Message = "Update unavailable. Check the installation and retry."
-			for _, safe := range []error{busy, unmanaged, repair, invalid, errArchive, errFetch, usage, promptOpen, noPrompt, stale} {
+			for _, safe := range []error{busy, unmanaged, repair, invalid, errArchive, errFetch, usage, promptOpen, noPrompt, stale, needFull} {
 				if errors.Is(err, safe) {
 					s.Message = safe.Error()
 				}
@@ -182,10 +184,21 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	if exe != i.tool && exe != i.core() {
-		s.Phase = "unmanaged"
+		s.Phase, s.Message = "unmanaged", unmanaged.Error()
+		if slices.Equal(args, []string{"update", "status"}) {
+			return s, nil
+		}
 		return s, unmanaged
 	}
 	s.Installed = r.Asset.Tag
+	actor, _ := ctx.Value(actorKey{}).(authority)
+	if len(args) == 4 && args[0] == "update" && args[1] == "access" && actor.Device == "" {
+		err = i.access(args[2], args[3])
+		if err == nil {
+			s.Phase = "saved"
+		}
+		return s, err
+	}
 	if slices.Equal(args, []string{"update", "status"}) {
 		o, err := i.operation()
 		if err != nil {
@@ -242,7 +255,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if o.Phase == "confirming" && !o.ownerGone() {
 			return o.Status, promptOpen
 		}
-		if !authenticate("Cancel Shiori update " + o.Target + " (" + o.ID + ")") {
+		if !authenticateContext(ctx, "Cancel Shiori update "+o.Target+" ("+o.ID+")") || ctx.Err() != nil || !i.authorized(actor) {
 			return s, noPrompt
 		}
 		barrier, err := i.lock("cancel.lock", unix.LOCK_EX)
@@ -329,6 +342,23 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		return s, repair
 	}
 	if len(args) >= 3 && args[0] == "settings" {
+		if len(args) == 5 && args[2] == "update.preferences" && actor.Device != "" {
+			if o.active() && time.Now().Before(o.Expiry) {
+				return s, busy
+			}
+			next := Settings{Channel: args[3], Checks: args[4]}
+			if next != p {
+				if !authenticateContext(ctx, "Set Shiori updates to "+next.Channel+" / "+next.Checks) || ctx.Err() != nil || !i.authorized(actor) {
+					return s, noPrompt
+				}
+				if err = i.save("preferences", next); err != nil {
+					return s, err
+				}
+			}
+			s.Settings = next
+			s.Phase = "saved"
+			return s, nil
+		}
 		var choice *string
 		switch args[2] {
 		case "update.channel":
@@ -364,6 +394,15 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		}
 		if o.Settings != p || time.Now().After(o.Expiry) {
 			return s, stale
+		}
+		if !i.authorized(o.Proposer) || !i.authorized(actor) {
+			return s, stale
+		}
+		if actor != o.Confirmer {
+			o.Confirmer = actor
+			if err = i.save("operation", o); err != nil {
+				return s, err
+			}
 		}
 		if err = i.save("accepted", ""); err != nil {
 			return s, err
@@ -429,6 +468,6 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	s.ID = rand.Text()
 	s.Phase = "awaiting confirmation"
 	s.Message = "Install and restart the running desktop and daemon with shiori update confirm " + s.ID
-	o = operation{Status: s, Asset: a, Old: r, Expiry: time.Now().Add(24 * time.Hour)}
+	o = operation{Proposer: actor, Status: s, Asset: a, Old: r, Expiry: time.Now().Add(24 * time.Hour)}
 	return s, i.save("operation", o)
 }

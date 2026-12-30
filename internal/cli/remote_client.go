@@ -12,6 +12,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/update"
 )
 
 func (c *commandLine) remoteClientCommand(command string, args []string) error {
@@ -261,6 +262,100 @@ func (c *commandLine) remoteTargets(root string, args []string) error {
 	}
 	for _, t := range targets {
 		fmt.Fprintf(c.out, "%s\t%s\t%s\n", t.Name, t.URL, t.DeviceID)
+	}
+	return nil
+}
+
+func (c *commandLine) peerUpdate(args []string) error {
+	opts, err := parse(args[1:], "target version", "when-idle open json")
+	if err != nil {
+		return err
+	}
+	if opts.help {
+		_, err := io.WriteString(c.out, help)
+		return err
+	}
+	if opts.get("target") == "" {
+		return errors.New("--target is required")
+	}
+	root, err := state.DefaultRoot()
+	if err != nil {
+		return err
+	}
+	target, err := remote.LoadTarget(root, opts.get("target"))
+	if err != nil {
+		return err
+	}
+	client := remote.NewClient(target)
+	defer client.Close()
+	var result update.Response
+	status := func() error { return client.RPC(c.ctx, "updates.status", struct{}{}, &result) }
+	id, err := domain.NewID()
+	if err != nil {
+		return err
+	}
+	q := update.Request{RequestID: id}
+	invalid := errors.New("unsupported remote update command")
+	if args[0] == "settings" {
+		if len(opts.args) < 2 || opts.args[1] != "update.channel" && opts.args[1] != "update.checks" {
+			return invalid
+		}
+		if err = status(); err != nil {
+			return err
+		}
+		if opts.args[0] == "get" && len(opts.args) == 2 {
+			return c.json(result.Status)
+		}
+		if len(opts.args) != 3 || opts.args[0] != "set" {
+			return invalid
+		}
+		q.Action = "preferences"
+		q.Channel = result.Status.Channel
+		q.Checks = result.Status.Checks
+		if opts.args[1] == "update.channel" {
+			q.Channel = opts.args[2]
+		} else {
+			q.Checks = opts.args[2]
+		}
+	} else {
+		switch len(opts.args) {
+		case 0:
+			if opts.get("version") == "" {
+				return errors.New("--version is required for remote proposals")
+			}
+			q.Action = "propose"
+			q.Version = opts.get("version")
+			q.Open = opts.flag("open")
+			q.WhenIdle = opts.flag("when-idle")
+		case 1:
+			if opts.args[0] == "status" {
+				if err = status(); err != nil {
+					return err
+				}
+				return c.json(result.Status)
+			}
+			if opts.args[0] != "check" {
+				return invalid
+			}
+			q.Action = "check"
+		case 2:
+			if opts.args[0] != "confirm" && opts.args[0] != "cancel" {
+				return invalid
+			}
+			q.Action = opts.args[0]
+			q.ID = opts.args[1]
+		default:
+			return invalid
+		}
+	}
+	if err = client.RPC(c.ctx, "updates.manage", q, &result); err != nil {
+		return err
+	}
+	if err = c.json(result.Status); err != nil {
+		return err
+	}
+	if result.Status.Phase == "busy" {
+		return errors.New("host is busy")
 	}
 	return nil
 }

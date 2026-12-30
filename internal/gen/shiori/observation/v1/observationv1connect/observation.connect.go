@@ -30,6 +30,12 @@ const (
 	// ObservationServiceGetStatusProcedure is the procedure name of the ObservationService's GetStatus
 	// RPC.
 	ObservationServiceGetStatusProcedure = "/shiori.observation.v1.ObservationService/GetStatus"
+	// ObservationServiceGetUpdateStatusProcedure is the procedure name of the ObservationService's
+	// GetUpdateStatus RPC.
+	ObservationServiceGetUpdateStatusProcedure = "/shiori.observation.v1.ObservationService/GetUpdateStatus"
+	// ObservationServiceManageUpdateProcedure is the procedure name of the ObservationService's
+	// ManageUpdate RPC.
+	ObservationServiceManageUpdateProcedure = "/shiori.observation.v1.ObservationService/ManageUpdate"
 	// ObservationServiceGetProviderDiagnosticsProcedure is the procedure name of the
 	// ObservationService's GetProviderDiagnostics RPC.
 	ObservationServiceGetProviderDiagnosticsProcedure = "/shiori.observation.v1.ObservationService/GetProviderDiagnostics"
@@ -68,6 +74,20 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_shiori_observation_v1_observation_proto.Services().ByName("ObservationService").Methods().ByName("GetStatus"),
 			Procedure:  ObservationServiceGetStatusProcedure,
+		}
+	})
+	observationServiceGetUpdateStatusSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_observation_v1_observation_proto.Services().ByName("ObservationService").Methods().ByName("GetUpdateStatus"),
+			Procedure:  ObservationServiceGetUpdateStatusProcedure,
+		}
+	})
+	observationServiceManageUpdateSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_observation_v1_observation_proto.Services().ByName("ObservationService").Methods().ByName("ManageUpdate"),
+			Procedure:  ObservationServiceManageUpdateProcedure,
 		}
 	})
 	observationServiceGetProviderDiagnosticsSpec = sync.OnceValue(func() connect.Spec {
@@ -133,6 +153,9 @@ type ObservationServiceClient interface {
 	// One bounded long poll on the named read socket only.
 	WatchEvents(context.Context, *v1.WatchEventsRequest) (*v1.WatchEventsResponse, error)
 	GetStatus(context.Context, *v1.GetStatusRequest) (*v1.GetStatusResponse, error)
+	GetUpdateStatus(context.Context, *v1.GetUpdateStatusRequest) (*v1.GetUpdateStatusResponse, error)
+	// HTTPS only. Requires Full scope and an independent host-local grant.
+	ManageUpdate(context.Context, *v1.ManageUpdateRequest) (*v1.ManageUpdateResponse, error)
 	GetProviderDiagnostics(context.Context, *v1.GetProviderDiagnosticsRequest) (*v1.GetProviderDiagnosticsResponse, error)
 	// Local read and UI sockets only.
 	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
@@ -181,6 +204,9 @@ type ObservationServiceHandler interface {
 	// One bounded long poll on the named read socket only.
 	WatchEvents(context.Context, *v1.WatchEventsRequest) (*v1.WatchEventsResponse, error)
 	GetStatus(context.Context, *v1.GetStatusRequest) (*v1.GetStatusResponse, error)
+	GetUpdateStatus(context.Context, *v1.GetUpdateStatusRequest) (*v1.GetUpdateStatusResponse, error)
+	// HTTPS only. Requires Full scope and an independent host-local grant.
+	ManageUpdate(context.Context, *v1.ManageUpdateRequest) (*v1.ManageUpdateResponse, error)
 	GetProviderDiagnostics(context.Context, *v1.GetProviderDiagnosticsRequest) (*v1.GetProviderDiagnosticsResponse, error)
 	// Local read and UI sockets only.
 	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
@@ -203,6 +229,8 @@ func RegisterObservationServiceHandler(server *connect.Server, svc ObservationSe
 	server.Register(
 		connect.Method{Spec: observationServiceWatchEventsSpec(), Handler: adapter.watchEvents},
 		connect.Method{Spec: observationServiceGetStatusSpec(), Handler: adapter.getStatus},
+		connect.Method{Spec: observationServiceGetUpdateStatusSpec(), Handler: adapter.getUpdateStatus},
+		connect.Method{Spec: observationServiceManageUpdateSpec(), Handler: adapter.manageUpdate},
 		connect.Method{Spec: observationServiceGetProviderDiagnosticsSpec(), Handler: adapter.getProviderDiagnostics},
 		connect.Method{Spec: observationServiceListSkillsSpec(), Handler: adapter.listSkills},
 		connect.Method{Spec: observationServiceListModelsSpec(), Handler: adapter.listModels},
@@ -239,6 +267,14 @@ func (UnimplementedObservationServiceHandler) WatchEvents(context.Context, *v1.W
 
 func (UnimplementedObservationServiceHandler) GetStatus(context.Context, *v1.GetStatusRequest) (*v1.GetStatusResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.observation.v1.ObservationService.GetStatus is not implemented")
+}
+
+func (UnimplementedObservationServiceHandler) GetUpdateStatus(context.Context, *v1.GetUpdateStatusRequest) (*v1.GetUpdateStatusResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.observation.v1.ObservationService.GetUpdateStatus is not implemented")
+}
+
+func (UnimplementedObservationServiceHandler) ManageUpdate(context.Context, *v1.ManageUpdateRequest) (*v1.ManageUpdateResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.observation.v1.ObservationService.ManageUpdate is not implemented")
 }
 
 func (UnimplementedObservationServiceHandler) GetProviderDiagnostics(context.Context, *v1.GetProviderDiagnosticsRequest) (*v1.GetProviderDiagnosticsResponse, error) {
@@ -288,6 +324,22 @@ func (c *observationServiceClient) WatchEvents(ctx context.Context, req *v1.Watc
 func (c *observationServiceClient) GetStatus(ctx context.Context, req *v1.GetStatusRequest) (*v1.GetStatusResponse, error) {
 	var res v1.GetStatusResponse
 	if err := c.client.CallUnary(ctx, observationServiceGetStatusSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *observationServiceClient) GetUpdateStatus(ctx context.Context, req *v1.GetUpdateStatusRequest) (*v1.GetUpdateStatusResponse, error) {
+	var res v1.GetUpdateStatusResponse
+	if err := c.client.CallUnary(ctx, observationServiceGetUpdateStatusSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *observationServiceClient) ManageUpdate(ctx context.Context, req *v1.ManageUpdateRequest) (*v1.ManageUpdateResponse, error) {
+	var res v1.ManageUpdateResponse
+	if err := c.client.CallUnary(ctx, observationServiceManageUpdateSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -377,6 +429,30 @@ func (h observationServiceHandler) getStatus(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.GetStatus(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h observationServiceHandler) getUpdateStatus(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetUpdateStatusRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetUpdateStatus(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h observationServiceHandler) manageUpdate(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ManageUpdateRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ManageUpdate(ctx, &req)
 	if err != nil {
 		return err
 	}

@@ -252,7 +252,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				report, err := c.collectStatus(false)
 				report.DeviceScope = string(remote.CallerScope(ctx))
 				report.DaemonInstanceID = instance
-				report.Capabilities = []string{"daemon", "draft-generation", "stop-turn"}
+				report.Capabilities = []string{"daemon", "draft-generation", "stop-turn", "host-updates-v1"}
 				return report, err
 			})
 		}
@@ -402,6 +402,23 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 
 func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socketapi.Methods {
 	remoteMethods := socketapi.Methods{}
+	hostUpdate := func(ctx context.Context, q update.Request) (any, error) {
+		result, err := update.Remote(ctx, remote.CallerID(ctx), q)
+		if errors.Is(err, state.ErrRemoteForbidden) {
+			return nil, err
+		}
+		if result.Status.Installed == "" {
+			result.Status.Installed = Version()
+		}
+		if err != nil {
+			return nil, domain.Invalid("Host update unavailable. Check device access and host status.")
+		}
+		return result, nil
+	}
+	remoteMethods["updates.status"] = handle(func(ctx context.Context, _ struct{}) (any, error) {
+		return hostUpdate(ctx, update.Request{Action: "status"})
+	})
+	remoteMethods["updates.manage"] = handle(hostUpdate)
 	remoteMethods["history.preferences"] = remote.PreferenceReader(c.store.Root(), func(ctx context.Context, archive bool) ([]byte, error) {
 		return readPortablePreferences(ctx, c.store.Root(), archive, macDefaultsSuite)
 	})

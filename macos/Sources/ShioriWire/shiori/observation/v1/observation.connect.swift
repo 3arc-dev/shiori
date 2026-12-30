@@ -20,6 +20,13 @@ public protocol Shiori_Observation_V1_ObservationServiceClientInterface: Sendabl
     func `getStatus`(request: Shiori_Observation_V1_GetStatusRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Observation_V1_GetStatusResponse>
 
     @available(iOS 13, *)
+    func `getUpdateStatus`(request: Shiori_Observation_V1_GetUpdateStatusRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Observation_V1_GetUpdateStatusResponse>
+
+    /// HTTPS only. Requires Full scope and an independent host-local grant.
+    @available(iOS 13, *)
+    func `manageUpdate`(request: Shiori_Observation_V1_ManageUpdateRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Observation_V1_ManageUpdateResponse>
+
+    @available(iOS 13, *)
     func `getProviderDiagnostics`(request: Shiori_Observation_V1_GetProviderDiagnosticsRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Observation_V1_GetProviderDiagnosticsResponse>
 
     /// Local read and UI sockets only.
@@ -65,6 +72,16 @@ public final class Shiori_Observation_V1_ObservationServiceClient: Shiori_Observ
     @available(iOS 13, *)
     public func `getStatus`(request: Shiori_Observation_V1_GetStatusRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Observation_V1_GetStatusResponse> {
         return await self.client.unary(path: "/shiori.observation.v1.ObservationService/GetStatus", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `getUpdateStatus`(request: Shiori_Observation_V1_GetUpdateStatusRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Observation_V1_GetUpdateStatusResponse> {
+        return await self.client.unary(path: "/shiori.observation.v1.ObservationService/GetUpdateStatus", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `manageUpdate`(request: Shiori_Observation_V1_ManageUpdateRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Observation_V1_ManageUpdateResponse> {
+        return await self.client.unary(path: "/shiori.observation.v1.ObservationService/ManageUpdate", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)

@@ -956,3 +956,14 @@ final class AppStore: ObservableObject, Identifiable {
         }
     }
 }
+
+extension AppStore {
+    func hostUpdate(_ action: String, version: String, id: String, whenIdle: Bool, open: Bool,
+                    channel: String, checks: String, machine: String) async throws -> HostUpdateStatus {
+        guard let client, device?.machineID == machine else { throw CancellationError() }
+        let result = try await client.hostUpdate(action, version: version, id: id, whenIdle: whenIdle,
+                                                 open: open, channel: channel, checks: checks)
+        guard self.client === client, !Task.isCancelled else { throw CancellationError() }
+        return result
+    }
+}

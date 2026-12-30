@@ -982,6 +982,320 @@ public nonisolated struct Shiori_Observation_V1_WatchPullRequestUrls: Sendable {
   public init() {}
 }
 
+public nonisolated struct Shiori_Observation_V1_GetUpdateStatusRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Shiori_Observation_V1_GetUpdateStatusResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var status: Shiori_Observation_V1_UpdateStatus {
+    get {_status ?? Shiori_Observation_V1_UpdateStatus()}
+    set {_status = newValue}
+  }
+  /// Returns true if `status` has been explicitly set.
+  public var hasStatus: Bool {self._status != nil}
+  /// Clears the value of `status`. Subsequent reads from it will return its default value.
+  public mutating func clearStatus() {self._status = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _status: Shiori_Observation_V1_UpdateStatus? = nil
+}
+
+public nonisolated struct Shiori_Observation_V1_ManageUpdateRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var action: String {
+    get {_action ?? String()}
+    set {_action = newValue}
+  }
+  /// Returns true if `action` has been explicitly set.
+  public var hasAction: Bool {self._action != nil}
+  /// Clears the value of `action`. Subsequent reads from it will return its default value.
+  public mutating func clearAction() {self._action = nil}
+
+  public var version: String {
+    get {_version ?? String()}
+    set {_version = newValue}
+  }
+  /// Returns true if `version` has been explicitly set.
+  public var hasVersion: Bool {self._version != nil}
+  /// Clears the value of `version`. Subsequent reads from it will return its default value.
+  public mutating func clearVersion() {self._version = nil}
+
+  public var id: String {
+    get {_id ?? String()}
+    set {_id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {self._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {self._id = nil}
+
+  public var requestID: String {
+    get {_requestID ?? String()}
+    set {_requestID = newValue}
+  }
+  /// Returns true if `requestID` has been explicitly set.
+  public var hasRequestID: Bool {self._requestID != nil}
+  /// Clears the value of `requestID`. Subsequent reads from it will return its default value.
+  public mutating func clearRequestID() {self._requestID = nil}
+
+  public var whenIdle: Bool {
+    get {_whenIdle ?? false}
+    set {_whenIdle = newValue}
+  }
+  /// Returns true if `whenIdle` has been explicitly set.
+  public var hasWhenIdle: Bool {self._whenIdle != nil}
+  /// Clears the value of `whenIdle`. Subsequent reads from it will return its default value.
+  public mutating func clearWhenIdle() {self._whenIdle = nil}
+
+  public var `open`: Bool {
+    get {_open ?? false}
+    set {_open = newValue}
+  }
+  /// Returns true if ``open`` has been explicitly set.
+  public var hasOpen: Bool {self._open != nil}
+  /// Clears the value of ``open``. Subsequent reads from it will return its default value.
+  public mutating func clearOpen() {self._open = nil}
+
+  public var channel: String {
+    get {_channel ?? String()}
+    set {_channel = newValue}
+  }
+  /// Returns true if `channel` has been explicitly set.
+  public var hasChannel: Bool {self._channel != nil}
+  /// Clears the value of `channel`. Subsequent reads from it will return its default value.
+  public mutating func clearChannel() {self._channel = nil}
+
+  public var checks: String {
+    get {_checks ?? String()}
+    set {_checks = newValue}
+  }
+  /// Returns true if `checks` has been explicitly set.
+  public var hasChecks: Bool {self._checks != nil}
+  /// Clears the value of `checks`. Subsequent reads from it will return its default value.
+  public mutating func clearChecks() {self._checks = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _action: String? = nil
+  fileprivate var _version: String? = nil
+  fileprivate var _id: String? = nil
+  fileprivate var _requestID: String? = nil
+  fileprivate var _whenIdle: Bool? = nil
+  fileprivate var _open: Bool? = nil
+  fileprivate var _channel: String? = nil
+  fileprivate var _checks: String? = nil
+}
+
+public nonisolated struct Shiori_Observation_V1_ManageUpdateResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var status: Shiori_Observation_V1_UpdateStatus {
+    get {_status ?? Shiori_Observation_V1_UpdateStatus()}
+    set {_status = newValue}
+  }
+  /// Returns true if `status` has been explicitly set.
+  public var hasStatus: Bool {self._status != nil}
+  /// Clears the value of `status`. Subsequent reads from it will return its default value.
+  public mutating func clearStatus() {self._status = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _status: Shiori_Observation_V1_UpdateStatus? = nil
+}
+
+public nonisolated struct Shiori_Observation_V1_UpdateStatus: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var installed: String {
+    get {_installed ?? String()}
+    set {_installed = newValue}
+  }
+  /// Returns true if `installed` has been explicitly set.
+  public var hasInstalled: Bool {self._installed != nil}
+  /// Clears the value of `installed`. Subsequent reads from it will return its default value.
+  public mutating func clearInstalled() {self._installed = nil}
+
+  public var target: String {
+    get {_target ?? String()}
+    set {_target = newValue}
+  }
+  /// Returns true if `target` has been explicitly set.
+  public var hasTarget: Bool {self._target != nil}
+  /// Clears the value of `target`. Subsequent reads from it will return its default value.
+  public mutating func clearTarget() {self._target = nil}
+
+  public var phase: String {
+    get {_phase ?? String()}
+    set {_phase = newValue}
+  }
+  /// Returns true if `phase` has been explicitly set.
+  public var hasPhase: Bool {self._phase != nil}
+  /// Clears the value of `phase`. Subsequent reads from it will return its default value.
+  public mutating func clearPhase() {self._phase = nil}
+
+  public var id: String {
+    get {_id ?? String()}
+    set {_id = newValue}
+  }
+  /// Returns true if `id` has been explicitly set.
+  public var hasID: Bool {self._id != nil}
+  /// Clears the value of `id`. Subsequent reads from it will return its default value.
+  public mutating func clearID() {self._id = nil}
+
+  public var channel: String {
+    get {_channel ?? String()}
+    set {_channel = newValue}
+  }
+  /// Returns true if `channel` has been explicitly set.
+  public var hasChannel: Bool {self._channel != nil}
+  /// Clears the value of `channel`. Subsequent reads from it will return its default value.
+  public mutating func clearChannel() {self._channel = nil}
+
+  public var checks: String {
+    get {_checks ?? String()}
+    set {_checks = newValue}
+  }
+  /// Returns true if `checks` has been explicitly set.
+  public var hasChecks: Bool {self._checks != nil}
+  /// Clears the value of `checks`. Subsequent reads from it will return its default value.
+  public mutating func clearChecks() {self._checks = nil}
+
+  public var message: String {
+    get {_message ?? String()}
+    set {_message = newValue}
+  }
+  /// Returns true if `message` has been explicitly set.
+  public var hasMessage: Bool {self._message != nil}
+  /// Clears the value of `message`. Subsequent reads from it will return its default value.
+  public mutating func clearMessage() {self._message = nil}
+
+  public var bytes: Int64 {
+    get {_bytes ?? 0}
+    set {_bytes = newValue}
+  }
+  /// Returns true if `bytes` has been explicitly set.
+  public var hasBytes: Bool {self._bytes != nil}
+  /// Clears the value of `bytes`. Subsequent reads from it will return its default value.
+  public mutating func clearBytes() {self._bytes = nil}
+
+  public var total: Int64 {
+    get {_total ?? 0}
+    set {_total = newValue}
+  }
+  /// Returns true if `total` has been explicitly set.
+  public var hasTotal: Bool {self._total != nil}
+  /// Clears the value of `total`. Subsequent reads from it will return its default value.
+  public mutating func clearTotal() {self._total = nil}
+
+  public var runs: Int64 {
+    get {_runs ?? 0}
+    set {_runs = newValue}
+  }
+  /// Returns true if `runs` has been explicitly set.
+  public var hasRuns: Bool {self._runs != nil}
+  /// Clears the value of `runs`. Subsequent reads from it will return its default value.
+  public mutating func clearRuns() {self._runs = nil}
+
+  public var approvals: Int64 {
+    get {_approvals ?? 0}
+    set {_approvals = newValue}
+  }
+  /// Returns true if `approvals` has been explicitly set.
+  public var hasApprovals: Bool {self._approvals != nil}
+  /// Clears the value of `approvals`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovals() {self._approvals = nil}
+
+  public var queued: Int64 {
+    get {_queued ?? 0}
+    set {_queued = newValue}
+  }
+  /// Returns true if `queued` has been explicitly set.
+  public var hasQueued: Bool {self._queued != nil}
+  /// Clears the value of `queued`. Subsequent reads from it will return its default value.
+  public mutating func clearQueued() {self._queued = nil}
+
+  public var `open`: Bool {
+    get {_open ?? false}
+    set {_open = newValue}
+  }
+  /// Returns true if ``open`` has been explicitly set.
+  public var hasOpen: Bool {self._open != nil}
+  /// Clears the value of ``open``. Subsequent reads from it will return its default value.
+  public mutating func clearOpen() {self._open = nil}
+
+  public var whenIdle: Bool {
+    get {_whenIdle ?? false}
+    set {_whenIdle = newValue}
+  }
+  /// Returns true if `whenIdle` has been explicitly set.
+  public var hasWhenIdle: Bool {self._whenIdle != nil}
+  /// Clears the value of `whenIdle`. Subsequent reads from it will return its default value.
+  public mutating func clearWhenIdle() {self._whenIdle = nil}
+
+  public var withdrawn: Bool {
+    get {_withdrawn ?? false}
+    set {_withdrawn = newValue}
+  }
+  /// Returns true if `withdrawn` has been explicitly set.
+  public var hasWithdrawn: Bool {self._withdrawn != nil}
+  /// Clears the value of `withdrawn`. Subsequent reads from it will return its default value.
+  public mutating func clearWithdrawn() {self._withdrawn = nil}
+
+  public var granted: Bool {
+    get {_granted ?? false}
+    set {_granted = newValue}
+  }
+  /// Returns true if `granted` has been explicitly set.
+  public var hasGranted: Bool {self._granted != nil}
+  /// Clears the value of `granted`. Subsequent reads from it will return its default value.
+  public mutating func clearGranted() {self._granted = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _installed: String? = nil
+  fileprivate var _target: String? = nil
+  fileprivate var _phase: String? = nil
+  fileprivate var _id: String? = nil
+  fileprivate var _channel: String? = nil
+  fileprivate var _checks: String? = nil
+  fileprivate var _message: String? = nil
+  fileprivate var _bytes: Int64? = nil
+  fileprivate var _total: Int64? = nil
+  fileprivate var _runs: Int64? = nil
+  fileprivate var _approvals: Int64? = nil
+  fileprivate var _queued: Int64? = nil
+  fileprivate var _open: Bool? = nil
+  fileprivate var _whenIdle: Bool? = nil
+  fileprivate var _withdrawn: Bool? = nil
+  fileprivate var _granted: Bool? = nil
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "shiori.observation.v1"
@@ -2079,6 +2393,271 @@ nonisolated extension Shiori_Observation_V1_WatchPullRequestUrls: SwiftProtobuf.
 
   public static func ==(lhs: Shiori_Observation_V1_WatchPullRequestUrls, rhs: Shiori_Observation_V1_WatchPullRequestUrls) -> Bool {
     if lhs.items != rhs.items {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Observation_V1_GetUpdateStatusRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetUpdateStatusRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    // Load everything into unknown fields
+    while try decoder.nextFieldNumber() != nil {}
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Observation_V1_GetUpdateStatusRequest, rhs: Shiori_Observation_V1_GetUpdateStatusRequest) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Observation_V1_GetUpdateStatusResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".GetUpdateStatusResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}status\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._status) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._status {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Observation_V1_GetUpdateStatusResponse, rhs: Shiori_Observation_V1_GetUpdateStatusResponse) -> Bool {
+    if lhs._status != rhs._status {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Observation_V1_ManageUpdateRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ManageUpdateRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{1}version\0\u{1}id\0\u{3}request_id\0\u{3}when_idle\0\u{1}open\0\u{1}channel\0\u{1}checks\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._action) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._version) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._requestID) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self._whenIdle) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self._open) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self._channel) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self._checks) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._action {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._version {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._id {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._requestID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._whenIdle {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._open {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 6)
+    } }()
+    try { if let v = self._channel {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+    } }()
+    try { if let v = self._checks {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Observation_V1_ManageUpdateRequest, rhs: Shiori_Observation_V1_ManageUpdateRequest) -> Bool {
+    if lhs._action != rhs._action {return false}
+    if lhs._version != rhs._version {return false}
+    if lhs._id != rhs._id {return false}
+    if lhs._requestID != rhs._requestID {return false}
+    if lhs._whenIdle != rhs._whenIdle {return false}
+    if lhs._open != rhs._open {return false}
+    if lhs._channel != rhs._channel {return false}
+    if lhs._checks != rhs._checks {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Observation_V1_ManageUpdateResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ManageUpdateResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}status\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._status) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._status {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Observation_V1_ManageUpdateResponse, rhs: Shiori_Observation_V1_ManageUpdateResponse) -> Bool {
+    if lhs._status != rhs._status {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Shiori_Observation_V1_UpdateStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UpdateStatus"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}installed\0\u{1}target\0\u{1}phase\0\u{1}id\0\u{1}channel\0\u{1}checks\0\u{1}message\0\u{1}bytes\0\u{1}total\0\u{1}runs\0\u{1}approvals\0\u{1}queued\0\u{1}open\0\u{3}when_idle\0\u{1}withdrawn\0\u{1}granted\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self._installed) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._target) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._phase) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._channel) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self._checks) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self._message) }()
+      case 8: try { try decoder.decodeSingularInt64Field(value: &self._bytes) }()
+      case 9: try { try decoder.decodeSingularInt64Field(value: &self._total) }()
+      case 10: try { try decoder.decodeSingularInt64Field(value: &self._runs) }()
+      case 11: try { try decoder.decodeSingularInt64Field(value: &self._approvals) }()
+      case 12: try { try decoder.decodeSingularInt64Field(value: &self._queued) }()
+      case 13: try { try decoder.decodeSingularBoolField(value: &self._open) }()
+      case 14: try { try decoder.decodeSingularBoolField(value: &self._whenIdle) }()
+      case 15: try { try decoder.decodeSingularBoolField(value: &self._withdrawn) }()
+      case 16: try { try decoder.decodeSingularBoolField(value: &self._granted) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._installed {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._target {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._phase {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._id {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._channel {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._checks {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+    } }()
+    try { if let v = self._message {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+    } }()
+    try { if let v = self._bytes {
+      try visitor.visitSingularInt64Field(value: v, fieldNumber: 8)
+    } }()
+    try { if let v = self._total {
+      try visitor.visitSingularInt64Field(value: v, fieldNumber: 9)
+    } }()
+    try { if let v = self._runs {
+      try visitor.visitSingularInt64Field(value: v, fieldNumber: 10)
+    } }()
+    try { if let v = self._approvals {
+      try visitor.visitSingularInt64Field(value: v, fieldNumber: 11)
+    } }()
+    try { if let v = self._queued {
+      try visitor.visitSingularInt64Field(value: v, fieldNumber: 12)
+    } }()
+    try { if let v = self._open {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 13)
+    } }()
+    try { if let v = self._whenIdle {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 14)
+    } }()
+    try { if let v = self._withdrawn {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 15)
+    } }()
+    try { if let v = self._granted {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 16)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Shiori_Observation_V1_UpdateStatus, rhs: Shiori_Observation_V1_UpdateStatus) -> Bool {
+    if lhs._installed != rhs._installed {return false}
+    if lhs._target != rhs._target {return false}
+    if lhs._phase != rhs._phase {return false}
+    if lhs._id != rhs._id {return false}
+    if lhs._channel != rhs._channel {return false}
+    if lhs._checks != rhs._checks {return false}
+    if lhs._message != rhs._message {return false}
+    if lhs._bytes != rhs._bytes {return false}
+    if lhs._total != rhs._total {return false}
+    if lhs._runs != rhs._runs {return false}
+    if lhs._approvals != rhs._approvals {return false}
+    if lhs._queued != rhs._queued {return false}
+    if lhs._open != rhs._open {return false}
+    if lhs._whenIdle != rhs._whenIdle {return false}
+    if lhs._withdrawn != rhs._withdrawn {return false}
+    if lhs._granted != rhs._granted {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
