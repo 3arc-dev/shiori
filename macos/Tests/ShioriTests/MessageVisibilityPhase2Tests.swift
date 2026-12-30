@@ -221,11 +221,12 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         defer { window.close() }
         window.makeKeyAndOrderFront(nil)
         let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
-        monitor.run?(.sidebar)
+        monitor.run?(.messages)
         pumpRunLoop()
         store.openHandoff(ref)
         pumpRunLoop()
         XCTAssertTrue(store.isSelectingThread)
+        sendKey(window, "h", 4)
         sendKey(window, "\u{19}", 48, .shift)
         sendKey(window, "h", 4)
         sendKey(window, "h", 4)
@@ -833,6 +834,15 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop()
         let visible = sidebar.documentVisibleRect
         XCTAssertGreaterThan(visible.minY, visible.height / 2)
+        store.searchFocusTrigger += 1
+        pumpRunLoop()
+        sendKey(window, "\t", 48)
+        XCTAssertTrue(waitForLayout { sidebar.documentVisibleRect.minY < visible.height / 2 })
+
+        monitor.run?(.messages)
+        pumpRunLoop()
+        document.scroll(visible.origin)
+        pumpRunLoop()
         let point = document.convert(NSPoint(x: visible.midX, y: visible.midY), to: nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
