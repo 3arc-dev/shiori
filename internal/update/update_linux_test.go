@@ -143,7 +143,7 @@ func TestBootstrapAndRecover(t *testing.T) {
 }
 
 func TestWatchFailed(t *testing.T) {
-	for _, phase := range []string{"expired", "cancelled", "failed", "rolled back", "recovery required"} {
+	for _, phase := range []string{"confirmation interrupted", "expired", "cancelled", "failed", "rolled back", "recovery required"} {
 		if !(Status{Phase: phase}).watchFailed() {
 			t.Errorf("watch missed failure: %s", phase)
 		}

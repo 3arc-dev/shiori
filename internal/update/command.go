@@ -50,6 +50,11 @@ type operation struct {
 	HadGUI, HadDaemon, StartDaemon bool
 }
 
+func (o operation) ownerGone() bool {
+	owner, err := runner.Identify(o.Owner.PID)
+	return o.Owner.PID <= 0 || errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) || err == nil && owner != o.Owner
+}
+
 func (o operation) applying() bool {
 	return o.Phase == "authorizing recovery" || o.Phase == "restarting" || o.Phase == "checking startup" || o.Phase == "restoring" || o.Phase == "recovery required"
 }
@@ -58,7 +63,7 @@ func (o operation) active() bool {
 }
 func (s Status) watchFailed() bool {
 	switch s.Phase {
-	case "expired", "cancelled", "failed", "rolled back", "recovery required":
+	case "confirmation interrupted", "expired", "cancelled", "failed", "rolled back", "recovery required":
 		return true
 	}
 	return false
@@ -200,23 +205,25 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		}
 		if o.ID != "" {
 			s = o.Status
-			if o.applying() && o.Phase != "recovery required" {
-				// Status must never compete with the helper for the operation lock.
-				owner, e := runner.Identify(o.Owner.PID)
-				if o.Owner.PID <= 0 || errors.Is(e, os.ErrNotExist) || errors.Is(e, os.ErrPermission) || e == nil && owner != o.Owner {
-					latest, readErr := i.operation()
-					if readErr != nil {
-						return s, readErr
-					}
-					s = latest.Status
-					if latest.applying() && latest.Owner == o.Owner && latest.Phase != "recovery required" {
+			// Never compete with the helper for the operation lock.
+			if o.active() && !o.applying() && time.Now().After(o.Expiry) {
+				s.Phase = "expired"
+				s.Message = stale.Error()
+			} else if (o.Phase == "confirming" || o.applying() && o.Phase != "recovery required") && o.ownerGone() {
+				latest, readErr := i.operation()
+				if readErr != nil {
+					return s, readErr
+				}
+				s = latest.Status
+				if latest.ID == o.ID && latest.Owner == o.Owner {
+					if latest.Phase == "confirming" {
+						s.Phase = "confirmation interrupted"
+						s.Message = "Cancel this request before trying again."
+					} else if latest.applying() && latest.Phase != "recovery required" {
 						s.Phase = "recovery required"
 						s.Message = repair.Error()
 					}
 				}
-			} else if o.active() && !o.applying() && time.Now().After(o.Expiry) {
-				s.Phase = "expired"
-				s.Message = stale.Error()
 			}
 			s.Settings = p
 			s.Installed = r.Asset.Tag
@@ -243,6 +250,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		o, err := i.operation()
 		if err != nil || !o.active() || o.applying() || o.ID != args[2] || time.Now().After(o.Expiry) {
 			return s, stale
+		}
+		if o.Phase == "confirming" && !o.ownerGone() {
+			return o.Status, busy
 		}
 		if !authenticateContext(ctx, "Cancel Shiori update "+o.Target+" ("+o.ID+")") || ctx.Err() != nil || !i.authorized(actor) {
 			return s, noPrompt
