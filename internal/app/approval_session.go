@@ -136,6 +136,9 @@ func (shell approvalShell) temporaryCleanup(r GuardRequest, s state.JudgeSetting
 	// A shared intermediate directory would allow another user to swap
 	// the checked path before the provider runs the command.
 	for path := dir; path != root; path = filepath.Dir(path) {
+		if len(s.Exclusions) > 0 && !exactCleanupName(path) {
+			return false
+		}
 		info, err := os.Lstat(path)
 		if err != nil || !info.IsDir() || info.Mode().Perm()&0022 != 0 {
 			return false
@@ -177,6 +180,25 @@ func (shell approvalShell) temporaryCleanup(r GuardRequest, s state.JudgeSetting
 	out := limitedBuffer{cancel: cancel}
 	cmd.Stdout = &out
 	return cmd.Run() == nil && !out.tooLarge && len(out.b) == 0
+}
+
+// EvalSymlinks preserves the submitted spelling on case-insensitive
+// filesystems. Require the actual entry name before trusting path exclusions.
+func exactCleanupName(path string) bool {
+	parent, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return false
+	}
+	defer parent.Close()
+	for {
+		names, err := parent.Readdirnames(128)
+		if slices.Contains(names, filepath.Base(path)) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+	}
 }
 
 // Compare ancestors by identity on case-insensitive filesystems as well.
@@ -403,38 +425,42 @@ func ghPRAction(args []string) string {
 }
 
 func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (judge.Result, error) {
-	rules, err := r.Static.withProject(r.Settings, r.ProjectID).compile()
-	if err != nil {
-		return judge.Result{}, err
-	}
 	s := r.Settings
-	if err = s.Validate(); err != nil {
+	if err := s.Validate(); err != nil {
 		return judge.Result{}, err
 	}
+	invalidScope := false
 	if r.ProjectID != "" {
-		s, err = s.Effective(r.ProjectID)
+		projects, err := store.Projects()
 		if err != nil {
 			return judge.Result{}, err
 		}
-		r.Projects, err = store.Projects()
-		if err != nil {
-			return judge.Result{}, err
-		}
-		for _, p := range r.Projects {
+		r.Projects = projects
+		r.Cwd = ""
+		for _, p := range projects {
 			if p.ID == r.ProjectID {
 				r.Cwd = p.Cwd
-				if p.AdditionalDirs != nil {
-					r.AdditionalDirs = *p.AdditionalDirs
-				}
+				break
 			}
 		}
 		if r.Cwd == "" {
 			return judge.Result{}, domain.Invalid("Unknown project")
 		}
-		project, err := state.ResolveJudgeProject(r.Projects, r.Cwd, r.AdditionalDirs)
+		// A project's allowed directories are not necessarily attached to a run.
+		project, err := state.ResolveJudgeProject(projects, r.Cwd, r.AdditionalDirs)
 		if err != nil || project.ID != r.ProjectID {
-			return judge.Result{Route: "local", Reason: "The working directory or additional directories do not match a registered project."}, nil
+			invalidScope = true
+			r.ProjectID = "" // Live requests can still match global static rules.
+		} else {
+			s, err = s.Effective(r.ProjectID)
+			if err != nil {
+				return judge.Result{}, err
+			}
 		}
+	}
+	rules, err := r.Static.withProject(r.Settings, r.ProjectID).compile()
+	if err != nil {
+		return judge.Result{}, err
 	}
 
 	if strings.HasPrefix(r.Command, "mcp ") || strings.HasPrefix(r.Command, "tool ") {
@@ -460,6 +486,9 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 		if _, ok := rules.match(shell.operations()); ok {
 			return judge.Result{Route: "static", Allow: true, Reason: "Matched a static command rule."}, nil
 		}
+	}
+	if invalidScope {
+		return judge.Result{Route: "local", Reason: "The working directory or additional directories do not match a registered project."}, nil
 	}
 	if !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) {
 		return judge.Result{Route: "unavailable", Reason: "No matching rule or enabled session reviewer."}, nil

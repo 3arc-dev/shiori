@@ -69,7 +69,7 @@ directory only. A registered checkout and a verified linked worktree are
 both in scope. Resolve relative paths from that project directory. Optional
 projectMarkers are conventional filenames present there, not proof of
 script behavior. shellBody repeats the literal shell wrapper body for
-clarity. Always check the original command and subsequent directory changes.
+clarity. Always check the original command, subsequent directory changes and output targets.
 Only a top-level temporaryWorktree=true indicates a linked temporary
 checkout on a branch with no untracked or ignored files. Score its single
 non-forced git worktree remove around 35. Git refuses dirty removal.

@@ -850,6 +850,16 @@ func TestTemporaryCleanupSessionOnly(t *testing.T) {
 		}
 	}
 	check("rmdir "+tmp, GuardJudge)
+	if err := os.Chmod(dir, 0775); err != nil {
+		t.Fatal(err)
+	}
+	check(remove, GuardManual)
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if !exactCleanupName(dir) || exactCleanupName(filepath.Join(tmp, "TOPIC")) {
+		t.Fatal("accepted noncanonical spelling")
+	}
 	check("/bin/zsh -lc '"+remove+"'", GuardJudge)
 	if !sessionOperation(r, r.Settings).TemporaryWorktree {
 		t.Fatal("missing verified worktree context")
@@ -906,7 +916,15 @@ func TestTemporaryCleanupSessionOnly(t *testing.T) {
 		}
 	})
 	git("-C", dir, "switch", "--detach")
-	check(remove, GuardManual)
+	t.Run("ambient clean checkout cannot bless detached target", func(t *testing.T) {
+		t.Setenv("GIT_DIR", filepath.Join(r.Cwd, ".git"))
+		t.Setenv("GIT_WORK_TREE", r.Cwd)
+		t.Setenv("GIT_INDEX_FILE", filepath.Join(r.Cwd, ".git", "index"))
+		r.Command = remove
+		if AssessApprovalGuard(r) != GuardManual {
+			t.Fatal("detached worktree reached review")
+		}
+	})
 	git("-C", dir, "switch", "temporary")
 	if err := os.WriteFile(filepath.Join(r.Cwd, ".git", "info", "exclude"), []byte("ignored\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -917,5 +935,30 @@ func TestTemporaryCleanupSessionOnly(t *testing.T) {
 	check(remove, GuardManual)
 	if sessionOperation(r, r.Settings).TemporaryWorktree {
 		t.Fatal("stale context after ignored file appeared")
+	}
+}
+
+func TestPreviewAttachedDirectories(t *testing.T) {
+	engine, r := approvalJudgeFixture(t)
+	dirs := []string{t.TempDir()}
+	if _, err := engine.store.SaveProject(r.ProjectID, domain.Project{AdditionalDirs: &dirs}); err != nil {
+		t.Fatal(err)
+	}
+	r.Settings = state.DefaultJudgeSettings()
+	r.Static.ExactCommands = []string{"pwd"}
+	for _, attached := range [][]string{nil, dirs} {
+		r.AdditionalDirs = attached
+		r.Command = "pwd"
+		if result, err := PreviewApproval(t.Context(), engine.store, r); err != nil || result.Route != "static" {
+			t.Fatalf("global rule lost: %+v %v", result, err)
+		}
+		r.Command = "git log"
+		want := "unavailable"
+		if attached != nil {
+			want = "local"
+		}
+		if result, err := PreviewApproval(t.Context(), engine.store, r); err != nil || result.Route != want {
+			t.Fatalf("scope: %+v %v", result, err)
+		}
 	}
 }
