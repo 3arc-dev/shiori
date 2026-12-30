@@ -20,7 +20,9 @@ def collect(directory, command, **env):
     for line in deps.splitlines():
         if line:
             name, root = line.split('\t')
-            if Path(root).resolve() != Path.cwd():
+            if not root:
+                raise SystemExit("Missing dependency source: " + name)
+            if Path(root).resolve() != Path.cwd().resolve():
                 modules[name] = Path(root)
 
 
