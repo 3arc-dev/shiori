@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/domain"
@@ -99,7 +99,7 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 			return judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
 		}
 	}
-	if shell.manualReason != "" && s.Preset == "session" && s.Enabled && r.ProjectID != "" && shell.temporaryCleanup(r) {
+	if shell.manualReason != "" && shell.temporaryCleanup(r, s) {
 		return judge.Result{}
 	}
 	return judge.Result{Reason: shell.manualReason}
@@ -109,31 +109,59 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 // shell remains session-only, even with a catch-all static rule.
 var tempCleanup = regexp.MustCompile(`^(rmdir|git worktree remove) ((?:/private)?/tmp/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)?)$`)
 
-func (shell approvalShell) temporaryCleanup(r GuardRequest) bool {
+func (shell approvalShell) temporaryCleanup(r GuardRequest, s state.JudgeSettings) bool {
+	if !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) || r.ProjectID == "" {
+		return false
+	}
 	m := tempCleanup.FindStringSubmatch(shell.display)
 	if m == nil || !shell.valid || len(shell.calls) != 1 || shell.calls[0].raw != shell.display {
 		return false
 	}
 	target := m[2]
-	root := "/tmp"
-	if strings.HasPrefix(target, "/private/") {
-		root = "/private/tmp"
-	}
-	realRoot, err := filepath.EvalSymlinks("/tmp")
+	root, err := filepath.EvalSymlinks("/tmp")
 	if err != nil {
 		return false
 	}
+	suffix := strings.TrimPrefix(strings.TrimPrefix(target, "/private"), "/tmp")
 	dir, err := filepath.EvalSymlinks(target)
-	if err != nil || dir != realRoot+strings.TrimPrefix(target, root) || dir == r.Cwd {
+	if err != nil || dir != root+suffix {
 		return false
 	}
-	for _, p := range r.Projects {
-		if path, err := filepath.EvalSymlinks(p.Cwd); err == nil && path == dir {
+	for _, alias := range []string{"/tmp" + suffix, "/private/tmp" + suffix} {
+		cmd := m[1] + " " + alias
+		if excludedOperations(s.Exclusions, []string{alias, cmd, "shell " + cmd, strings.Replace(shell.raw, target, alias, 1)}) {
 			return false
 		}
 	}
+	// A shared intermediate directory would allow another user to swap
+	// the checked path before the provider runs the command.
+	for path := dir; path != root; path = filepath.Dir(path) {
+		info, err := os.Lstat(path)
+		if err != nil || !info.IsDir() || info.Mode().Perm()&0022 != 0 {
+			return false
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || int(stat.Uid) != os.Geteuid() {
+			return false
+		}
+	}
+	if containsProject(dir, r.Cwd) || r.worktree != "" && containsProject(dir, r.worktree) {
+		return false
+	}
+	for _, p := range r.Projects {
+		if containsProject(dir, p.Cwd) {
+			return false
+		}
+		if p.AdditionalDirs != nil {
+			for _, path := range *p.AdditionalDirs {
+				if containsProject(dir, path) {
+					return false
+				}
+			}
+		}
+	}
 	if m[1] == "rmdir" {
-		return filepath.Dir(dir) == realRoot // rmdir itself refuses nonempty directories.
+		return filepath.Dir(dir) == root // rmdir itself refuses nonempty directories.
 	}
 	if !state.IsLinkedWorktree(r.Cwd, dir) {
 		return false
@@ -142,13 +170,32 @@ func (shell approvalShell) temporaryCleanup(r GuardRequest) bool {
 	// and leave detached commits without a reference. Check both separately.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if exec.CommandContext(ctx, "git", "-C", dir, "symbolic-ref", "-q", "HEAD").Run() != nil {
+	if state.WorktreeGit(ctx, dir, "symbolic-ref", "-q", "HEAD").Run() != nil {
 		return false
 	}
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "-c", "core.fsmonitor=false", "ls-files", "--others", "--directory")
+	cmd := state.WorktreeGit(ctx, dir, "ls-files", "--others", "--directory")
 	out := limitedBuffer{cancel: cancel}
 	cmd.Stdout = &out
 	return cmd.Run() == nil && !out.tooLarge && len(out.b) == 0
+}
+
+// Compare ancestors by identity on case-insensitive filesystems as well.
+func containsProject(dir, path string) bool {
+	root, err := os.Stat(dir)
+	if err != nil {
+		return true
+	}
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		return !os.IsNotExist(err)
+	}
+	for ; path != filepath.Dir(path); path = filepath.Dir(path) {
+		info, err := os.Stat(path)
+		if err != nil || os.SameFile(root, info) {
+			return true
+		}
+	}
+	return false
 }
 
 // Keep the original literal allowlist boundary even when a session reviewer
@@ -384,6 +431,10 @@ func PreviewApproval(ctx context.Context, store *state.Store, r GuardRequest) (j
 		if r.Cwd == "" {
 			return judge.Result{}, domain.Invalid("Unknown project")
 		}
+		project, err := state.ResolveJudgeProject(r.Projects, r.Cwd, r.AdditionalDirs)
+		if err != nil || project.ID != r.ProjectID {
+			return judge.Result{Route: "local", Reason: "The working directory or additional directories do not match a registered project."}, nil
+		}
 	}
 
 	if strings.HasPrefix(r.Command, "mcp ") || strings.HasPrefix(r.Command, "tool ") {
@@ -427,15 +478,16 @@ func approvalLanguage(store *state.Store) string {
 	return string(language)
 }
 
-func sessionOperation(r GuardRequest) judge.SessionOperation {
+func sessionOperation(r GuardRequest, s state.JudgeSettings) judge.SessionOperation {
 	op := judge.SessionOperation{Kind: r.Kind, Command: r.Command, DirectoryScope: "unknown"}
 	if r.Kind == "shell" {
 		shell := parseApprovalShell(r.Command)
 		if shell.display != r.Command {
 			op.ShellBody = shell.display
 		}
-		// Only reached after the local checks in preview and live review.
-		op.TemporaryWorktree = tempCleanup.MatchString(shell.display) && strings.HasPrefix(shell.display, "git worktree remove ")
+		if strings.HasPrefix(shell.display, "git worktree remove ") {
+			op.TemporaryWorktree = shell.temporaryCleanup(r, s)
+		}
 	}
 	if r.ProjectID == "" || r.Cwd == "" {
 		return op
@@ -458,7 +510,7 @@ func sessionOperation(r GuardRequest) judge.SessionOperation {
 
 // Apply the same disclosure policy to the test preview and live decisions.
 func reviewSession(ctx context.Context, store *state.Store, s state.JudgeSettings, r GuardRequest) judge.Result {
-	op := sessionOperation(r)
+	op := sessionOperation(r, s)
 	result := judge.EvaluateSession(ctx, s, op, approvalLanguage(store))
 	if approvalSecret(result.Summary, result.Reason) {
 		return judge.Result{Route: "model", Reason: secretReason, LatencyMS: result.LatencyMS}

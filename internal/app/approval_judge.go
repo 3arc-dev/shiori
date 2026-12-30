@@ -147,6 +147,7 @@ func (e *approvalJudge) prepare(ctx context.Context, request GuardRequest, publi
 		}
 		return GuardManual, nil, prepareVerifyReason
 	}
+	request.Projects = r.Projects
 	job := &approvalJudgeJob{engine: e, request: request, snapshot: snap, route: decision, publicID: publicID, generation: generation}
 	if decision == GuardStatic {
 		return decision, job, ""

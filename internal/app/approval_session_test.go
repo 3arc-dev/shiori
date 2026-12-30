@@ -808,12 +808,17 @@ func TestSessionProjectContext(t *testing.T) {
 	}
 	const body = "cat README.md && git switch -c topic"
 	r := GuardRequest{Kind: "shell", Command: "/bin/zsh -lc '" + body + "'", ProjectID: "private-id", Cwd: root, worktree: linked}
-	op := sessionOperation(r)
+	op := sessionOperation(r, r.Settings)
 	if op.Command != r.Command || op.ShellBody != body || op.DirectoryScope != "linked worktree" || strings.Join(op.ProjectMarkers, ",") != "go.mod" {
 		t.Fatal("expected only literal shell body and fixed markers from the actual worktree")
 	}
+	r.Kind = "mcp"
+	if op := sessionOperation(r, r.Settings); op.ShellBody != "" || len(op.ProjectMarkers) != 0 || op.TemporaryWorktree {
+		t.Fatal("tool inherited shell metadata")
+	}
+	r.Kind = "shell"
 	r.ProjectID = ""
-	if op := sessionOperation(r); op.DirectoryScope != "unknown" || len(op.ProjectMarkers) != 0 {
+	if op := sessionOperation(r, r.Settings); op.DirectoryScope != "unknown" || len(op.ProjectMarkers) != 0 {
 		t.Fatal("global preview supplied project metadata")
 	}
 }
@@ -846,18 +851,60 @@ func TestTemporaryCleanupSessionOnly(t *testing.T) {
 	}
 	check("rmdir "+tmp, GuardJudge)
 	check("/bin/zsh -lc '"+remove+"'", GuardJudge)
-	if !sessionOperation(r).TemporaryWorktree {
+	if !sessionOperation(r, r.Settings).TemporaryWorktree {
 		t.Fatal("missing verified worktree context")
 	}
 	for _, cmd := range []string{"rm -rf " + tmp, "git worktree remove --force " + dir, remove + " && pwd", remove + " >out", "git worktree remove " + tmp + "/../topic", "git worktree remove $dir", "rmdir " + tmp + "/topic", "rmdir /tmp"} {
 		check(cmd, GuardManual)
 	}
-	r.Settings.Exclusions = []string{"approval-test-"}
+	alias := filepath.Join(tmp, "alias")
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	check("git worktree remove "+alias, GuardManual)
+	if err := os.Chmod(tmp, 0777); err != nil {
+		t.Fatal(err)
+	}
+	check(remove, GuardManual)
+	if err := os.Chmod(tmp, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if canonical, err := filepath.EvalSymlinks(dir); err == nil {
+		check("git worktree remove "+canonical, GuardJudge)
+	}
+	r.Settings.Enabled = false
+	check(remove, GuardManual)
+	if sessionOperation(r, r.Settings).TemporaryWorktree {
+		t.Fatal("disabled reviewer claimed verified scope")
+	}
+	r.Settings.Enabled = true
+	r.Settings.Exclusions = []string{"^/private/tmp/approval-test-"}
 	check(remove, GuardManual)
 	r.Settings.Exclusions = nil
 	r.Projects = append(r.Projects, domain.Project{Cwd: dir, ID: "other"})
 	check(remove, GuardManual)
+	nested := filepath.Join(dir, "nested")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	r.Projects[1].Cwd = nested
+	check(remove, GuardManual)
 	r.Projects = r.Projects[:1]
+	r.Projects[0].AdditionalDirs = &[]string{nested}
+	check(remove, GuardManual)
+	r.Projects[0].AdditionalDirs = nil
+	if err := os.Remove(nested); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("ambient Git paths", func(t *testing.T) {
+		t.Setenv("GIT_DIR", filepath.Join(r.Cwd, ".git"))
+		t.Setenv("GIT_WORK_TREE", r.Cwd)
+		t.Setenv("GIT_INDEX_FILE", filepath.Join(r.Cwd, ".git", "index"))
+		r.Command = remove
+		if AssessApprovalGuard(r) != GuardJudge {
+			t.Fatal("ambient repository changed target")
+		}
+	})
 	git("-C", dir, "switch", "--detach")
 	check(remove, GuardManual)
 	git("-C", dir, "switch", "temporary")
@@ -868,4 +915,7 @@ func TestTemporaryCleanupSessionOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(remove, GuardManual)
+	if sessionOperation(r, r.Settings).TemporaryWorktree {
+		t.Fatal("stale context after ignored file appeared")
+	}
 }
