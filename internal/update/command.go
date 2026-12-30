@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/release"
+	"github.com/3arc-dev/shiori/internal/runner"
 	"golang.org/x/sys/unix"
 )
 
@@ -38,6 +39,7 @@ type Status struct {
 	Message   string `json:"message"`
 }
 type operation struct {
+	Owner runner.Identity
 	Status
 	Asset                          release.Asset
 	Expiry                         time.Time
@@ -46,15 +48,20 @@ type operation struct {
 	HadGUI, HadDaemon, StartDaemon bool
 }
 
+func (o operation) ownerGone() bool {
+	owner, err := runner.Identify(o.Owner.PID)
+	return o.Owner.PID <= 0 || errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) || err == nil && owner != o.Owner
+}
+
 func (o operation) applying() bool {
-	return o.Phase == "restarting" || o.Phase == "checking startup" || o.Phase == "restoring" || o.Phase == "recovery required"
+	return o.Phase == "authorizing recovery" || o.Phase == "restarting" || o.Phase == "checking startup" || o.Phase == "restoring" || o.Phase == "recovery required"
 }
 func (o operation) active() bool {
 	return o.applying() || o.Phase == "confirming" || o.Phase == "awaiting confirmation" || o.Phase == "downloading" || o.Phase == "verifying" || o.Phase == "waiting for idle"
 }
 func (s Status) watchFailed() bool {
 	switch s.Phase {
-	case "expired", "cancelled", "failed", "rolled back", "recovery required":
+	case "confirmation interrupted", "expired", "cancelled", "failed", "rolled back", "recovery required":
 		return true
 	}
 	return false
@@ -95,7 +102,7 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 		s, err := command(ctx, args, version)
 		if err != nil {
 			s.Message = "Update unavailable. Check the installation and retry."
-			for _, safe := range []error{busy, unmanaged, repair, invalid, errArchive, errFetch, usage, noPrompt, stale} {
+			for _, safe := range []error{busy, unmanaged, repair, invalid, errArchive, errFetch, usage, promptOpen, noPrompt, stale} {
 				if errors.Is(err, safe) {
 					s.Message = safe.Error()
 				}
@@ -140,6 +147,7 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 
 var usage = errors.New("usage: shiori update [check | status [--watch] | confirm ID | cancel ID | recover | --version TAG [--when-idle] [--open]] [--json]")
 var stale = errors.New("offer changed or expired; check for updates again")
+var promptOpen = errors.New("Approve or decline the authentication prompt on this computer.")
 var noPrompt = errors.New("local authentication unavailable or declined; no change applied")
 
 func command(ctx context.Context, args []string, version string) (Status, error) {
@@ -160,6 +168,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		return s, nil
 	}
 	r, err := i.receipt()
+	if errors.Is(err, unmanaged) {
+		s.Phase = "unmanaged"
+	}
 	if errors.Is(err, unmanaged) && slices.Equal(args, []string{"update", "status"}) {
 		s.Phase = "unmanaged"
 		s.Message = unmanaged.Error()
@@ -171,6 +182,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	if exe != i.tool && exe != i.core() {
+		s.Phase = "unmanaged"
 		return s, unmanaged
 	}
 	s.Installed = r.Asset.Tag
@@ -181,9 +193,25 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		}
 		if o.ID != "" {
 			s = o.Status
+			// Never compete with the helper for the operation lock.
 			if o.active() && !o.applying() && time.Now().After(o.Expiry) {
 				s.Phase = "expired"
 				s.Message = stale.Error()
+			} else if (o.Phase == "confirming" || o.applying() && o.Phase != "recovery required") && o.ownerGone() {
+				latest, readErr := i.operation()
+				if readErr != nil {
+					return s, readErr
+				}
+				s = latest.Status
+				if latest.ID == o.ID && latest.Owner == o.Owner {
+					if latest.Phase == "confirming" {
+						s.Phase = "confirmation interrupted"
+						s.Message = "Cancel this request before trying again."
+					} else if latest.applying() && latest.Phase != "recovery required" {
+						s.Phase = "recovery required"
+						s.Message = repair.Error()
+					}
+				}
 			}
 			s.Settings = p
 			s.Installed = r.Asset.Tag
@@ -208,8 +236,11 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	}
 	if len(args) == 3 && args[0] == "update" && args[1] == "cancel" {
 		o, err := i.operation()
-		if err != nil || !o.active() || o.applying() || o.ID != args[2] {
+		if err != nil || !o.active() || o.applying() || o.ID != args[2] || time.Now().After(o.Expiry) {
 			return s, stale
+		}
+		if o.Phase == "confirming" && !o.ownerGone() {
+			return o.Status, promptOpen
 		}
 		if !authenticate("Cancel Shiori update " + o.Target + " (" + o.ID + ")") {
 			return s, noPrompt
@@ -219,7 +250,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 			return s, err
 		}
 		latest, err := i.operation()
-		if err != nil || latest.ID != o.ID || !latest.active() || latest.applying() {
+		if err != nil || latest.ID != o.ID || !latest.active() || latest.applying() || time.Now().After(latest.Expiry) {
 			barrier.Close()
 			return s, stale
 		}
@@ -244,8 +275,10 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 			return cur.Status, nil
 		}
 		cur.Message = ""
-		e = i.phase(&cur, "cancelled")
-		return cur.Status, e
+		if e = i.phase(&cur, "cancelled"); e != nil {
+			return s, e
+		}
+		return cur.Status, nil
 	}
 	lock, err := i.lock("operation.lock", unix.LOCK_EX)
 	if err != nil {
@@ -256,9 +289,35 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	if err != nil {
 		return s, err
 	}
-	if slices.Equal(args, []string{"update", "recover"}) {
+	if slices.Equal(args, []string{"update", "recover"}) || slices.Equal(args, []string{"update", "recover", "--launch"}) {
 		if !o.applying() {
 			return s, stale
+		}
+		if exe != i.tool || slices.Contains(args, "--launch") {
+			if err = i.save("accepted", ""); err != nil {
+				return s, err
+			}
+			lock.Close()
+			if err = launch(i.tool, "recover-"+o.ID); err != nil {
+				return s, err
+			}
+			if err = wait(func() bool { var id string; return i.load("accepted", &id) == nil && id == "recover-"+o.ID }); err != nil {
+				return s, err
+			}
+			latest, err := i.operation()
+			if err != nil {
+				return s, err
+			}
+			if latest.ID != o.ID {
+				return s, stale
+			}
+			if latest.Phase == "recovery required" {
+				if latest.Message == noPrompt.Error() {
+					return latest.Status, noPrompt
+				}
+				return latest.Status, repair
+			}
+			return latest.Status, nil
 		}
 		if !authenticate("Restore Shiori " + o.Old.Asset.Tag) {
 			return s, noPrompt
@@ -292,8 +351,12 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if !authenticate("Set Shiori updates to " + s.Channel + " / " + s.Checks) {
 			return s, noPrompt
 		}
+		if err = i.save("preferences", s.Settings); err != nil {
+			s.Settings = p
+			return s, err
+		}
 		s.Phase = "saved"
-		return s, i.save("preferences", s.Settings)
+		return s, nil
 	}
 	if len(args) == 3 && args[0] == "update" && args[1] == "confirm" {
 		if o.Phase != "awaiting confirmation" || o.ID != args[2] {
@@ -358,6 +421,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	}
 	s.Target, s.Total, s.Withdrawn = a.Tag, a.Size, withdrawn
 	if err = i.blockers(&s); err != nil && (!s.WhenIdle || !errors.Is(err, busy)) {
+		if errors.Is(err, busy) {
+			s.Phase = "available"
+		}
 		return s, err
 	}
 	s.ID = rand.Text()

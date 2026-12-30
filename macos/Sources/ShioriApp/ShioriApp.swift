@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     let ack = try? JSONEncoder().encode("\(id) \(pid) \(tag)")
                     try? ack?.write(to: directory.appendingPathComponent("window-ready"), options: .atomic)
                     launchID = nil
+                    Task { await DesktopUpdates.showOutcome(store) }
                 }
                 let request = directory.appendingPathComponent("close-window")
                 guard let data = try? Data(contentsOf: request),

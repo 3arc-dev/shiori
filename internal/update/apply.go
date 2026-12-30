@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/release"
+	"github.com/3arc-dev/shiori/internal/runner"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"golang.org/x/sys/unix"
 )
@@ -45,12 +46,35 @@ func Apply(id string) error {
 	}
 	defer lock.Close()
 	o, err := i.operation()
-	if err != nil || o.ID != id || o.Phase != "awaiting confirmation" || time.Now().After(o.Expiry) {
+	if err != nil {
+		return err
+	}
+	o.Owner, err = runner.Identify(os.Getpid())
+	if err != nil {
+		return err
+	}
+	if o.applying() && id == "recover-"+o.ID {
+		o.Message = "Authenticate to restore the previous installation."
+		if err = i.phase(&o, "authorizing recovery"); err != nil {
+			return err
+		}
+		if err = i.save("accepted", id); err != nil {
+			return err
+		}
+		if !authenticate("Restore Shiori " + o.Old.Asset.Tag) {
+			o.Message = noPrompt.Error()
+			return errors.Join(noPrompt, i.phase(&o, "recovery required"))
+		}
+		return i.recover(&o)
+	}
+	if o.ID != id || o.Phase != "awaiting confirmation" || time.Now().After(o.Expiry) {
 		return stale
 	}
 	if i.cancelled(&o) {
+		o.Message = ""
 		return i.phase(&o, "cancelled")
 	}
+	o.Message = promptOpen.Error()
 	if err = i.phase(&o, "confirming"); err != nil {
 		return err
 	}
@@ -60,6 +84,7 @@ func Apply(id string) error {
 	msg := fmt.Sprintf("Install Shiori %s (%s) and restart running components?\nChannel %s. Wait for idle: %t. Open app: %t.\nRequest %s\nSHA-256 %s", o.Target, o.Installed, o.Channel, o.WhenIdle, o.Open, id, o.Asset.SHA256)
 	approved := authenticate(msg)
 	if i.cancelled(&o) {
+		o.Message = ""
 		return i.phase(&o, "cancelled")
 	}
 	if !approved {
@@ -378,6 +403,11 @@ func (i installation) recover(o *operation) error {
 		return err
 	}
 	defer lock.Close()
+	o.Owner, err = runner.Identify(os.Getpid())
+	if err != nil {
+		return err
+	}
+	o.Message = ""
 	if err := i.phase(o, "restoring"); err != nil {
 		return err
 	}
