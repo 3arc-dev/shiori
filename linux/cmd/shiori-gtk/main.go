@@ -115,7 +115,7 @@ type window struct {
 	seen                               map[string]session
 	sidebar                            *gtk.Box
 	search                             *gtk.SearchEntry
-	sessionRows                        *gtk.Box
+	sessionRows, levels                *gtk.Box
 	sideScroll                         *gtk.ScrolledWindow
 	back, forward, selectedRow         *gtk.Button
 	header, alert, mainPane, preview   *gtk.Box

@@ -735,17 +735,17 @@ func TestSharedHandoffRelationships(t *testing.T) {
 func TestSidebarLevel(t *testing.T) {
 	rows := []sideControl{
 		{key: "group:p", group: "p", foldKey: "p"},
-		{key: "session:a", group: "p", foldKey: "children:a"},
-		{key: "session:b", group: "p", parent: "session:a"},
+		{key: "session:a", group: "p", depth: 1, parent: "group:p", foldKey: "children:a"},
+		{key: "session:b", group: "p", depth: 2, parent: "session:a"},
 		{key: "group:archive", group: "archive", foldKey: "archive"},
 	}
 	folded := map[string]bool{}
-	focus := sidebarLevel(rows, folded, false, "session:b")
+	focus, _ := sidebarLevel(rows, folded, false, "session:b")
 	if focus != "session:a" || !folded["children:a"] || folded["p"] {
 		t.Fatal(focus, folded)
 	}
 	rows[1].folded = true
-	focus = sidebarLevel(rows[:2], folded, false, focus)
+	focus, _ = sidebarLevel(rows[:2], folded, false, focus)
 	if focus != "group:p" || !folded["p"] {
 		t.Fatal(focus, folded)
 	}
@@ -758,6 +758,19 @@ func TestSidebarLevel(t *testing.T) {
 	sidebarLevel(rows, folded, true, focus)
 	if folded["children:a"] || folded["archive"] {
 		t.Fatal(folded)
+	}
+}
+
+func TestNestedSidebarLevel(t *testing.T) {
+	rows := []sideControl{
+		{key: "session:a", group: "p", foldKey: "children:a", depth: 1},
+		{key: "session:b", group: "p", parent: "session:a", foldKey: "children:b", depth: 2},
+		{key: "session:c", group: "p", parent: "session:b", depth: 3},
+	}
+	folded := map[string]bool{}
+	focus, _ := sidebarLevel(rows, folded, false, "session:c")
+	if focus != "session:b" || !folded["children:b"] || folded["children:a"] {
+		t.Fatal(focus, folded)
 	}
 }
 

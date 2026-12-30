@@ -138,7 +138,7 @@ func (w *window) jump(delta int) {
 		if !ok {
 			continue
 		}
-		if delta < 0 && top < y-4 || delta > 0 && top > y+4 {
+		if delta < 0 && top < y-4 || delta > 0 && (i > 0 || w.first > 0 || w.detail != nil && w.detail.earlierCount() > 0) && top > y+4 {
 			adj.SetValue(top)
 			return
 		}

@@ -42,10 +42,9 @@ func (w *window) buildSidebar() {
 		w.shortcutTips[b] = [2]string{title, command}
 		return b
 	}
-	levels := row(0, level(tr("Collapse one level"), "sidebar.collapseAll", "›‹", false),
+	w.levels = row(0, level(tr("Collapse one level"), "sidebar.collapseAll", "›‹", false),
 		level(tr("Expand one level"), "sidebar.expandAll", "‹›", true))
 	w.search.ConnectChanged(func() {
-		levels.SetSensitive(strings.TrimSpace(w.search.Text()) == "")
 		w.searchIndex = 0
 		w.renderSidebar()
 	})
@@ -85,7 +84,7 @@ func (w *window) buildSidebar() {
 	newSession := button(tr("New session"), func() { w.newDraft("") }, "new-session")
 	newSession.SetHExpand(true)
 	add := w.shortcutIcon("folder-new", tr("Create project"), "app.newProject", func() { w.projectDialog(domain.Project{}) })
-	filter := column(10, row(2, w.search, levels), row(6, newSession, add))
+	filter := column(10, row(2, w.search, w.levels), row(6, newSession, add))
 	margin(&filter.Widget, 4, 12)
 	w.sessionRows = column(2)
 	margin(&w.sessionRows.Widget, 10, 8)
@@ -203,6 +202,8 @@ type sidebarItem struct {
 
 type sideControl struct {
 	key, group, parent, foldKey string
+	hidden                      []sidebarItem
+	depth                       int
 	folded                      bool
 	button                      *gtk.Button
 	run                         func()
@@ -224,7 +225,15 @@ func (w *window) focusSidebar(key string) {
 	}
 	target := w.sideControls[max(i, 0)].button
 	target.GrabFocus()
-	w.scrollToRow(target)
+	if target.Height() == 0 {
+		glib.TimeoutAdd(60, func() {
+			if target.HasFocus() {
+				w.scrollToRow(target)
+			}
+		})
+	} else {
+		w.scrollToRow(target)
+	}
 }
 
 func (w *window) sideButton(key string, b *gtk.Button, run func(), group string) *sideControl {
@@ -254,59 +263,61 @@ func (w *window) sideDirection(i int, right bool) {
 			c.run()
 		}
 	default:
-		c.run()
+		if c.key != "session:"+w.sel || w.detail == nil || searching {
+			c.run()
+		}
 		w.focusMessages()
 	}
 }
 
-// Operate on rendered rows only. Hidden previews and the archive keep their state.
-func sidebarLevel(rows []sideControl, collapsed map[string]bool, expand bool, focus string) string {
-	groups := slices.ContainsFunc(rows, func(c sideControl) bool {
-		return c.group != "archive" && c.foldKey == c.group && c.folded
-	})
-	if !expand {
-		groups = !slices.ContainsFunc(rows, func(c sideControl) bool {
-			return c.group != "archive" && c.foldKey != "" && c.foldKey != c.group && !c.folded
-		})
+// Expand the shallowest closed level, or fold the deepest open one.
+func sidebarLevel(rows []sideControl, collapsed map[string]bool, expand bool, focus string) (string, int) {
+	level := -1
+	for _, c := range rows {
+		if c.group == "archive" || c.foldKey == "" || c.folded != expand {
+			continue
+		}
+		if level < 0 || expand && c.depth < level || !expand && c.depth > level {
+			level = c.depth
+		}
 	}
-	for i := len(rows) - 1; i >= 0; i-- {
-		c := rows[i]
+	if level < 0 {
+		return focus, level
+	}
+	for _, c := range rows {
 		if c.group == "archive" {
 			continue
 		}
-		if c.foldKey != "" && (c.foldKey == c.group) == groups && c.folded == expand {
+		if c.depth == level && c.foldKey != "" && c.folded == expand {
 			collapsed[c.foldKey] = !expand
-		}
-		if !expand && focus == c.key {
-			if groups {
-				focus = "group:" + c.group
-			} else if c.parent != "" {
-				focus = c.parent
+			// A single step reveals only the immediate children.
+			if expand {
+				for i, child := range c.hidden {
+					if child.depth == level && i+1 < len(c.hidden) && c.hidden[i+1].depth > level {
+						collapsed["children:"+child.ID] = true
+					}
+				}
 			}
 		}
+		if !expand && focus == c.key && c.depth == level+1 {
+			focus = c.parent
+		}
 	}
-	return focus
+	return focus, level
 }
 
 func (w *window) sideLevel(expand bool) {
-	if strings.TrimSpace(w.search.Text()) != "" {
+	if !w.levels.Sensitive() {
 		return
 	}
 	focus := ""
 	if i := w.sideFocus(); i >= 0 {
 		focus = w.sideControls[i].key
 	}
-	if expand {
-		// Newly revealed projects start with their families folded.
-		for _, s := range w.sessions {
-			if !s.archived() && w.prefs.Collapsed[s.sidebarGroup()] && s.sidebarParent() != "" {
-				if parent, ok := w.seen[s.sidebarParent()]; ok && parent.sidebarGroup() == s.sidebarGroup() {
-					w.prefs.Collapsed["children:"+parent.ID] = true
-				}
-			}
-		}
+	focus, level := sidebarLevel(w.sideControls, w.prefs.Collapsed, expand, focus)
+	if level < 0 {
+		return
 	}
-	focus = sidebarLevel(w.sideControls, w.prefs.Collapsed, expand, focus)
 	w.savePrefs()
 	w.renderSidebar()
 	if focus != "" {
@@ -525,8 +536,13 @@ func (w *window) renderSidebar() {
 			w.renderSidebar()
 		}
 		title := button("", toggle, "flat", "group-title")
-		header := w.sideButton("group:"+key, title, toggle, key)
-		header.foldKey, header.folded = key, fold
+		if q == "" {
+			header := w.sideButton("group:"+key, title, toggle, key)
+			header.foldKey, header.folded = key, fold
+			if fold {
+				header.hidden = tree
+			}
+		}
 		count := fmt.Sprint(len(tree))
 		if fold {
 			count = hiddenCounts(tree, w.unread)
@@ -589,6 +605,7 @@ func (w *window) renderSidebar() {
 			open := func() { w.open(s.ID) }
 			b := button("", open, "flat", "session")
 			control := w.sideButton("session:"+s.ID, b, open, key)
+			control.depth, control.parent = item.depth+1, "group:"+key
 			if item.depth > 0 {
 				control.parent = "session:" + s.sidebarParent()
 			}
@@ -604,6 +621,7 @@ func (w *window) renderSidebar() {
 				arrow := "pan-down"
 				if collapsed {
 					arrow = "pan-end"
+					control.hidden = children
 					i += len(children)
 				}
 				toggle := icon(arrow, tr("Expand or collapse child sessions"), func() {
@@ -689,7 +707,7 @@ func (w *window) renderSidebar() {
 			// Keep the viewport at the clicked preview. Keyboard activation
 			// instead follows the disclosure to the end of the expanded list.
 			more.SetFocusOnClick(false)
-			w.sideButton("more:"+key, more, func() {
+			control := w.sideButton("more:"+key, more, func() {
 				toggle()
 				glib.TimeoutAdd(60, func() {
 					if i := w.sideFocus(); i >= 0 && w.sideControls[i].key == "more:"+key {
@@ -697,6 +715,7 @@ func (w *window) renderSidebar() {
 					}
 				})
 			}, key)
+			control.depth, control.parent = 1, "group:"+key
 			w.sessionRows.Append(more)
 		}
 	}
@@ -712,6 +731,7 @@ func (w *window) renderSidebar() {
 	}
 	group("other", tr("Other"), nil)
 	group("remote", tr("Other machines"), nil)
+	w.levels.SetSensitive(q == "" && len(w.sideControls) > 0)
 	group("archive", tr("Archive"), nil)
 	if w.searchIndex >= len(w.results) {
 		w.searchIndex = 0

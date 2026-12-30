@@ -498,9 +498,17 @@ func (w *window) shortcuts() {
 			case "bottom":
 				adj.SetValue(adj.Upper())
 			case "prompt":
-				w.focusPrompt()
+				if w.hasPrompt() {
+					w.focusPrompt()
+				} else if stroke(key, state).key == gdk.KEY_Tab && w.traverseSidebar() {
+					w.runShortcut("sidebar")
+				}
 			case "sidebar":
-				w.runShortcut("sidebar")
+				if stroke(key, state).key == gdk.KEY_Tab && !w.traverseSidebar() {
+					w.focusOption(-1)
+				} else {
+					w.runShortcut("sidebar")
+				}
 			case "settings":
 				w.focusOption(-1)
 			case "rewind":
@@ -553,7 +561,9 @@ func (w *window) shortcuts() {
 				w.sideControls[i].run()
 				return true
 			case "prompt":
-				w.focusPrompt()
+				if w.hasPrompt() {
+					w.focusPrompt()
+				}
 				return true
 			default:
 				return false
@@ -603,8 +613,17 @@ func (w *window) hideOptions() {
 	w.agent.SetVisible(true)
 }
 
+func (w *window) traverseSidebar() bool {
+	return bindings.action("sidebar", gdk.KEY_Tab, 0) == "messages" && bindings.action("sidebar", gdk.KEY_Tab, gdk.ShiftMask) == "previousField" &&
+		len(w.sideControls) > 0 && w.sidebar.Visible() && !w.preview.Visible()
+}
+
+func (w *window) hasPrompt() bool {
+	return w.live != nil && w.live.input != nil || w.active != nil && w.composePane.Visible() && w.composePane.Sensitive()
+}
+
 func (w *window) afterOptions() {
-	if bindings.label("sidebar.messages") != "" && bindings.label("sidebar.previousField") != "" && len(w.sideControls) > 0 && w.sidebar.Visible() && !w.preview.Visible() {
+	if w.traverseSidebar() {
 		w.runShortcut("sidebar")
 	} else {
 		w.focusMessages()
