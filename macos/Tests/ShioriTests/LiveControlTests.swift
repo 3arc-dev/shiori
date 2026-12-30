@@ -294,7 +294,7 @@ final class LiveControlTests: XCTestCase {
     }
 
     func testOwnerUpdatesExcludeSyncedTurns() throws {
-        let data = Data(#"{"machineId":"owner","id":"s","turns":[{"id":"older"},{"id":"a"},{"id":"b","prompt":"old","output":"abcdef"},{"id":"c"},{"id":"d"}]}"#.utf8)
+        let data = Data(#"{"machineId":"owner","id":"s","turns":[{"id":"older"},{"id":"a"},{"id":"b","prompt":"old","output":"abcdef"},{"id":"c","prompt":"new"},{"id":"d","truncated":true}]}"#.utf8)
         let live = try JSONDecoder().decode(LiveSession.self, from: data)
         let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"id":"e","type":"text","text":"abc"}"#.utf8))
         let turns = live.updates(after: [
@@ -304,6 +304,14 @@ final class LiveControlTests: XCTestCase {
         XCTAssertEqual(turns.compactMap(\.id), ["d", "c", "b"])
         XCTAssertNil(turns.last?.prompt)
         XCTAssertEqual(turns.last?.output, "def")
+    }
+
+    func testFullySyncedRunningTurnDoesNotReserveLiveSpace() throws {
+        let data = Data(#"{"machineId":"owner","id":"s","turns":[{"id":"a","prompt":"old","output":"abc"},{"id":"b","error":"failed"}]}"#.utf8)
+        let live = try JSONDecoder().decode(LiveSession.self, from: data)
+        let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"id":"e","type":"text","text":"abc"}"#.utf8))
+        let synced = TurnItem(id: "a", prompt: "old", sentAt: "", events: [event], status: "running")
+        XCTAssertEqual(live.updates(after: [synced]).compactMap(\.id), ["b"])
     }
 
     func testSparseOfflineSession() throws {
