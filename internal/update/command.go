@@ -1,0 +1,326 @@
+package update
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/release"
+	"golang.org/x/sys/unix"
+)
+
+type Settings struct {
+	Channel string `json:"channel"`
+	Checks  string `json:"checks"`
+}
+type Status struct {
+	Settings
+	Installed string `json:"installed"`
+	Target    string `json:"target"`
+	Phase     string `json:"phase"`
+	ID        string `json:"id"`
+	Bytes     int64  `json:"bytes"`
+	Total     int64  `json:"total"`
+	Runs      int    `json:"runs"`
+	Approvals int    `json:"approvals"`
+	Queued    int    `json:"queued"`
+	Open      bool   `json:"open"`
+	WhenIdle  bool   `json:"whenIdle"`
+	Withdrawn bool   `json:"withdrawn"`
+	Message   string `json:"message"`
+}
+type operation struct {
+	Status
+	Asset             release.Asset
+	Expiry            time.Time
+	Old               receipt
+	Tree              string
+	HadGUI, HadDaemon bool
+}
+
+func (o operation) applying() bool {
+	return o.Phase == "restarting" || o.Phase == "checking startup" || o.Phase == "restoring" || o.Phase == "recovery required"
+}
+func (o operation) active() bool {
+	return o.applying() || o.Phase == "confirming" || o.Phase == "awaiting confirmation" || o.Phase == "downloading" || o.Phase == "verifying" || o.Phase == "waiting for idle"
+}
+func (i installation) operation() (operation, error) {
+	var o operation
+	err := i.load("operation", &o)
+	if errors.Is(err, os.ErrNotExist) {
+		return operation{}, nil
+	}
+	return o, err
+}
+func (i installation) preferences() (Settings, error) {
+	p := Settings{"stable", "manual"}
+	err := i.load("preferences", &p)
+	if errors.Is(err, os.ErrNotExist) {
+		return p, nil
+	}
+	return p, err
+}
+func (i installation) offer(ctx context.Context, r receipt, p Settings) (release.Asset, bool, error) {
+	c, err := i.catalog(ctx, r.Pin, nil)
+	if err != nil {
+		return release.Asset{}, false, err
+	}
+	a, err := c.Offer(release.Target(), r.Asset.Tag, p.Channel)
+	return a, slices.Contains(c.Withdrawn, r.Asset.Tag), err
+}
+
+func Command(ctx context.Context, args []string, out io.Writer, version string) error {
+	asJSON := slices.Contains(args, "--json")
+	watch := slices.Contains(args, "--watch")
+	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--json" || arg == "--watch" })
+	if watch && strings.Join(args, " ") != "update status" {
+		return errors.New("use --watch with update status")
+	}
+	for {
+		s, err := command(ctx, args, version)
+		if err != nil {
+			s.Message = "Update unavailable. Check the installation and retry."
+			for _, safe := range []error{busy, unmanaged, repair, invalid, errArchive, errFetch, usage, noPrompt, stale} {
+				if errors.Is(err, safe) {
+					s.Message = safe.Error()
+				}
+			}
+			if s.Phase == "" {
+				s.Phase = "unavailable"
+			}
+		}
+		if asJSON {
+			if e := json.NewEncoder(out).Encode(s); e != nil {
+				return e
+			}
+		} else {
+			fmt.Fprintf(out, "%s %s %s → %s (%s, %s) %d/%d bytes | running %d, approvals %d, queued %d. %s\n", s.Phase, s.ID, s.Installed, s.Target, s.Channel, s.Checks, s.Bytes, s.Total, s.Runs, s.Approvals, s.Queued, s.Message)
+			if s.Withdrawn {
+				fmt.Fprintln(out, "Warning: installed release withdrawn.")
+			}
+		}
+		if err != nil {
+			return errors.New(s.Message)
+		}
+		if !watch || !(operation{Status: s}).active() || s.Phase == "awaiting confirmation" {
+			if watch && (s.Phase == "failed" || s.Phase == "rolled back" || s.Phase == "recovery required") {
+				return errors.New("update did not complete")
+			}
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+var usage = errors.New("usage: shiori update [check | status [--watch] | confirm ID | cancel ID | recover | --version TAG [--when-idle] [--open]] [--json]")
+var stale = errors.New("offer changed or expired; check for updates again")
+var noPrompt = errors.New("local authentication unavailable or declined; no change applied")
+
+func command(ctx context.Context, args []string, version string) (Status, error) {
+	s := Status{Installed: version, Settings: Settings{"stable", "manual"}}
+	i, err := paths()
+	if err != nil {
+		return s, err
+	}
+	p, err := i.preferences()
+	if err != nil {
+		return s, err
+	}
+	s.Settings = p
+	r, err := i.receipt()
+	if errors.Is(err, unmanaged) && slices.Equal(args, []string{"update", "status"}) {
+		s.Phase = "unmanaged"
+		s.Message = unmanaged.Error()
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	exe, _ := os.Executable()
+	exe, _ = filepath.EvalSymlinks(exe)
+	if exe != i.tool && exe != i.core() {
+		return s, unmanaged
+	}
+	s.Installed = r.Asset.Tag
+	if slices.Equal(args, []string{"update", "status"}) {
+		o, err := i.operation()
+		if err != nil {
+			return s, err
+		}
+		if o.ID != "" {
+			s = o.Status
+			s.Settings = p
+			s.Installed = r.Asset.Tag
+		} else {
+			s.Phase = "idle"
+		}
+		return s, nil
+	}
+	if slices.Equal(args, []string{"update", "check"}) {
+		a, withdrawn, err := i.offer(ctx, r, p)
+		s.Withdrawn = withdrawn
+		if err != nil {
+			return s, err
+		}
+		s.Target, s.Total = a.Tag, a.Size
+		s.Phase = "current"
+		if a.Tag != "" {
+			s.Phase = "available"
+			s.Message = "https://github.com/" + release.Repository + "/releases/tag/" + a.Tag
+		}
+		return s, nil
+	}
+	if len(args) == 3 && args[0] == "update" && args[1] == "cancel" {
+		o, err := i.operation()
+		if err != nil || !o.active() || o.applying() || o.ID != args[2] {
+			return s, stale
+		}
+		if !authenticate("Cancel Shiori update " + o.Target + " (" + o.ID + ")") {
+			return s, noPrompt
+		}
+		barrier, err := i.lock("cancel.lock", unix.LOCK_EX)
+		if err != nil {
+			return s, err
+		}
+		defer barrier.Close()
+		latest, err := i.operation()
+		if err != nil || latest.ID != o.ID || !latest.active() || latest.applying() {
+			return s, stale
+		}
+		if err = i.save("cancel", o.ID); err != nil {
+			return s, err
+		}
+		if o.Phase != "awaiting confirmation" {
+			return o.Status, nil
+		}
+	}
+	lock, err := i.lock("operation.lock", unix.LOCK_EX)
+	if err != nil {
+		return s, err
+	}
+	defer lock.Close()
+	o, err := i.operation()
+	if err != nil {
+		return s, err
+	}
+	if slices.Equal(args, []string{"update", "recover"}) {
+		if !o.applying() {
+			return s, stale
+		}
+		if !authenticate("Restore Shiori " + o.Old.Asset.Tag) {
+			return s, noPrompt
+		}
+		err = i.recover(&o)
+		return o.Status, err
+	}
+	if o.applying() {
+		return s, repair
+	}
+	if len(args) >= 3 && args[0] == "settings" {
+		var choice *string
+		switch args[2] {
+		case "update.channel":
+			choice = &s.Channel
+		case "update.checks":
+			choice = &s.Checks
+		default:
+			return s, usage
+		}
+		if len(args) == 3 && args[1] == "get" {
+			s.Message = *choice
+			return s, nil
+		}
+		if len(args) != 4 || args[1] != "set" || o.active() && time.Now().Before(o.Expiry) {
+			return s, usage
+		}
+		*choice = args[3]
+		if s.Channel != "stable" && s.Channel != "preview" || s.Checks != "manual" && s.Checks != "daily" {
+			return s, usage
+		}
+		if !authenticate("Set Shiori updates to " + s.Channel + " / " + s.Checks) {
+			return s, noPrompt
+		}
+		s.Phase = "saved"
+		return s, i.save("preferences", s.Settings)
+	}
+	if len(args) == 3 && args[0] == "update" && (args[1] == "cancel" || args[1] == "confirm") {
+		if o.Phase != "awaiting confirmation" || o.ID != args[2] {
+			return s, stale
+		}
+		if args[1] == "cancel" {
+			o.Phase = "cancelled"
+			return o.Status, i.save("operation", o)
+		}
+		if o.Settings != p || time.Now().After(o.Expiry) {
+			return s, stale
+		}
+		if err = i.save("accepted", ""); err != nil {
+			return s, err
+		}
+		lock.Close()
+		if err = launch(i.tool, o.ID); err != nil {
+			return s, err
+		}
+		if err = wait(func() bool { var id string; return i.load("accepted", &id) == nil && id == o.ID }); err != nil {
+			return s, err
+		}
+		o.Phase = "confirming"
+		return o.Status, nil
+	}
+	if len(args) == 0 || args[0] != "update" {
+		return s, usage
+	}
+	var tag string
+	for n := 1; n < len(args); n++ {
+		switch args[n] {
+		case "--version":
+			n++
+			if n >= len(args) || !release.ValidTag(args[n]) || tag != "" {
+				return s, usage
+			}
+			tag = args[n]
+		case "--when-idle":
+			s.WhenIdle = true
+		case "--open":
+			s.Open = true
+		default:
+			return s, usage
+		}
+	}
+	if o.active() && time.Now().Before(o.Expiry) {
+		return o.Status, busy
+	}
+	a, withdrawn, err := i.offer(ctx, r, p)
+	if err != nil {
+		return s, err
+	}
+	if tag != "" && tag != a.Tag {
+		return s, stale
+	}
+	if a.Tag == "" {
+		s.Phase = "current"
+		s.Withdrawn = withdrawn
+		return s, nil
+	}
+	s.Target, s.Total, s.Withdrawn = a.Tag, a.Size, withdrawn
+	if err = i.blockers(&s); err != nil && (!s.WhenIdle || !errors.Is(err, busy)) {
+		return s, err
+	}
+	s.ID = rand.Text()
+	s.Phase = "awaiting confirmation"
+	s.Message = "Install and restart the running desktop and daemon with shiori update confirm " + s.ID
+	o = operation{Status: s, Asset: a, Old: r, Expiry: time.Now().Add(24 * time.Hour)}
+	return s, i.save("operation", o)
+}

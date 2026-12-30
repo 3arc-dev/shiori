@@ -944,6 +944,8 @@ final class AppStore {
         boot()
     }
 
+    var canQuitForUpdate: Bool { pendingSave == nil && inFlightSave == nil && explicitDraftSave == nil }
+
     func shutdown() {
         listPollingTask?.cancel()
         changeTask?.cancel()

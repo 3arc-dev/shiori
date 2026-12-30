@@ -30,6 +30,7 @@ case "$target" in
     ;;
   *) echo "Unsupported desktop target" >&2; exit 1 ;;
 esac
+go build -trimpath -o "$out/shiori-recovery-$1-$target" ./cmd/shiori-recovery
 if [[ $target == linux-amd64 ]]; then
   (cd "$out" && sha256sum shiori-* > SHA256SUMS)
 else

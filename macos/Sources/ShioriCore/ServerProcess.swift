@@ -344,6 +344,13 @@ public final class ServerProcess: @unchecked Sendable {
 
     private func resolveCoreBinary() throws -> URL {
         let fm = FileManager.default
+        if Bundle.main.object(forInfoDictionaryKey: "ShioriRelease") != nil {
+            guard let url = Bundle.main.resourceURL?.appendingPathComponent("bin/shiori"),
+                  fm.isExecutableFile(atPath: url.path) else {
+                throw ServerProcessError.message(UIString.bundledBinary.text(UILanguage.stored()))
+            }
+            return url
+        }
         if let overrideBin = ProcessInfo.processInfo.environment["SHIORI_BIN"], !overrideBin.isEmpty {
             let candidate = URL(fileURLWithPath: overrideBin)
             if fm.isExecutableFile(atPath: candidate.path) { return candidate }

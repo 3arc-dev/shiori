@@ -22,6 +22,7 @@ import (
 	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/update"
 	"github.com/3arc-dev/shiori/internal/wire"
 )
 
@@ -84,6 +85,17 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	root, err := state.DefaultRoot()
 	if err != nil {
 		return err
+	}
+	admission, err := update.Enter(inherited || daemon)
+	if err != nil {
+		return err
+	}
+	if admission != nil {
+		defer func() {
+			if admission != nil {
+				admission.Close()
+			}
+		}()
 	}
 	c.store, err = state.Open(root)
 	if err != nil {
@@ -192,6 +204,11 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			mu.Unlock()
 		}()
 		methods := c.uiMethods(ui, warn)
+		if admission != nil {
+			admission.Close()
+			admission = nil
+		}
+		go update.Daily(ctx)
 		instance, err := domain.NewID()
 		if err != nil {
 			return err
@@ -213,6 +230,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		})
 		if daemon {
 			remoteMethods := c.httpsMethods(ui, methods)
+			update.Guard(remoteMethods)
 			stopRemote := setupRemote(ctx, c.store, instance, methods, remoteMethods, warn)
 			defer stopRemote()
 		}
@@ -232,6 +250,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				}
 				named := c.namedMethods(namedUI, warn)
 				addNotificationMethods(ctx, named, ui, notify)
+				update.Guard(named)
 				if err := socketapi.ServeNamed(ctx, listener, named, wire.ReadSocket|wire.Notifications); err != nil {
 					warn(err)
 				}
@@ -239,6 +258,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			defer func() { cancel(); <-done; cleanup() }()
 		}
 		if inherited {
+			update.Guard(methods)
 			socketapi.ServeUI(ctx, uiConn, methods, cancel)
 			return nil
 		}
@@ -284,6 +304,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				}
 			}
 		}
+		update.Guard(methods)
 		return socketapi.ServeNamed(ctx, uiListener, methods, wire.UI|wire.Daemon)
 	}
 	var ready []string

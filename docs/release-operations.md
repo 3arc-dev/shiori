@@ -52,3 +52,41 @@ through an independent authenticated channel. The signer accepts a second key du
   }]
 }
 ```
+
+## Managed desktop trials
+
+The recovery executable is a separate output covered by SHA256SUMS. Use an independently
+trusted build to verify the initial recovery tool. Check the SHA-256 fingerprint of the
+raw 32-byte Ed25519 public key through a second channel. Verify a detached signature in
+SHA256SUMS.sig over the exact SHA256SUMS bytes with that key, then verify the tool and
+archive against the signed hashes. Never start an unverified downloaded tool.
+
+Use a clean account for trials. For migration, finish work, save drafts, back up state,
+stop the old GUI and daemon, preserve the old unit and binaries, and remove any conflicting
+entry points from service. Use the default state directory. Linux requires a systemd user
+manager, a graphical login with a policy agent, zenity, pkcheck, gdbus and notify-send.
+Mac requires a logged-in desktop. The Mac path is experimental and ad hoc only.
+Run the verified recovery executable with `bootstrap PUBLIC_PIN CATALOG ARCHIVE`,
+where PUBLIC_PIN is the Base64 public key. Bootstrap accepts the newest eligible signed
+target including previews. It refuses existing installations and entry points. It installs
+into ~/.local/lib/shiori/current or ~/Applications/shiori.app with links in ~/.local/bin.
+Use the managed CLI to install an optional daemon after bootstrap. Revert to the preserved
+installation and service bindings if migration fails. Never restore stale session data.
+
+- `shiori update check` contacts only the signed GitHub catalog. Before the first
+  approved publication, an unavailable check is expected. Source builds stay unmanaged.
+- `shiori settings set update.channel preview` enables preview offers. The default is
+  stable. Set `update.checks` to `daily` to check while a core is running. GitHub learns
+  connection timing and IP. The default is `manual`. Use `settings get` with the same keys.
+- `shiori update --version v0.2.0-beta.2 --when-idle --open` proposes a specific version.
+  Omit --when-idle to reject busy hosts, or --open to preserve an absent GUI. End the
+  proposing session before confirming. No request downloads the archive before confirmation.
+- `shiori update confirm ID` starts independent local authentication. Without approval
+  the request stays pending. Requests expire after 24 hours. Use `shiori update status --watch`
+  for progress or `shiori update cancel ID` before shutdown. Append --json for automation.
+- On startup failure the helper exchanges back and attempts to reopen the previous build.
+  If interrupted, use `~/.local/bin/shiori-recovery status` and `~/.local/bin/shiori-recovery recover`.
+  Keep both trees if recovery fails. Never manually clear the operation file to bypass recovery.
+
+Do not promote these trials without the acceptance matrix in the design, including
+independent authorization, pending work, real GUI and daemon restarts, and power failure.
