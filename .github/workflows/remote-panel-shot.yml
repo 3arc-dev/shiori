@@ -1,0 +1,22 @@
+name: Remote panel comparison
+on:
+  push:
+    branches: [screenshots/remote-panel-check]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Host both panel revisions with a synthetic transport
+        run: swift test --disable-sandbox --package-path macos --filter LiveControlTests.testPanelComparison
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: remote-panel
+          path: ${{ runner.temp }}/panel-*.png
+          if-no-files-found: error
+          retention-days: 1

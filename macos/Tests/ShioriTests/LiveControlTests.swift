@@ -1,3 +1,5 @@
+import SwiftUI
+import AppKit
 import Foundation
 import XCTest
 import ShioriCore
@@ -40,10 +42,8 @@ private actor LiveTransport: TestRPCTransport {
                 "machineId": journal.ref.machineId, "id": journal.ref.threadId,
                 "online": true, "name": "Owner", "deviceId": device, "scope": "full",
                 "provider": "codex", "permissionMode": "ask", "turnId": turn,
-                "canEnqueue": true, "canStop": true, "canAnswer": true,
-                "turns": [["output": "older"], ["output": "latest", "truncated": true]],
-                "approvals": [["requestId": "req", "title": "Run command",
-                               "options": [["optionId": "yes", "name": "Allow"]]]]
+                "canSend": true, "status": "idle", "queuedCount": 0,
+                "turns": [], "approvals": []
             ]
             return try JSONSerialization.data(withJSONObject: session)
         case "targets.control":
@@ -312,5 +312,46 @@ final class LiveControlTests: XCTestCase {
         XCTAssertNil(session.promptAction)
         XCTAssertNil(LiveOperation(session, action: .stop))
         XCTAssertNotEqual(UILanguage.english.liveProblem("offline"), UILanguage.japanese.liveProblem("offline"))
+    }
+}
+
+extension LiveControlTests {
+    func testPanelComparison() async throws {
+        _ = NSApplication.shared
+        for original in [true, false] {
+            let control = LiveControl(root: root, ref: ThreadRef(machineId: "owner", threadId: "example"))
+            let api = APIClient(transport: LiveTransport(control.journal))
+            let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: api)
+            store.daemonConnected = true
+            await control.refresh(api)
+            let content = VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                if original {
+                    OriginalLivePanel(store: store, control: control, synced: [], language: .english, onEscape: {})
+                } else {
+                    LiveSessionPanel(store: store, control: control, synced: [], language: .english, onEscape: {})
+                }
+            }
+            .frame(width: 1050, height: 325)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.colorScheme, .light)
+            let hosting = NSHostingView(rootView: content)
+            let bounds = NSRect(x: 0, y: 0, width: 1050, height: 325)
+            hosting.frame = bounds
+            let window = NSWindow(contentRect: bounds, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .aqua)
+            window.contentView = hosting
+            window.orderFront(nil)
+            try await Task.sleep(for: .milliseconds(800))
+            window.layoutIfNeeded()
+            XCTAssertNotNil(control.session?.promptAction)
+            let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            let output = try XCTUnwrap(ProcessInfo.processInfo.environment["RUNNER_TEMP"])
+            try png.write(to: URL(fileURLWithPath: output).appendingPathComponent(original ? "panel-before.png" : "panel-after.png"))
+            window.close()
+        }
     }
 }
