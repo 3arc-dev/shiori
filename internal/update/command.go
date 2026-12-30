@@ -52,6 +52,13 @@ func (o operation) applying() bool {
 func (o operation) active() bool {
 	return o.applying() || o.Phase == "confirming" || o.Phase == "awaiting confirmation" || o.Phase == "downloading" || o.Phase == "verifying" || o.Phase == "waiting for idle"
 }
+func (s Status) watchFailed() bool {
+	switch s.Phase {
+	case "expired", "cancelled", "failed", "rolled back", "recovery required":
+		return true
+	}
+	return false
+}
 func (i installation) operation() (operation, error) {
 	var o operation
 	err := i.load("operation", &o)
@@ -117,10 +124,10 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 		if err != nil {
 			return errors.New(s.Message)
 		}
+		if watch && s.watchFailed() {
+			return errors.New("update did not complete")
+		}
 		if !watch || !(operation{Status: s}).active() || s.Phase == "awaiting confirmation" {
-			if watch && (s.Phase == "expired" || s.Phase == "cancelled" || s.Phase == "failed" || s.Phase == "rolled back" || s.Phase == "recovery required") {
-				return errors.New("update did not complete")
-			}
 			return nil
 		}
 		select {
