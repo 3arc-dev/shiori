@@ -426,7 +426,9 @@ func (d *Devices) change(id string, scope wire.Scope, method string) error {
 			if id != device.ID {
 				continue
 			}
-			if scope != wire.Full {
+			// Downgrades and revocations take effect even if updater state is
+			// unavailable. Clear any stale grant before Full becomes visible.
+			if scope == wire.Full && device.Scope != wire.Full {
 				if err := update.ForgetGrant(d.store.Root(), id); err != nil {
 					return err
 				}

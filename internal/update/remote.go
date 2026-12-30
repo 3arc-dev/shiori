@@ -70,7 +70,7 @@ func (i installation) authorized(a authority) bool {
 	return err == nil && a.Binding != "" && m[a.Device] == a.Binding && registration(d) == a.Binding
 }
 
-// ForgetGrant is called under the device registry lock before a downgrade or revocation.
+// ForgetGrant is called under the device registry lock before restoring Full scope.
 // Only the matching managed root can own a grant.
 func ForgetGrant(root, id string) error {
 	i, err := paths()

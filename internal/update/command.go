@@ -173,6 +173,10 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	if exe != i.tool && exe != i.core() {
+		if slices.Equal(args, []string{"update", "status"}) {
+			s.Phase, s.Message = "unmanaged", unmanaged.Error()
+			return s, nil
+		}
 		return s, unmanaged
 	}
 	s.Installed = r.Asset.Tag
@@ -329,7 +333,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if o.Settings != p || time.Now().After(o.Expiry) {
 			return s, stale
 		}
-		if actor.Device != "" {
+		if actor != o.Confirmer {
 			if !i.authorized(o.Proposer) || !i.authorized(actor) {
 				return s, invalid
 			}

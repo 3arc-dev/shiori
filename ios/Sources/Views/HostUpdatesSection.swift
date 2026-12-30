@@ -117,7 +117,7 @@ struct HostUpdatesSection: View {
             guard store.status?.capabilities?.contains("host-updates-v1") == true else { return }
             await perform("status")
         }
-        .task(id: active) {
+        .task(id: active && attempts < 8) {
             while active && attempts < 8 && !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(min(8, 1 << min(3, attempts)))) } catch { break }
                 if active && attempts < 8 { await perform("status", poll: true) }

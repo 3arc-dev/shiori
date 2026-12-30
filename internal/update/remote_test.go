@@ -49,21 +49,22 @@ func TestHostGrantBoundToRegistration(t *testing.T) {
 	if err = i.save("receipt", receipt{Root: i.root}); err != nil {
 		t.Fatal(err)
 	}
+	device.Scope = domain.RemoteExecute
+	save()
+	if i.authorized(a) {
+		t.Fatal("scope reduction ignored")
+	}
 	if err = ForgetGrant(i.root, device.ID); err != nil {
 		t.Fatal(err)
 	}
+	device.Scope = domain.RemoteFull
+	save()
 	if i.authorized(a) {
 		t.Fatal("forgotten grant was reused")
 	}
 	if err = i.save("grants", map[string]string{device.ID: a.Binding}); err != nil {
 		t.Fatal(err)
 	}
-	device.Scope = domain.RemoteExecute
-	save()
-	if i.authorized(a) {
-		t.Fatal("scope reduction ignored")
-	}
-	device.Scope = domain.RemoteFull
 	device.TokenHash = "replacement"
 	save()
 	if i.authorized(a) {
