@@ -102,7 +102,7 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 		s, err := command(ctx, args, version)
 		if err != nil {
 			s.Message = "Update unavailable. Check the installation and retry."
-			for _, safe := range []error{busy, unmanaged, repair, invalid, errArchive, errFetch, usage, noPrompt, stale} {
+			for _, safe := range []error{busy, unmanaged, repair, invalid, errArchive, errFetch, usage, promptOpen, noPrompt, stale} {
 				if errors.Is(err, safe) {
 					s.Message = safe.Error()
 				}
@@ -147,6 +147,7 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 
 var usage = errors.New("usage: shiori update [check | status [--watch] | confirm ID | cancel ID | recover | --version TAG [--when-idle] [--open]] [--json]")
 var stale = errors.New("offer changed or expired; check for updates again")
+var promptOpen = errors.New("Approve or decline the authentication prompt on this computer.")
 var noPrompt = errors.New("local authentication unavailable or declined; no change applied")
 
 func command(ctx context.Context, args []string, version string) (Status, error) {
@@ -239,7 +240,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 			return s, stale
 		}
 		if o.Phase == "confirming" && !o.ownerGone() {
-			return o.Status, busy
+			return o.Status, promptOpen
 		}
 		if !authenticate("Cancel Shiori update " + o.Target + " (" + o.ID + ")") {
 			return s, noPrompt

@@ -74,7 +74,7 @@ func Apply(id string) error {
 		o.Message = ""
 		return i.phase(&o, "cancelled")
 	}
-	o.Message = "Approve or decline the authentication prompt on this computer."
+	o.Message = promptOpen.Error()
 	if err = i.phase(&o, "confirming"); err != nil {
 		return err
 	}
