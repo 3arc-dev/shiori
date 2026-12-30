@@ -39,11 +39,11 @@ type Status struct {
 }
 type operation struct {
 	Status
-	Asset             release.Asset
-	Expiry            time.Time
-	Old               receipt
-	Tree              string
-	HadGUI, HadDaemon bool
+	Asset                          release.Asset
+	Expiry                         time.Time
+	Old                            receipt
+	Tree                           string
+	HadGUI, HadDaemon, StartDaemon bool
 }
 
 func (o operation) applying() bool {
@@ -97,6 +97,13 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 				s.Phase = "unavailable"
 			}
 		}
+		if len(args) >= 3 && args[0] == "settings" && !asJSON && err == nil {
+			value := s.Channel
+			if args[2] == "update.checks" {
+				value = s.Checks
+			}
+			return json.NewEncoder(out).Encode(map[string]any{args[2]: map[string]string{"value": value, "scope": "machine"}})
+		}
 		if asJSON {
 			if e := json.NewEncoder(out).Encode(s); e != nil {
 				return e
@@ -139,6 +146,12 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		return s, err
 	}
 	s.Settings = p
+	if len(args) == 3 && args[0] == "settings" && args[1] == "get" {
+		if args[2] != "update.channel" && args[2] != "update.checks" {
+			return s, usage
+		}
+		return s, nil
+	}
 	r, err := i.receipt()
 	if errors.Is(err, unmanaged) && slices.Equal(args, []string{"update", "status"}) {
 		s.Phase = "unmanaged"
@@ -194,16 +207,18 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if err != nil {
 			return s, err
 		}
-		defer barrier.Close()
 		latest, err := i.operation()
 		if err != nil || latest.ID != o.ID || !latest.active() || latest.applying() {
+			barrier.Close()
 			return s, stale
 		}
-		if err = i.save("cancel", o.ID); err != nil {
+		err = i.save("cancel", o.ID)
+		barrier.Close()
+		if err != nil {
 			return s, err
 		}
-		if o.Phase != "awaiting confirmation" {
-			return o.Status, nil
+		if latest.Phase != "awaiting confirmation" {
+			return latest.Status, nil
 		}
 	}
 	lock, err := i.lock("operation.lock", unix.LOCK_EX)
@@ -238,11 +253,10 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		default:
 			return s, usage
 		}
-		if len(args) == 3 && args[1] == "get" {
-			s.Message = *choice
-			return s, nil
+		if o.active() && time.Now().Before(o.Expiry) {
+			return s, busy
 		}
-		if len(args) != 4 || args[1] != "set" || o.active() && time.Now().Before(o.Expiry) {
+		if len(args) != 4 || args[1] != "set" {
 			return s, usage
 		}
 		*choice = args[3]
@@ -276,8 +290,14 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if err = wait(func() bool { var id string; return i.load("accepted", &id) == nil && id == o.ID }); err != nil {
 			return s, err
 		}
-		o.Phase = "confirming"
-		return o.Status, nil
+		latest, e := i.operation()
+		if e != nil || latest.ID != o.ID {
+			return s, stale
+		}
+		if latest.Phase == "awaiting confirmation" {
+			return latest.Status, noPrompt
+		}
+		return latest.Status, nil
 	}
 	if len(args) == 0 || args[0] != "update" {
 		return s, usage

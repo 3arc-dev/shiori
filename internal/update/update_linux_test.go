@@ -74,7 +74,8 @@ func TestRejectUnsafeArchives(t *testing.T) {
 
 func TestBootstrapAndRecover(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("SHIORI_STATE_DIR", t.TempDir())
+	t.Setenv("SHIORI_STATE_DIR", "")
+	t.Setenv("XDG_STATE_HOME", "")
 	pub, key, _ := ed25519.GenerateKey(nil)
 	a, file := fixture(t, "v1.0.0", "")
 	now := time.Now()

@@ -61,7 +61,12 @@ func main() {
 					if !ui.ready || !ui.win.Mapped() {
 						return true
 					}
-					update.AcknowledgeWindow(id)
+					var status struct{ Version string }
+					ui.rpc("app.status", nil, &status, func(err error) {
+						if err == nil && status.Version == release.Version {
+							update.AcknowledgeWindow(id)
+						}
+					})
 					return false
 				})
 			}
@@ -242,7 +247,7 @@ func newWindow(app *gtk.Application) *window {
 				return
 			}
 			for _, e := range w.edits {
-				if e.busy || e.dirty() || e.problem != "" {
+				if e.busy || e.problem != "" {
 					return
 				}
 			}

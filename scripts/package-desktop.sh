@@ -19,7 +19,7 @@ case "$target" in
     make -C linux install BUILD="$stage/build" DESTDIR="$stage/tree" PREFIX="" \
       GO_BUILD_FLAGS="-trimpath -ldflags '$SHIORI_RELEASE_FLAGS'"
     cp linux/dev._3arc.shiori.desktop "$stage/tree/share/applications/"
-    cp LICENSE "$stage/tree/share/shiori/"
+    cp LICENSE linux/dev.3arc.shiori.policy "$stage/tree/share/shiori/"
     scripts/release-notices "$stage/tree/share/shiori/Notices"
     tar --format=ustar --owner=0 --group=0 -czf "$out/$base.tar.gz" -C "$stage/tree" bin share
     ;;
@@ -30,7 +30,7 @@ case "$target" in
     ;;
   *) echo "Unsupported desktop target" >&2; exit 1 ;;
 esac
-go build -trimpath -o "$out/shiori-recovery-$1-$target" ./cmd/shiori-recovery
+go build -trimpath -ldflags "$SHIORI_RELEASE_FLAGS" -o "$out/shiori-recovery-$1-$target" ./cmd/shiori-recovery
 if [[ $target == linux-amd64 ]]; then
   (cd "$out" && sha256sum shiori-* > SHA256SUMS)
 else

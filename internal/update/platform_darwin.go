@@ -1,25 +1,31 @@
 package update
 
 import (
+	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
 
 func exchange(a, b string) error { return unix.RenamexNp(a, b, unix.RENAME_SWAP) }
 func launch(tool, id string) error {
-	return exec.Command("/bin/launchctl", "submit", "-l", "dev.3arc.shiori.update."+id, "--", tool, "apply", id).Run()
+	return exec.Command("/bin/launchctl", "submit", "-l", "dev.3arc.shiori.update."+rand.Text(), "--", tool, "apply", id).Run()
 }
 func authenticate(message string) bool {
-	_, err := run("/usr/bin/osascript", "-e", `on run argv
- do shell script "/usr/bin/true" with prompt (item 1 of argv) with administrator privileges
-end run`, message)
-	return err == nil
+	i, err := paths()
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return exec.CommandContext(ctx, i.file("shiori-auth"), message).Run() == nil
 }
 func notify(message string) {
 	_, _ = run("/usr/bin/osascript", "-e", `on run argv
@@ -35,7 +41,7 @@ func (i installation) daemon() (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	if !strings.Contains(b, "program = "+i.core()+"\n") || !strings.Contains(b, "state = running") {
+	if !strings.Contains(b, "program = "+i.core()+"\n") {
 		return false, invalid
 	}
 	return true, nil

@@ -117,14 +117,20 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 	if c.store.FreshlyCreated() {
 		warn(fmt.Errorf("[shiori] Created a new state directory: %s", c.store.Root()))
 	}
-	if err := c.reconcile(); err != nil {
-		warn(err)
+	probing := update.Probing()
+	if !probing {
+		if err := c.reconcile(); err != nil {
+			warn(err)
+		}
 	}
 	sweep := time.NewTicker(time.Hour)
 	defer sweep.Stop()
 	swept := make(chan struct{})
 	go func() {
 		defer close(swept)
+		if probing && !update.WaitReady(ctx) {
+			return
+		}
 		for {
 			if err := c.store.CompactPurgedHistory(ctx); err != nil && ctx.Err() == nil {
 				warn(err)
@@ -208,7 +214,18 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			admission.Close()
 			admission = nil
 		}
-		go update.Daily(ctx)
+		go func() {
+			if !update.WaitReady(ctx) {
+				return
+			}
+			if probing {
+				if err := c.reconcile(); err != nil {
+					warn(err)
+				}
+				ui.StartPending()
+			}
+			update.Daily(ctx)
+		}()
 		instance, err := domain.NewID()
 		if err != nil {
 			return err
@@ -230,9 +247,23 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 		})
 		if daemon {
 			remoteMethods := c.httpsMethods(ui, methods)
-			update.Guard(remoteMethods)
-			stopRemote := setupRemote(ctx, c.store, instance, methods, remoteMethods, warn)
-			defer stopRemote()
+			update.Guard(remoteMethods, false)
+			if probing {
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					if !update.WaitReady(ctx) {
+						return
+					}
+					stopRemote := setupRemote(ctx, c.store, instance, methods, remoteMethods, warn)
+					defer stopRemote()
+					<-ctx.Done()
+				}()
+				defer func() { cancel(); <-done }()
+			} else {
+				stopRemote := setupRemote(ctx, c.store, instance, methods, remoteMethods, warn)
+				defer stopRemote()
+			}
 		}
 		listener, cleanup, listenErr := socketapi.Listen(c.store.Root())
 		if listenErr != nil {
@@ -250,7 +281,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				}
 				named := c.namedMethods(namedUI, warn)
 				addNotificationMethods(ctx, named, ui, notify)
-				update.Guard(named)
+				update.Guard(named, false)
 				if err := socketapi.ServeNamed(ctx, listener, named, wire.ReadSocket|wire.Notifications); err != nil {
 					warn(err)
 				}
@@ -258,7 +289,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			defer func() { cancel(); <-done; cleanup() }()
 		}
 		if inherited {
-			update.Guard(methods)
+			update.Guard(methods, true)
 			socketapi.ServeUI(ctx, uiConn, methods, cancel)
 			return nil
 		}
@@ -304,7 +335,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 				}
 			}
 		}
-		update.Guard(methods)
+		update.Guard(methods, true)
 		return socketapi.ServeNamed(ctx, uiListener, methods, wire.UI|wire.Daemon)
 	}
 	var ready []string

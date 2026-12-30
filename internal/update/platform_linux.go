@@ -28,18 +28,33 @@ func authenticate(message string) bool {
 		return false
 	}
 	// Ask the desktop policy agent to authenticate the updater process. Never run a privileged command.
-	return exec.CommandContext(ctx, "/usr/bin/pkcheck", "--action-id", "org.freedesktop.policykit.exec", "--process", strconv.Itoa(os.Getpid()), "--allow-user-interaction").Run() == nil
+	data, err := os.ReadFile("/proc/self/stat")
+	if err != nil {
+		return false
+	}
+	fields := strings.Fields(string(data[strings.LastIndexByte(string(data), ')')+1:]))
+	if len(fields) < 20 {
+		return false
+	}
+	subject := fmt.Sprintf("%d,%s,%d", os.Getpid(), fields[19], os.Getuid())
+	return exec.CommandContext(ctx, "/usr/bin/pkcheck", "--action-id", "dev.3arc.shiori.update", "--process", subject, "--allow-user-interaction").Run() == nil
 }
 func notify(message string) { _ = exec.Command("/usr/bin/notify-send", "Shiori", message).Run() }
 
 const unit = "shiori-daemon.service"
 
 func (i installation) daemon() (bool, error) {
-	b, err := run("/usr/bin/systemctl", "--user", "show", unit, "--property=ActiveState,MainPID,LoadState")
+	b, err := run("/usr/bin/systemctl", "--user", "show", unit, "--property=ActiveState,MainPID,LoadState,ExecStart")
 	if err != nil && !strings.Contains(b, "LoadState=not-found") {
 		return false, err
 	}
-	if strings.Contains(b, "ActiveState=inactive") || strings.Contains(b, "LoadState=not-found") {
+	if strings.Contains(b, "LoadState=not-found") {
+		return false, nil
+	}
+	if !strings.Contains(b, "path="+i.core()+" ;") {
+		return false, invalid
+	}
+	if strings.Contains(b, "ActiveState=inactive") || strings.Contains(b, "ActiveState=failed") {
 		return false, nil
 	}
 	pid := ""
@@ -47,6 +62,9 @@ func (i installation) daemon() (bool, error) {
 		if v, ok := strings.CutPrefix(line, "MainPID="); ok {
 			pid = v
 		}
+	}
+	if pid == "0" && strings.Contains(b, "ActiveState=activating") {
+		return true, nil
 	}
 	exe, err := os.Readlink("/proc/" + pid + "/exe")
 	if err != nil || exe != i.core() || !strings.Contains(b, "ActiveState=active") {
