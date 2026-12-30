@@ -23,7 +23,7 @@ struct HostUpdatesSection: View {
     private var active: Bool {
         guard let report else { return false }
         return ["confirming", "downloading", "verifying", "waiting for idle", "restarting",
-                "checking startup", "restoring"].contains(report.phase)
+                "checking startup", "authorizing recovery", "restoring"].contains(report.phase)
     }
 
     private func perform(_ action: String, poll: Bool = false) async {
@@ -41,6 +41,7 @@ struct HostUpdatesSection: View {
                                                    checks: daily ? "daily" : "manual", machine: machine)
             guard revision == expected, !Task.isCancelled else { return }
             report = value
+            if !active { rejection = "" }
             lastContact = Date()
             preview = value.channel == "preview"
             daily = value.checks == "daily"
@@ -102,7 +103,7 @@ struct HostUpdatesSection: View {
                         action("preferences", text("Save on host", "ホストに保存"))
                             .disabled(preview == (s.channel == "preview") && daily == (s.checks == "daily"))
                     }
-                    if ["awaiting confirmation", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
+                    if ["awaiting confirmation", "confirming", "downloading", "verifying", "waiting for idle"].contains(s.phase) {
                         action("cancel", text("Cancel update", "更新をキャンセル"))
                     }
                 } else {

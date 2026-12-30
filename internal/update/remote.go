@@ -42,7 +42,7 @@ func (i installation) device(id string) (state.RemoteDevice, error) {
 			return d, nil
 		}
 	}
-	return state.RemoteDevice{}, state.ErrRemoteForbidden
+	return state.RemoteDevice{}, needFull
 }
 func registration(d state.RemoteDevice) string {
 	return release.Digest([]byte(d.ID + "\x00" + d.CreatedAt.UTC().Format(time.RFC3339Nano) + "\x00" + d.TokenHash))
@@ -96,6 +96,7 @@ func ForgetGrant(root, id string) error {
 	delete(m, id)
 	return i.save("grants", m)
 }
+
 var needFull = errors.New("update access requires a paired Full device")
 
 func (i installation) access(id, action string) error {
@@ -104,7 +105,7 @@ func (i installation) access(id, action string) error {
 	}
 	if action == "allow" {
 		if _, err := i.device(id); err != nil {
-			return needFull
+			return err
 		}
 	}
 	if !authenticate("Shiori host updates: " + action + " access for device " + id) {
