@@ -99,7 +99,7 @@ func Command(ctx context.Context, args []string, out io.Writer, version string) 
 		s, err := command(ctx, args, version)
 		if err != nil {
 			s.Message = "Update unavailable. Check the installation and retry."
-			for _, safe := range []error{busy, unmanaged, repair, invalid, errArchive, errFetch, usage, noPrompt, stale} {
+			for _, safe := range []error{busy, unmanaged, repair, invalid, errArchive, errFetch, usage, noPrompt, stale, needFull} {
 				if errors.Is(err, safe) {
 					s.Message = safe.Error()
 				}
@@ -382,10 +382,10 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 		if o.Settings != p || time.Now().After(o.Expiry) {
 			return s, stale
 		}
+		if !i.authorized(o.Proposer) || !i.authorized(actor) {
+			return s, stale
+		}
 		if actor != o.Confirmer {
-			if !i.authorized(o.Proposer) || !i.authorized(actor) {
-				return s, invalid
-			}
 			o.Confirmer = actor
 			if err = i.save("operation", o); err != nil {
 				return s, err

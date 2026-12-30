@@ -96,9 +96,16 @@ func ForgetGrant(root, id string) error {
 	delete(m, id)
 	return i.save("grants", m)
 }
+var needFull = errors.New("update access requires a paired Full device")
+
 func (i installation) access(id, action string) error {
 	if id == "" || action != "allow" && action != "revoke" {
 		return usage
+	}
+	if action == "allow" {
+		if _, err := i.device(id); err != nil {
+			return needFull
+		}
 	}
 	if !authenticate("Shiori host updates: " + action + " access for device " + id) {
 		return noPrompt
@@ -181,6 +188,14 @@ func Remote(ctx context.Context, device string, q Request) (Response, error) {
 		}
 		if o.Proposer == actor || o.Confirmer == actor {
 			if q.Action == "propose" && (o.Proposer != actor || q.Version != o.Target || q.Open != o.Open || q.WhenIdle != o.WhenIdle) || q.Action == "confirm" && (o.Confirmer != actor || q.ID != o.ID) || time.Now().After(o.Expiry) {
+				return result, stale
+			}
+			// The confirmer is recorded before launch. This phase does not
+			// prove the helper started or that authentication succeeded.
+			if q.Action == "confirm" && o.Phase == "awaiting confirmation" {
+				if o.Message == noPrompt.Error() {
+					return result, noPrompt
+				}
 				return result, stale
 			}
 			o.Granted = granted

@@ -14,6 +14,7 @@ struct HostUpdatesSection: View {
     @State private var preview = false
     @State private var daily = false
     @State private var notice = ""
+    @State private var rejection = ""
     @State private var lastContact: Date?
     @State private var attempts = 0
     private var japanese: Bool { store.language == .japanese }
@@ -28,6 +29,7 @@ struct HostUpdatesSection: View {
     private func perform(_ action: String, poll: Bool = false) async {
         guard !working else { return }
         if !poll {
+            rejection = ""
             revision += 1
             working = true
         }
@@ -46,6 +48,13 @@ struct HostUpdatesSection: View {
             attempts = 0
         } catch {
             guard revision == expected, !Task.isCancelled, !(error is CancellationError) else { return }
+            if case APIError.rpc(_, _) = error {
+                rejection = text("The host rejected the request. Refresh status and check access on the host.",
+                                 "ホストが操作を拒否しました。状態を更新し、ホスト側の権限を確認してください。")
+                notice = ""
+                if poll { attempts = 8 }
+                return
+            }
             attempts += 1
             notice = active && attempts < 8
                 ? text("Restarting, reconnecting…", "再起動後に再接続中…")
@@ -103,6 +112,7 @@ struct HostUpdatesSection: View {
                 }
             }
             if working { ProgressView() }
+            if !rejection.isEmpty { Text(rejection) }
             if !notice.isEmpty {
                 Text(notice)
                 if let lastContact { Text(lastContact, style: .time) }
@@ -113,8 +123,8 @@ struct HostUpdatesSection: View {
                 Text(text("Connect to a host that supports updates.", "更新機能に対応したホストに接続してください。"))
             }
         }
-        .task(id: store.status?.capabilities?.contains("host-updates-v1")) {
-            guard store.status?.capabilities?.contains("host-updates-v1") == true else { return }
+        .task(id: store.connection == .online && store.status?.capabilities?.contains("host-updates-v1") == true) {
+            guard store.connection == .online, store.status?.capabilities?.contains("host-updates-v1") == true else { return }
             await perform("status")
         }
         .task(id: active && attempts < 8) {

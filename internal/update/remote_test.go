@@ -46,6 +46,24 @@ func TestHostGrantBoundToRegistration(t *testing.T) {
 	if _, err := Remote(t.Context(), device.ID, Request{Action: "recover", RequestID: id}); !errors.Is(err, usage) {
 		t.Fatal("remote recovery", err)
 	}
+	a.RequestID = id
+	o := operation{Status: Status{ID: "test", Phase: "awaiting confirmation"}, Confirmer: a, Expiry: time.Now().Add(time.Hour)}
+	q := Request{Action: "confirm", RequestID: id, ID: o.ID}
+	for _, tc := range []struct {
+		message string
+		want    error
+	}{{"", stale}, {noPrompt.Error(), noPrompt}, {"accepted", nil}} {
+		o.Message = tc.message
+		if tc.want == nil {
+			o.Phase = "confirming"
+		}
+		if err = i.save("operation", o); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = Remote(t.Context(), device.ID, q); !errors.Is(err, tc.want) {
+			t.Fatalf("duplicate confirm: got %v, want %v", err, tc.want)
+		}
+	}
 	if err = i.save("receipt", receipt{Root: i.root}); err != nil {
 		t.Fatal(err)
 	}
