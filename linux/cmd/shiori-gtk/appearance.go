@@ -305,24 +305,26 @@ func (w *window) applyStyle() {
 		name = forced
 	}
 	name = strings.ToLower(name)
-	// Explicit GTK_THEME variants take precedence over the portal preference.
-	w.desktopDark = strings.Contains(name, "dark") || name == "highcontrastinverse" || forced == "" && s.ObjectProperty("gtk-application-prefer-dark-theme") == true
-	systemScheme := s.ObjectProperty(scheme)
-	if modern && forced == "" && (systemScheme == gtkDark || systemScheme == gtkLight) {
-		w.desktopDark = systemScheme == gtkDark
-	}
-	nativeDark := w.desktopDark
-	if bg, ok := w.win.StyleContext().LookupColor("theme_bg_color"); ok {
-		nativeDark = .2126*bg.Red()+.7152*bg.Green()+.0722*bg.Blue() < .5
-		if (forced == "" && systemScheme != gtkDark && systemScheme != gtkLight) || (forced != "" && !strings.Contains(forced, ":")) {
-			w.desktopDark = nativeDark
+	// Follow the rendered theme, including user CSS. Fall back to the
+	// desktop preference for themes without a named background color.
+	bg, found := w.win.StyleContext().LookupColor("theme_bg_color")
+	_, variant, _ := strings.Cut(name, ":")
+	switch {
+	case forced != "" && (variant == "light" || variant == "dark"):
+		w.desktopDark = variant == "dark"
+	case found:
+		w.desktopDark = .2126*bg.Red()+.7152*bg.Green()+.0722*bg.Blue() < .5
+	default:
+		w.desktopDark = strings.Contains(name, "dark") || name == "highcontrastinverse"
+		if forced == "" && !w.desktopDark {
+			w.desktopDark = darkPreference(s.ObjectProperty(scheme), s.ObjectProperty("gtk-application-prefer-dark-theme") == true)
 		}
 	}
 	t := w.activeTheme(w.prefs.themePreferences)
 	w.applyTheme(t)
 	dark := t.Variant == "dark"
 	highContrast := strings.Contains(name, "highcontrast") || strings.Contains(name, ":hc") || modern && s.ObjectProperty("gtk-interface-contrast") == gtkMoreContrast
-	if nativeDark != dark {
+	if forced == "" && w.desktopDark != dark {
 		// Replace GTK's native theme instead of stacking two competing styles.
 		// Explicit user CSS retains priority over application settings.
 		w.overrideAppearance = true
@@ -337,6 +339,16 @@ func (w *window) applyStyle() {
 			s.SetObjectProperty(scheme, dark)
 		}
 	}
+}
+
+func darkPreference(scheme any, legacy bool) bool {
+	switch scheme {
+	case gtkDark:
+		return true
+	case gtkLight:
+		return false
+	}
+	return legacy
 }
 
 func nativeTheme(highContrast, dark bool) string {
