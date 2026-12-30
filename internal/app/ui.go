@@ -174,6 +174,15 @@ func (u *UI) send(id string, generation uint64, deviceID, hook string, next *sta
 	if u.ctx.Err() != nil || u.active[id] != nil || (generation == 0 && next == nil) {
 		return "", domain.ErrConflict
 	}
+	gate, gateErr := update.Enter(false)
+	if gateErr != nil {
+		return "", gateErr
+	}
+	defer func() {
+		if gate != nil {
+			gate.Close()
+		}
+	}()
 	var started state.Started
 	var use, retire *acpSession
 	err := u.store.Update(func(tx *state.Tx) error {
@@ -217,7 +226,8 @@ func (u *UI) send(id string, generation uint64, deviceID, hook string, next *sta
 	if err != nil {
 		return "", err
 	}
-	u.startJobLocked(started, use, retire).completionHook = hook
+	u.startJobLocked(gate, started, use, retire).completionHook = hook
+	gate = nil
 	return started.Run.TurnID, nil
 }
 
@@ -227,6 +237,15 @@ func (u *UI) RetryComputerUse(id, turnID string) (string, error) {
 	if u.ctx.Err() != nil || u.active[id] != nil {
 		return "", domain.ErrConflict
 	}
+	gate, gateErr := update.Enter(false)
+	if gateErr != nil {
+		return "", gateErr
+	}
+	defer func() {
+		if gate != nil {
+			gate.Close()
+		}
+	}()
 	var started state.Started
 	err := u.store.Update(func(tx *state.Tx) error {
 		t, err := tx.Get(id, nil)
@@ -245,7 +264,8 @@ func (u *UI) RetryComputerUse(id, turnID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	u.startJobLocked(started, nil, nil)
+	u.startJobLocked(gate, started, nil, nil)
+	gate = nil
 	return started.Run.TurnID, nil
 }
 
@@ -255,6 +275,16 @@ func (u *UI) autoResumeCrashed(id string) {
 	if u.ctx.Err() != nil || u.active[id] != nil {
 		return
 	}
+	gate, gateErr := update.Enter(false)
+	if gateErr != nil {
+		u.warn(gateErr)
+		return
+	}
+	defer func() {
+		if gate != nil {
+			gate.Close()
+		}
+	}()
 	var started state.Started
 	var use, retire *acpSession
 	now := time.Now()
@@ -303,7 +333,8 @@ func (u *UI) autoResumeCrashed(id string) {
 		return
 	}
 	if started.Run.ID != "" {
-		u.startJobLocked(started, use, retire)
+		u.startJobLocked(gate, started, use, retire)
+		gate = nil
 	}
 }
 
@@ -313,6 +344,15 @@ func (u *UI) ResumeInterrupted(id, turnID string) (string, error) {
 	if u.ctx.Err() != nil || u.active[id] != nil {
 		return "", domain.ErrConflict
 	}
+	gate, gateErr := update.Enter(false)
+	if gateErr != nil {
+		return "", gateErr
+	}
+	defer func() {
+		if gate != nil {
+			gate.Close()
+		}
+	}()
 	var started state.Started
 	var use, retire *acpSession
 	now := time.Now()
@@ -346,7 +386,8 @@ func (u *UI) ResumeInterrupted(id, turnID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	u.startJobLocked(started, use, retire)
+	u.startJobLocked(gate, started, use, retire)
+	gate = nil
 	return started.Run.TurnID, nil
 }
 
@@ -356,7 +397,7 @@ func (u *UI) DismissCrashRecovery(id string) error {
 	})
 }
 
-func (u *UI) startJobLocked(started state.Started, use, retire *acpSession) *uiRun {
+func (u *UI) startJobLocked(gate *os.File, started state.Started, use, retire *acpSession) *uiRun {
 	if use != nil {
 		delete(u.idle, use.thread.ID)
 	}
@@ -376,10 +417,6 @@ func (u *UI) startJobLocked(started state.Started, use, retire *acpSession) *uiR
 	u.active[started.Thread.ID] = job
 	u.jobs.Add(1)
 	// Hold admission through asynchronous completion hooks and queue delivery.
-	gate, err := update.Enter(false)
-	if err != nil {
-		u.warn(err)
-	}
 	go func() {
 		if gate != nil {
 			defer gate.Close()
@@ -397,6 +434,15 @@ func (u *UI) startQueuedLocked(id, messageID string, automatic bool) (string, bo
 	if u.ctx.Err() != nil || u.active[id] != nil {
 		return "", false, domain.ErrConflict
 	}
+	gate, gateErr := update.Enter(false)
+	if gateErr != nil {
+		return "", false, gateErr
+	}
+	defer func() {
+		if gate != nil {
+			gate.Close()
+		}
+	}()
 	var started state.Started
 	var ok bool
 	var use, retire *acpSession
@@ -439,7 +485,8 @@ func (u *UI) startQueuedLocked(id, messageID string, automatic bool) (string, bo
 	if err != nil || !ok {
 		return "", ok, err
 	}
-	u.startJobLocked(started, use, retire)
+	u.startJobLocked(gate, started, use, retire)
+	gate = nil
 	return started.Run.TurnID, true, nil
 }
 

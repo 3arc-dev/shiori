@@ -430,7 +430,17 @@ func (i installation) restore(o *operation) error {
 	if err = i.save("receipt", o.Old); err != nil {
 		return err
 	}
-	return i.start(o, o.Old.Asset)
+	// Only previously running components are mandatory for recovery.
+	prior := *o
+	prior.Open = false
+	prior.StartDaemon = false
+	if err := i.start(&prior, o.Old.Asset); err != nil {
+		return err
+	}
+	if o.Open && !o.HadGUI && !o.StartDaemon && desktop() {
+		_ = i.show(rand.Text())
+	}
+	return nil
 }
 
 // AcknowledgeWindow is called only after a mapped GUI has completed its core handshake.
