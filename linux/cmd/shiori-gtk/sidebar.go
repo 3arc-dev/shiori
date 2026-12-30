@@ -255,6 +255,7 @@ func (w *window) sideDirection(i int, right bool) {
 		w.savePrefs()
 		w.renderSidebar()
 	case !right:
+		// Match macOS: Left goes directly to the project heading, even from a child.
 		if !searching {
 			w.focusSidebar("group:" + c.group)
 		}

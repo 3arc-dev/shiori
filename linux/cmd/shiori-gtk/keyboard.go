@@ -312,7 +312,7 @@ func (w *window) focusPrompt() {
 	w.hideOptions()
 	if w.live != nil && w.live.input != nil {
 		w.live.input.GrabFocus()
-	} else if w.composePane.Visible() && w.composePane.Sensitive() && w.active != nil {
+	} else if w.composePane.Visible() && w.composePane.IsSensitive() && w.active != nil {
 		w.prompt.GrabFocus()
 	} else if w.detail == nil {
 		w.focusWhenReady = true
@@ -537,7 +537,11 @@ func (w *window) shortcuts() {
 				w.focusMessages()
 				return true
 			case "previousField":
-				w.focusOption(-1)
+				if w.hasPrompt() {
+					w.focusOption(-1)
+				} else {
+					w.focusMessages()
+				}
 				return true
 			case "topTwice":
 				if !top {
@@ -619,7 +623,7 @@ func (w *window) traverseSidebar() bool {
 }
 
 func (w *window) hasPrompt() bool {
-	return w.live != nil && w.live.input != nil || w.active != nil && w.composePane.Visible() && w.composePane.Sensitive()
+	return w.live != nil && w.live.input != nil || w.active != nil && w.composePane.Visible() && w.composePane.IsSensitive()
 }
 
 func (w *window) afterOptions() {

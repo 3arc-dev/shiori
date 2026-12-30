@@ -750,6 +750,11 @@ func TestSidebarLevel(t *testing.T) {
 		t.Fatal(focus, folded)
 	}
 	rows[0].folded = true
+	rows[0].hidden = []sidebarItem{
+		{session: &session{Thread: domain.Thread{ID: "a"}}},
+		{session: &session{Thread: domain.Thread{ID: "b"}}, depth: 1},
+	}
+	delete(folded, "children:a")
 	sidebarLevel(rows[:1], folded, true, focus)
 	if folded["p"] || !folded["children:a"] {
 		t.Fatal(folded)
