@@ -471,7 +471,7 @@ func liveProblem(code string) string {
 	case "scope":
 		return tr("Insufficient access. Ask the owner for Execute or Full access. Answers require Full access.")
 	case "project":
-		return tr("Allow remote execution for this project in Computers on the owner.")
+		return tr("Allow remote execution for this project in Device Sharing on the owner.")
 	case "mode":
 		return tr("Choose a remote-compatible permission mode on the owner.")
 	case "provider":

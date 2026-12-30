@@ -459,9 +459,16 @@ func startRemote(ctx context.Context, root string, config remoteConfig, methods 
 	}, nil
 }
 
+const sharingUsage = "shiori remote sharing status | enable NAME [PREFIX] | rename NAME [PREFIX] | disable | cancel (read pairing URI from stdin)"
+
 func (c *commandLine) remoteCommand(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
+		case "sharing":
+			if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+				_, err := fmt.Fprintln(c.out, "Usage: "+sharingUsage)
+				return err
+			}
 		case "handoff":
 			return c.remoteHandoffCommand(args[1:])
 		case "targets", "projects", "run", "show", "answer":
@@ -469,7 +476,7 @@ func (c *commandLine) remoteCommand(args []string) error {
 		}
 	}
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
-		const usage = "Usage: shiori remote pair | enable-and-pair | pending | approve ID SCOPE | deny ID | devices | scope ID SCOPE | revoke ID | allowed-projects | allow-project PROJECT_ID on|off | handoff-writes status|disable|enable --all-readers-updated | targets | sync [NAME [status|on|off|now]] | projects | run | show | answer\nSCOPE: read-only, execute or full\n" + remoteHandoffUsage
+		const usage = "Usage: shiori remote pair | enable-and-pair | pending | approve ID SCOPE [--all-projects] | deny ID | devices | scope ID SCOPE | revoke ID | allowed-projects | allow-project PROJECT_ID on|off | handoff-writes status|disable|enable --all-readers-updated | targets | sync [NAME [status|on|off|now]] | projects | run | show | answer\nSCOPE: read-only, execute or full. Only full accepts --all-projects.\n" + sharingUsage + "\nshiori remote ntfy-endpoint (read endpoint from stdin)\n" + remoteHandoffUsage
 		if len(args) == 1 {
 			_, err := io.WriteString(c.out, usage)
 			return err
@@ -484,6 +491,24 @@ func (c *commandLine) remoteCommand(args []string) error {
 	if err != nil {
 		return err
 	}
+	if method == "remote.sharing" && params["action"] == "cancel" {
+		b, err := io.ReadAll(io.LimitReader(c.in, 2049))
+		if err != nil {
+			return err
+		}
+		_, code, err := remote.ParseOffer(string(b))
+		if err != nil {
+			return err
+		}
+		params["code"] = code
+	}
+	var endpoint string
+	if method == "mobileNotifications.set" {
+		endpoint, err = readNotificationEndpoint(c.in)
+		if err != nil {
+			return err
+		}
+	}
 	timeout := 5 * time.Second
 	if method == "sync.pull" {
 		timeout = 30 * time.Minute
@@ -495,6 +520,15 @@ func (c *commandLine) remoteCommand(args []string) error {
 		return err
 	}
 	defer client.Close()
+	if method == "mobileNotifications.set" {
+		var current mobileNotificationsConfig
+		if err := client.Call(ctx, "mobileNotifications.get", nil, &current); err != nil {
+			return err
+		}
+		current.Endpoint = endpoint
+		// Never print the endpoint returned by the settings API.
+		return client.Call(ctx, method, current, nil)
+	}
 	var result json.RawMessage
 	if err = client.Call(ctx, method, params, &result); err != nil {
 		return err
@@ -512,11 +546,45 @@ func (c *commandLine) remoteCommand(args []string) error {
 	return err
 }
 
+func readNotificationEndpoint(in io.Reader) (string, error) {
+	const maxBytes = 2048
+	// Allow a trailing CRLF and one extra byte to detect truncated input.
+	b, err := io.ReadAll(io.LimitReader(in, maxBytes+3))
+	if err != nil {
+		return "", err
+	}
+	endpoint := strings.TrimSpace(string(b))
+	if len(b) == maxBytes+3 || endpoint == "" || len(endpoint) > maxBytes {
+		return "", errors.New("read a nonempty ntfy endpoint of up to 2048 bytes from stdin")
+	}
+	return endpoint, nil
+}
+
 func remoteCommandRequest(args []string) (string, map[string]any, error) {
 	if len(args) == 0 {
 		return "", nil, errors.New("Remote operation is required")
 	}
 	switch args[0] {
+	case "sharing":
+		if len(args) == 2 && (args[1] == "status" || args[1] == "disable" || args[1] == "cancel") {
+			return "remote.sharing", map[string]any{"action": args[1]}, nil
+		}
+		if (len(args) == 3 || len(args) == 4) && (args[1] == "enable" || args[1] == "rename") && remote.ValidDeviceName(args[2]) {
+			params := map[string]any{"action": args[1], "machineName": args[2]}
+			if len(args) == 4 {
+				if args[3] != "" && !domain.ValidMachinePrefix(args[3]) {
+					return "", nil, errors.New("use one or two ASCII letters or digits for the machine prefix")
+				}
+				params["machinePrefix"] = args[3]
+			}
+			return "remote.sharing", params, nil
+		}
+		return "", nil, errors.New("Usage: " + sharingUsage)
+	case "ntfy-endpoint":
+		if len(args) != 1 {
+			return "", nil, errors.New("Usage: shiori remote ntfy-endpoint (read endpoint from stdin)")
+		}
+		return "mobileNotifications.set", map[string]any{}, nil
 	case "handoff-writes":
 		if len(args) == 2 && (args[1] == "status" || args[1] == "disable") {
 			return "remote.handoffWrites", map[string]any{"action": args[1]}, nil
@@ -546,6 +614,9 @@ func remoteCommandRequest(args []string) (string, map[string]any, error) {
 		}
 		return "remote.revoke", map[string]any{"id": args[1]}, nil
 	case "approve", "scope":
+		if len(args) == 4 && args[0] == "approve" && strings.TrimSpace(args[1]) != "" && args[2] == "full" && args[3] == "--all-projects" {
+			return "remote.decide", map[string]any{"id": args[1], "approve": true, "scope": "full", "allProjects": true}, nil
+		}
 		if len(args) != 3 || strings.TrimSpace(args[1]) == "" || (args[2] != "read-only" && args[2] != "execute" && args[2] != "full") {
 			return "", nil, fmt.Errorf("Usage: shiori remote %s <id> <read-only|execute|full>", args[0])
 		}

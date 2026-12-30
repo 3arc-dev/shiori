@@ -85,6 +85,12 @@ type window struct {
 	core                                                           *socketclient.Client
 	connecting, loading, refreshAgain, ready, closing, runStarting bool
 	pairingComputer                                                bool
+	machineName                                                    string
+	blankDestination                                               peerDraft
+	location                                                       *peerLocation
+	peerTargets                                                    []peerTarget
+	peerActions                                                    map[string]string
+	peerRevision                                                   uint64
 	changingHandoffWrites                                          bool
 	epoch                                                          uint64
 
@@ -222,7 +228,9 @@ func newWindow(app *gtk.Application) *window {
 	})
 	w.app.AddAction(quit)
 	w.win.NotifyProperty("is-active", func() {
-		if !w.win.IsActive() {
+		if w.win.IsActive() {
+			w.refreshPeers()
+		} else {
 			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
 		}
 		w.readVisibleReply()
@@ -281,6 +289,7 @@ func (w *window) connect() {
 			w.connection.SetText(tr("Local core"))
 			if core.Daemon() {
 				w.connection.SetText(tr("Local daemon"))
+				w.refreshPeers()
 			}
 			w.refresh()
 			w.watch(core)
@@ -293,6 +302,8 @@ func (w *window) connect() {
 func (w *window) disconnected(err error) {
 	old := w.core
 	w.core = nil
+	w.location = nil
+	w.setPeerTargets(nil)
 	if w.live != nil {
 		w.live.unavailable()
 	}
@@ -404,6 +415,7 @@ func (w *window) manualRefresh() {
 		return
 	}
 	w.epoch++
+	w.refreshPeers()
 	w.refresh()
 }
 
@@ -488,6 +500,12 @@ func matchesSession(s session, id string, expected *domain.ThreadRef) bool {
 func (w *window) loaded(list []session, projects []domain.Project, detail *session) {
 	reveal := detail != nil && w.seen[detail.ID].ID == ""
 	changed := !reflect.DeepEqual(w.sessions, list) || !reflect.DeepEqual(w.projects, projects)
+	if changed && w.ready && slices.ContainsFunc(list, func(s session) bool {
+		old := w.seen[s.ID]
+		return s.ReadOnly && (old.UpdatedAt != s.UpdatedAt || old.OwnerDisplayName != s.OwnerDisplayName || old.OwnerPrefix != s.OwnerPrefix)
+	}) {
+		w.refreshPeers()
+	}
 	w.sessions = list
 	w.projects = projects
 	w.runStarting = false
@@ -524,6 +542,9 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	same := reflect.DeepEqual(w.detail, detail)
 	w.detail = detail
 	if detail != nil {
+		if !detail.canChooseMachine() && !detail.archived() {
+			w.setDestination(detail.ID, peerDraft{})
+		}
 		e := w.edits[w.sel]
 		if e == nil {
 			e = editSession(*detail)
@@ -582,6 +603,7 @@ func (w *window) choose(id string) {
 	w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
 	w.focusWhenReady = false
 	w.dropLive()
+	w.location = nil
 	w.sel = id
 	w.detail = nil
 	if id == w.bannerID {

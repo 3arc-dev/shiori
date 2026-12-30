@@ -217,9 +217,10 @@ func (w *window) newDraft(project string) {
 		return
 	}
 	e := w.blank(project)
+	destination := w.nextDestination(project)
 	// Reuse a reserved empty draft only within the same working directory.
 	for _, s := range w.sessions {
-		if s.reusableDraft(e.cwd) {
+		if s.reusableDraft(e.cwd) && w.destination(s.ID) == destination {
 			if existing := w.edits[s.ID]; existing == nil || !existing.dirty() && !existing.busy && existing.problem == "" {
 				w.open(s.ID)
 				return
@@ -227,6 +228,7 @@ func (w *window) newDraft(project string) {
 		}
 	}
 	w.edits[""] = e
+	w.blankDestination = destination
 	w.open("")
 }
 
@@ -312,6 +314,9 @@ func (w *window) showEditor() {
 	mode := e.mode
 	if w.detail != nil {
 		mode = w.detail.PermissionMode
+	}
+	if dest := w.destination(e.id); dest.remote() {
+		mode = dest.permission(d.Provider)
 	}
 	if mode == "" {
 		w.permission.SetLabel(tr("Default permissions"))
@@ -449,8 +454,9 @@ func (w *window) showStatus() {
 		status = tr("Prompt history  ·  Edit or send to use this prompt")
 	}
 	now := time.Now()
+	dest := w.destination(e.id)
 	tool, q := w.currentQuota(e.value, now)
-	w.quotaMenu.SetVisible(tool != "" && !w.prefs.HiddenQuotas[tool])
+	w.quotaMenu.SetVisible(!dest.remote() && tool != "" && !w.prefs.HiddenQuotas[tool])
 	if w.quotaMenu.Visible() {
 		title := q.summary(now)
 		if w.quotaLoading {
@@ -460,7 +466,7 @@ func (w *window) showStatus() {
 		}
 		w.quotaMenu.SetLabel(title)
 	}
-	blocked := q.unavailable(now) == "" && *q.Remaining == 0
+	blocked := !dest.remote() && q.unavailable(now) == "" && *q.Remaining == 0
 	if blocked {
 		status = tr("Quota exhausted. Sending and queue processing are paused.")
 	}
@@ -478,7 +484,7 @@ func (w *window) showStatus() {
 	w.keep.SetSensitive(!e.busy && e.sending == nil)
 	w.stop.SetVisible(e.running && w.detail != nil && (w.detail.CanStop == nil || *w.detail.CanStop))
 	w.send.SetLabel(send)
-	w.send.SetSensitive(!blocked && !e.taking && e.sending == nil && !e.awaiting && e.problem == "" && (w.historyIndex > 0 || domain.HasPrompt(e.value.Prompt, e.value.Attachments)))
+	w.send.SetSensitive((!dest.remote() || w.canRunDraft(dest)) && !blocked && !e.taking && e.sending == nil && !e.awaiting && e.problem == "" && (w.historyIndex > 0 || domain.HasPrompt(e.value.Prompt, e.value.Attachments)))
 }
 
 func (w *window) stopCurrent() {
@@ -497,10 +503,39 @@ func (w *window) submit() {
 		d.Prompt = body(w.prompt)
 		e.update(d)
 	}
+	if d := w.destination(e.id); d.remote() {
+		target, ok := d.target(w.peerTargets)
+		if !ok || !w.canRunDraft(d) {
+			return
+		}
+		payload := e.value
+		mode := d.permission(payload.Provider)
+		win, b := dialog(w.win, tr("Start a remote session?"), 530, 420)
+		b.Append(paragraph(target.identity() + tr("\nWorking directory: ") + d.Cwd + tr("\nProject ID: ") + d.ProjectID))
+		b.Append(paragraph(w.agentLabel.Text() + tr("\nPermissions: ") + modeName(mode)))
+		b.Append(scroller(w.draftPreview(tr("Prompt"), payload)))
+		cancel := button(tr("Cancel"), win.Close)
+		b.Append(row(6, space(), cancel, button(tr("Run"), func() {
+			win.Close()
+			if w.active != e || w.sel != e.id || w.destination(e.id) != d || !w.canRunDraft(d) || e.running || !sameDraft(e.value, payload) {
+				w.notice(tr("The draft or destination changed. Review it before sending."))
+				return
+			}
+			w.submitEditor(e, &peerRun{target, d.ProjectID, mode})
+		}, "suggested-action")))
+		win.SetDefaultWidget(cancel)
+		win.Present()
+		return
+	}
+	w.submitEditor(e, nil)
+}
+
+func (w *window) submitEditor(e *editor, remote *peerRun) {
 	if !e.submit() {
 		return
 	}
-	if !e.sending.queue {
+	e.sending.remote = remote
+	if !e.sending.queue && remote == nil {
 		w.rememberModel(e.sending.draft)
 	}
 	w.historyIndex = 0
@@ -546,6 +581,20 @@ func (w *window) flush(e *editor, keep bool) {
 		w.showStatus()
 	}
 	var result mutation
+	var peer *peerRun
+	if r.method == "targets.run" {
+		peer = e.sending.remote
+		d := w.destination(e.id)
+		if target, ok := d.target(w.peerTargets); !ok || target.Name != peer.target.Name || target.DeviceID != peer.target.DeviceID ||
+			target.MachineID != peer.target.MachineID || d.ProjectID != peer.project {
+			e.busy = false
+			e.failed(errors.New(tr("The draft or destination changed. Review it before sending.")))
+			if w.active == e {
+				w.showEditor()
+			}
+			return
+		}
+	}
 	w.rpc(r.method, r.args, &result, func(err error) {
 		wasNew := e.id == ""
 		e.complete(r, result, err)
@@ -553,6 +602,8 @@ func (w *window) flush(e *editor, keep bool) {
 		if wasNew && e.id != "" {
 			delete(w.edits, "")
 			w.edits[e.id] = e
+			w.setDestination(e.id, w.blankDestination)
+			w.blankDestination = peerDraft{}
 			if w.sel == "" {
 				w.sel = e.id
 				w.visits.record(e.id)
@@ -561,7 +612,11 @@ func (w *window) flush(e *editor, keep bool) {
 		if result.StartError != "" {
 			w.notice(tr("Message queued. Could not start the run. ") + problemText(result.StartError))
 		}
-		if e.sending != nil || w.closing {
+		if peer != nil && e.problem == "" {
+			w.rememberModel(r.draft)
+			w.flush(e, false)
+			w.openPeerSession(peer.target, result.ID, e)
+		} else if e.sending != nil || w.closing {
 			w.flush(e, false)
 		} else if e.dirty() {
 			w.scheduleSave(e)
@@ -612,6 +667,12 @@ func (w *window) reviewDraft() {
 		}
 		win, b := dialog(w.win, tr("Review draft"), 550, 420)
 		b.Append(paragraph(problemText(e.problem) + tr("\nCheck the conversation and queue before sending again.")))
+		if e.remoteID != "" {
+			b.Append(button(tr("Open session"), func() {
+				win.Close()
+				w.openPeerSession(e.remoteTarget, e.remoteID, nil)
+			}))
+		}
 		if e.id != "" {
 			b.Append(scroller(w.draftPreview(tr("Saved draft"), fresh.draft())))
 		}

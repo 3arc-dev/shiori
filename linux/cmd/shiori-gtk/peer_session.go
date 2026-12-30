@@ -1,17 +1,24 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/3arc-dev/shiori/internal/domain"
+	"github.com/3arc-dev/shiori/internal/socketclient"
+	"github.com/diamondburned/gotk4/pkg/glib/v2"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
-type peerProject struct{ ID, Name, Cwd string }
+type peerProject struct{ ID, Name, Cwd, Branch string }
 type peerCheck struct {
 	MachineID, Scope string
 	Projects         []peerProject
-	Sessions         []struct{ ID, Title, Status, Provider string }
+	Sessions         []struct{ ID, Title, Status, Provider, Cwd string }
 }
 
 func (p peerPage) checkTarget(target peerTarget) {
@@ -45,11 +52,7 @@ func (p peerPage) checkTarget(target peerTarget) {
 				details.Append(paragraph(tr("No projects available."), "dim-label"))
 			}
 			for _, project := range result.Projects {
-				run := button(tr("Run…"), func() { sheet.runTarget(target, project, result.Scope) })
-				run.SetSensitive(canRun)
-				handoff := button(tr("Hand off…"), func() { sheet.prepareHandoff(target, project, result.Scope) })
-				handoff.SetSensitive(canRun)
-				details.Append(row(8, paragraph(project.Name+"\n"+project.Cwd), run, handoff))
+				details.Append(paragraph(project.Name + "\n" + project.Cwd))
 			}
 			details.Append(label(tr("Sessions on this computer"), "heading"))
 			if len(result.Sessions) == 0 {
@@ -85,67 +88,13 @@ func peerAgentFields() (*gtk.Box, func() (string, string)) {
 	choose := func(next string) {
 		provider = next
 		modes := peerModes[next]
-		mode = modes[0]
+		mode = "inherit"
 		clear(modeBox)
 		modeBox.Append(namedField(tr("Permissions"), dropdown(modes, mode, modeName, func(m string) { mode = m })))
 	}
 	choose(provider)
 	providers := dropdown([]string{"codex", "pi", "agy", "claude", "cursor"}, provider, func(id string) string { return providerName(id) + " (" + id + ")" }, choose)
 	return column(8, namedField(tr("Provider"), providers), modeBox, paragraph(tr("The project must allow remote execution. Inherit uses the provider settings on the other computer."), "dim-label")), func() (string, string) { return provider, mode }
-}
-
-func (p peerPage) runTarget(target peerTarget, project peerProject, scope string) {
-	sheet, b := p.sheet(tr("Run a remote session"))
-	starting := false
-	sheet.win.ConnectCloseRequest(func() bool { return starting })
-	destination := tr("Computer: ") + target.identity() + tr("\nProject: ") + project.Name + "\n" + project.Cwd + tr("\nProject ID: ") + project.ID
-	b.Append(paragraph(destination))
-	agent, selection := peerAgentFields()
-	prompt, area := textArea("", 120)
-	form := column(8, agent, label(tr("Prompt")), area)
-	b.Append(form)
-	status := paragraph("")
-	b.Append(status)
-	form.Append(button(tr("Review and run…"), func() {
-		text := body(prompt)
-		if strings.TrimSpace(text) == "" {
-			status.SetText(tr("Enter a prompt."))
-			return
-		}
-		provider, mode := selection()
-		args := target.args()
-		args["projectId"], args["provider"], args["permissionMode"], args["prompt"] = project.ID, provider, mode, text
-		sheet.confirm(tr("Start a remote session?"), destination+tr("\nProvider: ")+providerName(provider)+tr("\nPermissions: ")+modeName(mode)+tr("\nPrompt:\n")+text, tr("Run"), func() {
-			if starting {
-				return
-			}
-			starting = true
-			form.SetSensitive(false)
-			status.SetText(tr("Starting session…"))
-			var result struct {
-				ID, Problem string
-				Sent        bool
-			}
-			sheet.call("targets.run", args, &result, func(err error) {
-				starting = false
-				if err != nil || result.ID == "" {
-					message := tr("The result is unknown. Refresh sessions on the computer before trying again. Nothing will be resent automatically.")
-					if err != nil {
-						message += "\n" + errorText(err)
-					}
-					status.SetText(message)
-					return
-				}
-				note := ""
-				if !result.Sent {
-					note = tr("Session created. Prompt delivery was not confirmed. Check the session before retrying.\n") + problemText(result.Problem)
-				}
-				sheet.win.Close()
-				p.targetSession(target, scope, result.ID, note)
-			})
-		})
-	}, "suggested-action"))
-	sheet.win.Present()
 }
 
 type peerSession struct {
@@ -273,4 +222,97 @@ func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
 	b.Append(content)
 	sheet.win.Present()
 	load()
+}
+
+// Owner notifications can race an explicit pull. A registration replacement
+// also reports conflict, so only wait for a pull on the original registration.
+func syncPeerSession(ctx context.Context, call func(context.Context, string, any, any) error, target peerTarget, id string) error {
+	wait := func() error {
+		for {
+			var states []peerSync
+			if err := call(ctx, "sync.status", params{"name": target.Name}, &states); err != nil {
+				return err
+			}
+			if len(states) != 1 || !states[0].matches(target) {
+				return errors.New(tr("The computer identity changed. Refresh the registration list."))
+			}
+			if !states[0].Running {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+	}
+	available := func() (bool, error) {
+		var list []session
+		if err := call(ctx, "threads.list", nil, &list); err != nil {
+			return false, err
+		}
+		ref := domain.ThreadRef{MachineID: target.MachineID, ThreadID: id}
+		for _, s := range list {
+			if s.ID == id {
+				if s.ReadOnly && s.OwnerMachineID == target.MachineID && matchesSession(s, id, &ref) {
+					return true, nil
+				}
+				return false, errors.New(tr("Unexpected session ID. Refresh the session list."))
+			}
+		}
+		return false, nil
+	}
+	for attempt := 0; ; attempt++ {
+		if err := wait(); err != nil {
+			return err
+		}
+		if ok, err := available(); err != nil || ok {
+			return err
+		}
+		err := call(ctx, "sync.pull", target.args(), nil)
+		if err == nil {
+			break
+		}
+		// A background pull may have taken the slot after wait(). Check
+		// its result before requesting the missing history once more.
+		var rpc *socketclient.RPCError
+		if attempt != 0 || !errors.As(err, &rpc) || !rpc.IsConflict() || !strings.HasSuffix(rpc.Message, ": History sync is running") {
+			return err
+		}
+	}
+	if ok, err := available(); err != nil {
+		return err
+	} else if !ok {
+		return errors.New(tr("The session is not in synced history yet. Refresh or pull history again."))
+	}
+	return nil
+}
+
+func (w *window) openPeerSession(target peerTarget, id string, draft *editor) {
+	core, selected := w.core, w.sel
+	if core == nil || !core.Daemon() || !domain.ValidID(id) {
+		w.notice(id + "\n" + daemonAdvice())
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(w.ctx, 31*time.Minute)
+		defer cancel()
+		err := syncPeerSession(ctx, core.Call, target, id)
+		glib.IdleAdd(func() {
+			if core != w.core {
+				return
+			}
+			if err != nil {
+				w.notice(id + "\n" + errorText(err))
+				return
+			}
+			w.refreshPeers()
+			if w.sel != selected || draft != nil && (w.edits[selected] != draft || w.destination(selected).DeviceID != target.DeviceID ||
+				domain.HasPrompt(draft.value.Prompt, draft.value.Attachments) || draft.sending != nil) {
+				w.refresh()
+				return
+			}
+			w.open(id)
+		})
+	}()
 }

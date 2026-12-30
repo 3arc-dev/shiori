@@ -435,6 +435,10 @@ func (w *window) changeAgent(parent *gtk.Window, e *editor, original *domain.Dra
 		e.modelChosen = true
 		if e.value.Provider != d.Provider {
 			e.mode = ""
+			if dest := w.destination(e.id); dest.remote() {
+				dest.Mode = ""
+				w.setDestination(e.id, dest)
+			}
 		}
 		d.Prompt, d.Attachments = e.value.Prompt, e.value.Attachments
 		e.update(d)
@@ -576,6 +580,11 @@ func (w *window) choosePermission() {
 	if w.detail != nil {
 		mode = w.detail.PermissionMode
 	}
+	dest := w.destination(e.id)
+	if dest.remote() {
+		modes = peerModes[e.value.Provider]
+		mode = dest.permission(e.value.Provider)
+	}
 	if mode == "" {
 		modes = append([]string{""}, modes...)
 	} else if !slices.Contains(modes, mode) {
@@ -587,10 +596,20 @@ func (w *window) choosePermission() {
 		}
 		return modeName(k)
 	}, func(k string) { mode = k })))
-	b.Append(paragraph(tr("These permissions apply to subsequent runs in this session."), "dim-label"))
+	if dest.remote() {
+		b.Append(paragraph(tr("The project must allow remote execution. Inherit uses the provider settings on the other computer."), "dim-label"))
+	} else {
+		b.Append(paragraph(tr("These permissions apply to subsequent runs in this session."), "dim-label"))
+	}
 	apply := func() {
 		win.Close()
-		if e != w.active || e.running {
+		if e != w.active || e.running || w.destination(e.id) != dest {
+			return
+		}
+		if dest.remote() {
+			dest.Mode = mode
+			w.setDestination(e.id, dest)
+			w.showEditor()
 			return
 		}
 		if e.id == "" {

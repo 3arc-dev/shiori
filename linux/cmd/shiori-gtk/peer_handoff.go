@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/3arc-dev/shiori/internal/socketclient"
-	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
 
@@ -78,7 +77,7 @@ func (h *handoffSheet) request(method string, args params, result any, done func
 			return true
 		}
 		h.content.SetSensitive(false)
-		h.status.SetText(tr("The daemon connection changed. Reopen Computers and use Check in Saved handoffs."))
+		h.status.SetText(tr("The daemon connection changed. Reopen Device Sharing and use Check in Saved handoffs."))
 		return false
 	}
 	if !connected() {
@@ -102,61 +101,64 @@ func (h *handoffSheet) request(method string, args params, result any, done func
 	})
 }
 
-func handoffSources(sessions []session, targetID, selected string) ([]session, int) {
-	var sources []session
-	index := 0
-	for _, s := range sessions {
-		if s.ID == "" || s.OwnerMachineID == "" || s.OwnerMachineID == targetID ||
-			s.RewindTurnID != "" || s.QueuedCount != 0 || len(s.QueuedMessages) > 0 ||
-			(s.Status != "idle" && s.Status != "stopped") || s.FinishedTurnCount == 0 {
-			continue
-		}
-		if s.ID == selected {
-			index = len(sources)
-		}
-		sources = append(sources, s)
-	}
-	return sources, index
+func (s session) canHandoffTo(targetID string) bool {
+	return !s.archived() && s.ID != "" && s.OwnerMachineID != "" && s.OwnerMachineID != targetID &&
+		s.RewindTurnID == "" && s.QueuedCount == 0 && len(s.QueuedMessages) == 0 &&
+		(s.Status == "idle" || s.Status == "stopped") && s.finishedCount() > 0
 }
 
-func (p peerPage) prepareHandoff(target peerTarget, project peerProject, scope string) {
-	h := p.newHandoff(target, scope, tr("Hand off a session"))
-	var local struct{ MachineID string }
-	h.request("app.status", nil, &local, func() {
-		if local.MachineID == "" {
-			h.status.SetText(tr("Cannot identify this computer."))
+func (w *window) peerHandoffActions(source session) []action {
+	var actions []action
+	for _, target := range w.peerTargets {
+		if !source.canHandoffTo(target.MachineID) {
+			continue
+		}
+		actions = append(actions, action{target.label(w.peerTargets), func() {
+			current := w.seen[source.ID]
+			if current.OwnerMachineID != source.OwnerMachineID || !current.canHandoffTo(target.MachineID) {
+				w.notice(tr("This session is no longer available for handoff."))
+				return
+			}
+			page := peerPage{w, w.win, w.win.Visible}
+			page.prepareHandoff(target, current)
+		}})
+	}
+	return actions
+}
+
+func (p peerPage) prepareHandoff(target peerTarget, source session) {
+	h := p.newHandoff(target, target.Scope, tr("Hand off a session"))
+	b := h.content
+	b.Append(paragraph(source.name() + tr("\nSession ID: ") + source.ID + tr("\nOwner: ") + source.OwnerMachineID))
+	b.Append(button(tr("Saved handoffs…"), func() { h.savedHandoffs(target) }))
+	var result peerCheck
+	h.request("targets.check", target.args(), &result, func() {
+		if result.MachineID != target.MachineID {
+			h.status.SetText(tr("The computer identity changed. Refresh the registration list."))
 			return
 		}
-		sources, index := handoffSources(p.w.sessions, target.MachineID, p.w.sel)
-		if len(sources) == 0 {
-			h.status.SetText(tr("No completed or stopped sessions are available. Sessions owned by the destination cannot be handed off to it."))
+		if !result.canRun() {
+			h.status.SetText(tr("Execute or Full access is required to run a session."))
 			return
 		}
-		b := h.content
-		b.Append(paragraph(tr("Project: ") + project.Name + "\n" + project.Cwd + tr("\nProject ID: ") + project.ID))
-		ids := make([]string, len(sources))
-		for i := range sources {
-			ids[i] = strconv.Itoa(i)
+		if len(result.Projects) == 0 {
+			h.status.SetText(tr("No projects available."))
+			return
 		}
-		identity := paragraph("")
+		h.scope = result.Scope
 		snapshot := check(tr("Use history as of the last sync"), false)
-		selectSource := func(key string) {
-			index, _ = strconv.Atoi(key)
-			s := sources[index]
-			identity.SetText(s.name() + tr("\nSession ID: ") + s.ID + tr("\nOwner: ") + s.OwnerMachineID)
-			snapshot.SetActive(false)
-			snapshot.SetVisible(s.OwnerMachineID != local.MachineID)
-		}
-		selectSource(ids[index])
-		picker := dropdown(ids, ids[index], func(key string) string {
-			i, _ := strconv.Atoi(key)
-			s := sources[i]
-			return fmt.Sprintf("%d. %.34s  ·  %.12s", i+1, s.name(), s.ref())
-		}, selectSource)
-		b.Append(label(tr("Source session")))
-		b.Append(picker)
-		b.Append(identity)
+		snapshot.SetVisible(source.ReadOnly)
 		b.Append(snapshot)
+		ids, names := []string{""}, map[string]string{"": tr("Select a project")}
+		for _, project := range result.Projects {
+			ids = append(ids, project.ID)
+			names[project.ID] = project.Name + " · " + project.Cwd
+		}
+		projectID := ""
+		if len(result.Projects) == 1 {
+			projectID = result.Projects[0].ID
+		}
+		b.Append(namedField(tr("Project"), dropdown(ids, projectID, func(id string) string { return names[id] }, func(id string) { projectID = id })))
 		agent, selection := peerAgentFields()
 		b.Append(agent)
 		turns := 3
@@ -166,8 +168,11 @@ func (p peerPage) prepareHandoff(target peerTarget, project peerProject, scope s
 		b.Append(area)
 		b.Append(paragraph(tr("Preparing saves the full prompt on this computer for review. Nothing is transferred yet."), "dim-label"))
 		b.Append(button(tr("Prepare preview"), func() {
-			source := sources[index]
-			remote := source.OwnerMachineID != local.MachineID
+			if projectID == "" {
+				h.status.SetText(tr("Select a project"))
+				return
+			}
+			remote := source.ReadOnly
 			if remote && !snapshot.Active() {
 				h.status.SetText(tr("Confirm that the last synced history may be out of date."))
 				return
@@ -179,13 +184,13 @@ func (p peerPage) prepareHandoff(target peerTarget, project peerProject, scope s
 			}
 			args := target.args()
 			args["sourceId"], args["sourceMachineId"] = source.ID, source.OwnerMachineID
-			args["projectId"], args["nextInstruction"] = project.ID, text
+			args["projectId"], args["nextInstruction"] = projectID, text
 			args["provider"], args["permissionMode"] = selection()
 			args["turns"], args["snapshot"] = turns, remote
 			var v handoffPreview
 			h.request("targets.prepareHandoff", args, &v, func() {
 				if v.SourceID != source.ID || v.SourceMachineID != source.OwnerMachineID || v.Snapshot != remote ||
-					v.ProjectID != project.ID || v.Provider != args["provider"] || v.PermissionMode != args["permissionMode"] {
+					v.State != "preview" || v.ProjectID != projectID || v.Provider != args["provider"] || v.PermissionMode != args["permissionMode"] {
 					h.status.SetText(tr("Unexpected handoff details. Check Saved handoffs.\n") + problemText(v.Problem))
 					return
 				}
@@ -227,7 +232,15 @@ func (h *handoffSheet) perform(v *handoffPreview, action string) {
 			return
 		}
 		h.show(&next)
+		if action == "send" && next.State == "sent" && next.ID != "" {
+			h.openChild(next.ID)
+		}
 	})
+}
+
+func (h *handoffSheet) openChild(id string) {
+	h.win.Close()
+	h.w.openPeerSession(h.target, id, nil)
 }
 
 func (h *handoffSheet) show(v *handoffPreview) {
@@ -247,7 +260,11 @@ func (h *handoffSheet) show(v *handoffPreview) {
 	b.Append(button(tr("Check"), func() { h.perform(v, "check") }))
 	if v.ID != "" {
 		b.Append(row(6, paragraph(tr("Child session: ")+v.ID), button(tr("View session…"), func() {
-			h.targetSession(h.target, h.scope, v.ID, problemText(v.Problem))
+			if v.State == "sent" || v.State == "changed" {
+				h.openChild(v.ID)
+			} else {
+				h.targetSession(h.target, h.scope, v.ID, problemText(v.Problem))
+			}
 		})))
 	}
 	b.Append(paragraph(fmt.Sprintf(tr("Source: %s\nOwner: %s\nSequence: %d  ·  Last turn: %s"), v.SourceID, v.SourceMachineID, v.SourceSequence, v.LastTurnID)))
@@ -282,68 +299,11 @@ func (h *handoffSheet) show(v *handoffPreview) {
 		effect = fmt.Sprintf(tr("Child session: %s\nDraft generation: %d\nThis starts execution on the destination computer."), v.ID, *v.DraftGeneration)
 	}
 	b.Append(button(accept+"…", func() {
-		message := h.target.identity() + "\n" + settings + tr("\nHandoff: ") + v.HandoffID + tr("\nDigest: ") + v.Digest + "\n" + effect
+		message := h.target.identity() + "\n" + settings + tr("\nHandoff: ") + v.HandoffID + tr("\nDigest: ") + v.Digest + "\n" + effect + "\n\n" + v.Prompt
 		h.confirm(title, message, accept, func() { h.perform(v, action) })
 	}))
 }
 
-func (p peerPage) handoffWrites(b *gtk.Box) {
-	b.Append(label(tr("Receive handoffs on this computer"), "heading"))
-	warning := tr("Update every history reader on all devices, including the CLI, daemon, desktop and iPhone apps, before enabling writes. Downgrades are unsupported after the first write. Disabling writes preserves existing events.")
-	b.Append(paragraph(warning, "dim-label"))
-	controls := column(6)
-	b.Append(controls)
-	var change func(string)
-	change = func(action string) {
-		clear(controls)
-		controls.Append(paragraph(tr("Checking handoff writes…")))
-		if p.w.changingHandoffWrites {
-			// A previous visit is still committing the writer setting.
-			glib.TimeoutAdd(200, func() bool {
-				if !p.live() {
-					return false
-				}
-				if p.w.changingHandoffWrites {
-					return true
-				}
-				change("status")
-				return false
-			})
-			return
-		}
-		args := params{"action": action}
-		if action == "enable" {
-			args["allReadersUpdated"] = true
-		}
-		if action != "status" {
-			p.w.changingHandoffWrites = true
-			p.w.rpc("remote.handoffWrites", args, nil, func(err error) {
-				p.w.changingHandoffWrites = false
-				if err != nil {
-					p.w.notice(errorText(err))
-				}
-				if p.live() {
-					change("status")
-				}
-			})
-			return
-		}
-		var result struct{ Enabled bool }
-		p.call("remote.handoffWrites", args, &result, func(err error) {
-			clear(controls)
-			if err != nil {
-				controls.Append(paragraph(errorText(err), "error"))
-				controls.Append(button(tr("Check status"), func() { change("status") }))
-				return
-			}
-			if result.Enabled {
-				controls.Append(row(8, label(tr("Writes enabled")), button(tr("Disable"), func() { change("disable") })))
-				return
-			}
-			controls.Append(row(8, label(tr("Writes disabled")), button(tr("Enable…"), func() {
-				p.confirm(tr("Have you updated all readers?"), warning, tr("I updated all readers — enable"), func() { change("enable") })
-			})))
-		})
-	}
-	change("status")
+func handoffWriteWarning() string {
+	return tr("Enable receiving handoffs on this computer. Update the CLI, daemon, desktop and iPhone apps on every device and check your backup first. After the first write, downgrades are unsupported. Disabling writes preserves existing links.")
 }

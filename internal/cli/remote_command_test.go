@@ -15,6 +15,14 @@ func TestRemoteCommandRequest(t *testing.T) {
 		params  map[string]any
 	}{
 		{"pair", "remote.pair", nil},
+		{"sharing status", "remote.sharing", map[string]any{"action": "status"}},
+		{"sharing enable Lab L1", "remote.sharing", map[string]any{"action": "enable", "machineName": "Lab", "machinePrefix": "L1"}},
+		{"sharing rename Desk", "remote.sharing", map[string]any{"action": "rename", "machineName": "Desk"}},
+		{"sharing disable", "remote.sharing", map[string]any{"action": "disable"}},
+		{"sharing cancel", "remote.sharing", map[string]any{"action": "cancel"}},
+		{"ntfy-endpoint", "mobileNotifications.set", nil},
+		{"approve p full", "remote.decide", map[string]any{"id": "p", "approve": true, "scope": "full"}},
+		{"approve p full --all-projects", "remote.decide", map[string]any{"id": "p", "approve": true, "scope": "full", "allProjects": true}},
 		{"devices", "remote.devices", nil},
 		{"revoke d", "remote.revoke", map[string]any{"id": "d"}},
 		{"pending", "remote.pending", nil},
@@ -54,6 +62,10 @@ func TestRemoteCommandRequest(t *testing.T) {
 func TestRemoteCommandInvalidArgs(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"unknown"}, {"pair", "extra"}, {"devices", "extra"}, {"revoke"},
+		{"sharing"}, {"sharing", "rename"}, {"sharing", "enable", "  "}, {"sharing", "rename", "Lab", "abc"},
+		{"sharing", "status", "Lab"}, {"sharing", "cancel", "code"}, {"ntfy-endpoint", "secret"},
+		{"approve", "p", "execute", "--all-projects"}, {"scope", "p", "full", "--all-projects"},
+		{"approve", "p", "full", "--unknown"}, {"approve", "", "full", "--all-projects"},
 		{"pending", "extra"}, {"approve", "p"}, {"approve", "p", "admin"},
 		{"approve", "", "full"}, {"deny"}, {"deny", "p", "full"},
 		{"scope", "d", "unknown"}, {"scope", "d", "full", "extra"},
@@ -65,6 +77,18 @@ func TestRemoteCommandInvalidArgs(t *testing.T) {
 	} {
 		if _, _, err := remoteCommandRequest(args); err == nil {
 			t.Errorf("accepted invalid arguments %q", args)
+		}
+	}
+}
+
+func TestNotificationEndpointInputLimit(t *testing.T) {
+	endpoint := strings.Repeat("x", 2048)
+	if got, err := readNotificationEndpoint(strings.NewReader(endpoint + "\r\n")); err != nil || got != endpoint {
+		t.Fatal("a trailing CRLF must not count toward the endpoint limit")
+	}
+	for _, invalid := range []string{" ", endpoint + "x", endpoint + "\r\ntrailing"} {
+		if _, err := readNotificationEndpoint(strings.NewReader(invalid)); err == nil {
+			t.Fatal("accepted empty or oversized endpoint")
 		}
 	}
 }

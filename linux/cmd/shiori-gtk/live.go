@@ -179,6 +179,12 @@ func (p *livePanel) poll() {
 func (p *livePanel) render(note string) {
 	s, st := p.session, p.state
 	name := s.Name
+	for _, t := range p.w.peerTargets {
+		if t.MachineID == p.ref.MachineID && t.DeviceID == s.DeviceID {
+			name = t.label(p.w.peerTargets)
+			break
+		}
+	}
 	if name == "" {
 		name = p.ref.MachineID
 	}

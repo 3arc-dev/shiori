@@ -124,7 +124,7 @@ The table covers the UI, named socket and HTTPS registries in `internal/cli/serv
 
 ### History served to paired devices
 
-Check the paired device under Device Sharing on Mac or Computers on Linux. When Linux pulls from a Mac, history flows **Mac → Linux**. To sync both ways, pair and enable sync on each computer. A pull never grants reverse access.
+Check the paired device under **Settings → Device Sharing** on macOS or Linux. When Linux pulls from a Mac, history flows **Mac → Linux**. To sync both ways, pair and enable sync on each computer. A pull never grants reverse access.
 
 The CLI device list samples active manifest and batch requests. Gaps between requests can appear idle. Last access is the latest accepted request start. Since daemon startup, each successful batch RPC counts once, including retries. Bytes count uncompressed batch payload accepted by successful stream sends, including partial transfers. Canceled and failed requests are counted separately. These are server observations. The receiver may skip batches, disconnect or fail validation after a send. Neither the total needed nor committed imports are known here. Check the pulling computer for its result.
 
@@ -224,7 +224,7 @@ The interceptor enforces the following mapping for every remote RPC; unlisted me
 | Initiate handoff on the source; session deletion | Local-only SessionService and LocalManagementService methods |
 | Pairing approval, scope and device administration, project registration, allowlist and permission changes | Local-only management service; unavailable over HTTPS |
 
-Mac **Allow** records a Full grant for all projects on that registration only. The owner still validates the device, scope, project identity, real directories and permission mode on every mutation. Lowering the scope clears the all-project grant. Existing Full devices, CLI approvals and Linux approvals retain the project allowlist. For these devices the allowlist gates remote session mutations, handoff queries and file preview. Read-only history and session projections cover all owners, including sessions outside that list. The `remoteAllowExecution` opt-in starts empty. Registering a project alone does not enable remote execution.
+Desktop **Allow** and the CLI’s `remote approve ID full --all-projects` grant Full access to every current and future project for that registration only. The owner still validates the device, scope, project identity, real directories and permission mode on every mutation. Lowering the scope clears the all-project grant. Existing scoped registrations, Linux **Limit access** approvals and CLI approvals without that flag retain the project allowlist. For these devices the allowlist gates remote session mutations, handoff queries and file preview. Read-only history and session projections cover all owners, including sessions outside that list. The `remoteAllowExecution` opt-in starts empty. Registering a project alone does not enable remote execution.
 
 Resolve the target's registered project against canonical working and additional directories. Reject missing, ambiguous or disallowed matches and audit the denial. Check ownership and current policy at the operation, including preview, stop, archive and Full approval answers on existing sessions regardless of origin. Store the originating device ID only in the local queue. Recheck the current registry under the state lock before starting or steering each queued remote item. Scope changes and revocations take that same lock. Leave denied or unidentified remote input queued and audit the denial. Automatic dispatch can continue to the next authorized item. An explicit message ID never selects a different item. A replicated session never confers execution rights on its replica. Audit records omit tokens, codes and prompt bodies.
 
@@ -316,7 +316,7 @@ Native cross-machine resume is a future opt-in capability only after each provid
 | ConnectRPC transport prototype | [Standalone probe](../scripts/connectprobe/README.md) verified on Go, macOS and iOS Simulator. Physical iPhone verification remains. |
 | ConnectRPC migration | Implemented on Unix, inherited descriptors, worker sockets and HTTPS. Deploy all clients together after the pairing changes and device checks. |
 | Phase 2b: receiver approval, device scopes and project access | Implemented in the daemon, CLI, desktop apps and iPhone client. |
-| Phase 2c: history sync | New Mac connections sync automatically. Linux and [CLI](cli.md#pull-history-from-another-computer) connections use opt-in scheduling. All support manual pulls. |
+| Phase 2c: history sync | New desktop connections and [CLI](cli.md#pull-history-from-another-computer) connections without a local alias sync automatically. Named CLI targets use opt-in scheduling. All support manual pulls. |
 | Phase 3 | Mac, Linux and CLI can preview, accept, recover and send. All three apps display shared links. Each receiving writer requires explicit activation. Provider-specific resume remains a separate investigation. |
 
 ### Landing order and verification

@@ -3,6 +3,39 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Device Sharing":       "デバイス間共有",
+	"Share This Computer":  "このコンピュータを共有",
+	"Use Other Machines":   "他のマシンを使う",
+	"iPhone Notifications": "iPhone通知",
+	"Sharing starts the HTTPS gateway on this computer. Turn it off to stop incoming connections without removing paired devices.": "共有をオンにすると、このコンピュータの HTTPS ゲートウェイが起動します。オフにすると、ペアリングを残したまま接続の受け入れを停止します。",
+	"Machine name":   "マシン名",
+	"Machine prefix": "プレフィックス",
+	"Enter one or two ASCII letters or digits for the machine prefix.":                            "プレフィックスを半角英数字1〜2文字で入力してください。",
+	"This machine prefix is already in use.":                                                      "このプレフィックスはすでに使われています。",
+	"Changing the prefix can break old session references or make them point to another machine.": "プレフィックスを変更すると、以前のセッション参照が使えなくなったり、別のマシンを指したりすることがあります。",
+	"Project access and handoff settings":                                                         "プロジェクトのアクセス権と引き継ぎ設定",
+	"  ·  All projects":                                                                           "  ·  全プロジェクト",
+	"Allow this device to read and copy all history and to run, queue, stop, archive, preview files, answer approvals and accept handoffs in all current and future projects, including sessions started elsewhere. Provider settings may allow unrestricted access. Revoking access cannot erase copies.": "このデバイスに全履歴の閲覧・複製と、今後追加するものを含む全プロジェクトでの実行、キュー追加、停止、アーカイブ、ファイルプレビュー、承認への回答、引き継ぎを許可します。他の端末が開始したセッションも対象です。プロバイダー設定によっては無制限のアクセスが可能です。解除しても複製済みの履歴は残ります。",
+	"Enable receiving handoffs on this computer. Update the CLI, daemon, desktop and iPhone apps on every device and check your backup first. After the first write, downgrades are unsupported. Disabling writes preserves existing links.":                                                               "このコンピュータで引き継ぎの受け取りを有効にします。全端末の CLI、daemon、デスクトップアプリ、iPhone アプリを先に更新し、バックアップを確認してください。親子リンクを書き込んだ後は旧版に戻せません。受け取りを停止してもリンクは残ります。",
+	"Allow…":       "許可…",
+	"Limit access": "権限を制限する",
+	"Add Device…":  "デバイスを追加…",
+	"Add Device":   "デバイスを追加",
+	"Scan with Shiori on iPhone or copy the URI to the other machine. Keep this single-use code private.": "iPhone の Shiori で読み取るか、他のマシンに URI をコピーしてください。この使い捨てコードは第三者に渡さないでください。",
+	"Expires ":     "有効期限 ",
+	"Add Machine…": "マシンを追加…",
+	"Add Machine":  "マシンを追加",
+	"New machines sync history automatically. To start a session or hand one off, choose the machine in the session header.": "追加したマシンの履歴は自動で同期されます。新規セッションや引き継ぎの実行先はセッション上部で選択できます。",
+	"Paste the URI from Add Device on the other machine and approve the request there within five minutes.":                  "相手のマシンの「デバイスを追加」で発行した URI を貼り付け、5分以内に相手側で許可してください。",
+	"Last failure: ":               "前回のエラー　",
+	"Hand off to another machine…": "他のマシンに引き継ぐ…",
+	"The draft or destination changed. Review it before sending.": "下書きまたは送信先が変更されました。送信前に確認してください。",
+	"Machine unavailable": "マシンに接続できません",
+	"Select a project":    "プロジェクトを選択",
+	"Project":             "プロジェクト",
+	"Open session":        "セッションを開く",
+	"The session is not in synced history yet. Refresh or pull history again.": "セッションがまだ同期されていません。再読み込みするか、履歴を再取得してください。",
+
 	"Attachments":              "添付ファイル",
 	"  ·  %dh %dm left":        "  ·  あと%d時間%d分",
 	"Stale":                    "期限切れ",
@@ -138,7 +171,7 @@ var japaneseUI = map[string]string{
 	"The owner or session did not match. Check the registration and sync again.":                  "所有者またはセッションが一致しません。登録先を確認して再同期してください。",
 	"Restore the archived session on the owner.":                                                  "アーカイブ済みです。所有者側でセッションを復元してください。",
 	"Insufficient access. Ask the owner for Execute or Full access. Answers require Full access.": "権限が不足しています。所有者に実行またはフルアクセスを依頼してください。承認回答にはフルアクセスが必要です。",
-	"Allow remote execution for this project in Computers on the owner.":                          "所有マシンの「コンピュータ」で、このプロジェクトのリモート実行を許可してください。",
+	"Allow remote execution for this project in Device Sharing on the owner.":                     "所有マシンの「デバイス間共有」で、このプロジェクトのリモート実行を許可してください。",
 	"Choose a remote-compatible permission mode on the owner.":                                    "所有マシンでリモート送信に対応した権限モードを選んでください。",
 	"The provider is unavailable. Check its settings on the owner.":                               "プロバイダを利用できません。所有者側で設定を確認してください。",
 	"Resolve the rewind on the owner before continuing.":                                          "所有者側で巻き戻しの状態を確認してから続けてください。",
@@ -940,7 +973,7 @@ var japaneseUI = map[string]string{
 
 	"The current provider has no quota for a handoff note. Uncheck that option for a quick handoff.": "現在のプロバイダには引き継ぎメモを作成する利用枠が残っていません。メモ作成のチェックを外すと簡易引き継ぎができます。",
 
-	"The daemon connection changed. Reopen Computers and use Check in Saved handoffs.": "daemon への接続が変わりました。「コンピュータ」を開き直し、「保存した引き継ぎ」で「確認」を押してください。",
+	"The daemon connection changed. Reopen Device Sharing and use Check in Saved handoffs.": "daemon への接続が変わりました。「デバイス間共有」を開き直し、「保存した引き継ぎ」で「確認」を押してください。",
 
 	"The destination model has no remaining quota.": "引き継ぎ先のモデルには利用枠が残っていません。",
 

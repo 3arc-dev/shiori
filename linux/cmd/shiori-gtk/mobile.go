@@ -19,11 +19,10 @@ func phoneCode(uri string) gtk.Widgetter {
 	code := gtk.NewPictureForPaintable(texture)
 	code.SetSizeRequest(320, 320)
 	code.SetHAlign(gtk.AlignCenter)
-	return column(6, paragraph(tr("Scan with Shiori on a trusted iPhone, then approve the request below.")), code)
+	return code
 }
 
 func (p peerPage) mobileNotifications(b *gtk.Box) {
-	b.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	b.Append(label(tr("Mobile notifications"), "heading"))
 	var config struct {
 		Enabled, IncludeProject bool
@@ -42,16 +41,27 @@ func (p peerPage) mobileNotifications(b *gtk.Box) {
 		b.Append(form)
 		out := paragraph(tr("Restart the daemon after saving to apply notification settings."), "dim-label")
 		b.Append(out)
-		form.Append(button(tr("Save notification settings"), func() {
+		result := paragraph("")
+		save, edited := saveControl(tr("Save"), result)
+		changed := func() {
+			edited(enable.Active() != config.Enabled || endpoint.Text() != config.Endpoint || include.Active() != config.IncludeProject)
+		}
+		enable.ConnectToggled(changed)
+		include.ConnectToggled(changed)
+		endpoint.ConnectChanged(changed)
+		form.Append(row(6, result, save))
+		save.ConnectClicked(func() {
 			form.SetSensitive(false)
-			p.call("mobileNotifications.set", params{"endpoint": endpoint.Text(), "enabled": enable.Active(), "includeProject": include.Active()}, nil, func(err error) {
+			p.call("mobileNotifications.set", params{"endpoint": endpoint.Text(), "enabled": enable.Active(), "includeProject": include.Active()}, &config, func(err error) {
 				form.SetSensitive(true)
 				if err != nil {
-					out.SetText(errorText(err))
+					result.SetText(errorText(err))
 					return
 				}
-				out.SetText(tr("Saved. Restart the daemon to apply notification settings."))
+				endpoint.SetText(config.Endpoint)
+				changed()
+				result.SetText(tr("Saved."))
 			})
-		}))
+		})
 	})
 }

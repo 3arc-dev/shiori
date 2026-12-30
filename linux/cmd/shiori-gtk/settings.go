@@ -138,8 +138,7 @@ func (w *window) openSettings(sectionName string) {
 		{"AI quotas", w.quotaSettings},
 		{"Permissions", w.permissionSettings},
 		{"Auto-approval", w.approvalSettings},
-		{"Computers", func(win *gtk.Window, panel *gtk.Box) { leavePeer = w.peerSettings(win, panel, false) }},
-		{"iPhone", func(win *gtk.Window, panel *gtk.Box) { leavePeer = w.peerSettings(win, panel, true) }},
+		{"Device Sharing", func(win *gtk.Window, panel *gtk.Box) { leavePeer = w.peerSettings(win, panel) }},
 		{"About", w.about},
 	}
 	panels := map[string]*gtk.Box{}

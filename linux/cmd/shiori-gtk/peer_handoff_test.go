@@ -14,7 +14,8 @@ func TestPeerHandoffSources(t *testing.T) {
 	}
 	rewound, queued := source("rewound", "local", "idle"), source("queued", "other", "stopped")
 	rewound.RewindTurnID, queued.QueuedCount = "turn", 1
-	sources, index := handoffSources([]session{
+	var sources []session
+	for _, s := range []session{
 		rewound, queued,
 		source("abc1", "local", "idle"),
 		source("abc2", "target", "idle"),
@@ -22,9 +23,13 @@ func TestPeerHandoffSources(t *testing.T) {
 		source("abc4", "other", "stopped"),
 		source("abc5", "local", "error"),
 		source("abc6", "local", "draft"),
-	}, "target", "abc4")
-	if len(sources) != 2 || index != 1 || sources[0].ID != "abc1" || sources[index].ID != "abc4" || sources[index].OwnerMachineID != "other" {
-		t.Fatalf("unexpected sources or selection: %+v, %d", sources, index)
+	} {
+		if s.canHandoffTo("target") {
+			sources = append(sources, s)
+		}
+	}
+	if len(sources) != 2 || sources[0].ID != "abc1" || sources[1].ID != "abc4" || sources[1].OwnerMachineID != "other" {
+		t.Fatalf("unexpected sources: %+v", sources)
 	}
 }
 

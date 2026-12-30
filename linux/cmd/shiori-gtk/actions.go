@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,29 +46,13 @@ func (w *window) renderHeader() {
 			}
 		}
 		w.header.Append(line(title, "title"))
-		if e := w.edits[""]; e != nil && w.sel == "" {
-			where := button("", w.chooseDirectory, "flat")
-			l := line(filepath.Base(e.cwd), "muted")
-			l.SetMaxWidthChars(24)
-			where.SetChild(row(5, gtk.NewImageFromIconName("folder-symbolic"), l, gtk.NewImageFromIconName("pan-down-symbolic")))
-			where.SetTooltipText(e.cwd)
-			w.header.Append(where)
+		if w.edits[""] != nil && w.sel == "" {
+			w.header.Append(w.sessionLocation(nil))
 		}
 		return
 	}
-	directory := s.Cwd
-	if s.ReadOnly {
-		owner := s.OwnerMachineID
-		for _, item := range w.sessions {
-			if item.ID == s.ID && item.OwnerMachineID == owner && item.OwnerDisplayName != "" {
-				owner = item.OwnerDisplayName
-				break
-			}
-		}
-		directory = tr("Local history is read-only  ·  ") + "→ " + owner
-	}
-	title := column(2, line(s.name(), "title"), line(directory, "muted", "small"))
-	title.SetTooltipText(s.name() + "\n" + directory)
+	title := column(2, line(s.name(), "title"), w.sessionLocation(s))
+	title.SetTooltipText(s.name() + "\n" + s.Cwd)
 	w.header.Append(title)
 	ref := button(s.ref(), func() { copyText(s.ref()) }, "flat", "accent")
 	ref.SetTooltipText(tr("Copy session reference"))
@@ -107,6 +90,18 @@ func (w *window) sessionActions(s session) []action {
 	parent, nested := w.seen[s.sidebarParent()]
 	if !s.archived() && (pinned || !nested || parent.sidebarGroup() != s.sidebarGroup()) {
 		actions = append(actions, action{pin, func() { w.pin(id, !pinned) }})
+	}
+	if targets := w.peerHandoffActions(s); len(targets) > 0 {
+		actions = append(actions, action{tr("Hand off to another machine…"), func() {
+			win, b := dialog(w.win, tr("Hand off a session"), 440, 320)
+			list := column(5)
+			b.Append(paragraph(s.name(), "heading"))
+			b.Append(scroller(list))
+			for _, target := range targets {
+				list.Append(button(target.label, func() { win.Close(); target.run() }))
+			}
+			win.Present()
+		}})
 	}
 	if s.ReadOnly {
 		return actions
@@ -161,6 +156,7 @@ func (w *window) sessionActions(s session) []action {
 			confirm(w.win, tr("Delete session?"), fmt.Sprintf(tr("Permanently delete %s “%s” and its pending messages?"), s.ref(), s.name()), tr("Delete"), func() {
 				w.mutate("threads.delete", args, func(_ mutation) {
 					delete(w.edits, id)
+					w.setDestination(id, peerDraft{})
 					if pinned {
 						w.pin(id, false)
 					}
