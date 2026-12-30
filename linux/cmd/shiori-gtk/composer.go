@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/3arc-dev/shiori/internal/domain"
+	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -18,27 +19,27 @@ import (
 )
 
 type composer struct {
-	composePane, attachments, suggestions, options *gtk.Box
-	attachScroll                                   *gtk.ScrolledWindow
-	addAttachment                                  *gtk.Button
-	fileMenu                                       *gtk.MenuButton
-	fileCount                                      *gtk.Label
-	compactFiles                                   *gtk.Box
-	compact                                        bool
-	prompt                                         *gtk.TextView
-	send, stop, review, keep, agent, permission    *gtk.Button
-	status, agentLabel                             *gtk.Label
-	quotaMenu                                      *gtk.MenuButton
-	quotaDetails                                   *gtk.Box
-	active                                         *editor
-	filling, preedit                               bool
-	historyIndex                                   int
-	attached                                       []domain.Attachment
-	timers                                         map[*editor]glib.SourceHandle
-	skills                                         []domain.AvailableCommand
-	skillKey                                       string
-	candidates                                     []string
-	highlight                                      int
+	composePane, footer, attachments, suggestions, options *gtk.Box
+	attachScroll                                           *gtk.ScrolledWindow
+	addAttachment                                          *gtk.Button
+	fileMenu                                               *gtk.MenuButton
+	fileCount                                              *gtk.Label
+	compactFiles                                           *gtk.Box
+	compact                                                bool
+	prompt                                                 *gtk.TextView
+	send, stop, review, keep, agent, permission            *gtk.Button
+	status, saveMark, agentLabel                           *gtk.Label
+	quotaMenu                                              *gtk.MenuButton
+	quotaDetails                                           *gtk.Box
+	active                                                 *editor
+	filling, preedit                                       bool
+	historyIndex                                           int
+	attached                                               []domain.Attachment
+	timers                                                 map[*editor]glib.SourceHandle
+	skills                                                 []domain.AvailableCommand
+	skillKey                                               string
+	candidates                                             []string
+	highlight                                              int
 }
 
 // Let the input method consume candidate selection and confirmation.
@@ -55,9 +56,11 @@ func bindPromptKeys(view *gtk.TextView, preedit *bool, handle func(uint, gdk.Mod
 func (w *window) buildComposer() {
 	w.timers = make(map[*editor]glib.SourceHandle)
 	var scroll *gtk.ScrolledWindow
-	w.prompt, scroll = textArea("", 68)
-	scroll.SetMaxContentHeight(212)
+	w.prompt, scroll = textArea("", 24)
+	scroll.SetMaxContentHeight(76)
 	scroll.SetPropagateNaturalHeight(true)
+	w.prompt.SetTopMargin(2)
+	w.prompt.SetBottomMargin(2)
 	w.prompt.SetPixelsInsideWrap(3)
 	w.prompt.SetPixelsBelowLines(3)
 	w.stylePrompt()
@@ -116,7 +119,9 @@ func (w *window) buildComposer() {
 	w.permission = button("", w.choosePermission, "flat")
 	w.send = button(tr("Send"), w.submit, "suggested-action")
 	w.stop = w.shortcutIcon("media-playback-stop", tr("Stop current run"), "app.stop", w.stopCurrent)
-	actions := row(4, w.addAttachment, w.fileMenu, icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.options, w.permission, w.stop, w.send)
+	w.saveMark = label("", "small", "muted")
+	w.quotaMenu = gtk.NewMenuButton()
+	actions := row(2, w.addAttachment, w.fileMenu, icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.options, w.saveMark, w.quotaMenu, w.permission, w.stop, w.send)
 	dock := column(3, w.suggestions, w.attachScroll, scroll, actions)
 	dock.AddCSSClass("composer")
 
@@ -126,8 +131,7 @@ func (w *window) buildComposer() {
 			w.flush(w.active, true)
 		}
 	}, "flat")
-	w.status = line("", "small", "muted")
-	w.quotaMenu = gtk.NewMenuButton()
+	w.status = paragraph("", "small", "muted")
 	w.quotaMenu.SetDirection(gtk.ArrowUp)
 	w.quotaMenu.SetHasFrame(false)
 	w.quotaMenu.SetTooltipText(tr("AI quotas"))
@@ -140,11 +144,24 @@ func (w *window) buildComposer() {
 	pop.SetChild(quotaScroll)
 	pop.ConnectShow(w.renderQuota)
 	w.quotaMenu.SetPopover(pop)
-	footer := row(8, w.status, w.review, w.keep, w.quotaMenu)
-	footer.SetSizeRequest(-1, 33)
-	footer.SetMarginStart(6)
-	footer.SetMarginEnd(6)
-	w.composePane = column(1, dock, footer)
+	details := scroller(w.status)
+	details.SetVExpand(false)
+	details.SetMaxContentHeight(72)
+	details.SetPropagateNaturalHeight(true)
+	w.footer = row(6, details, w.review, w.keep)
+	w.composePane = column(1, dock, w.footer)
+
+	// A growing editor reduces the viewport without changing the turn list.
+	// Follow the bottom only if it was visible before the resize.
+	adj := w.chatScroll.VAdjustment()
+	page := adj.PageSize()
+	adj.ConnectChanged(func() {
+		old := page
+		page = adj.PageSize()
+		if w.positioned && w.scrollTimer == 0 && page < old && adj.Value()+old+2 >= adj.Upper() {
+			adj.SetValue(adj.Upper())
+		}
+	})
 	// Resize the existing editor in place so the caret, undo stack and IME
 	// preedit survive a move between tall and compact windows.
 	w.win.NotifyProperty("default-height", func() {
@@ -155,9 +172,9 @@ func (w *window) buildComposer() {
 		}
 		w.compact = compact
 		if compact {
-			scroll.SetMaxContentHeight(92)
+			scroll.SetMaxContentHeight(56)
 		} else {
-			scroll.SetMaxContentHeight(212)
+			scroll.SetMaxContentHeight(76)
 		}
 		if w.approvalList != nil {
 			w.approvalList.SetMaxContentHeight(w.approvalHeight())
@@ -177,7 +194,7 @@ func (w *window) buildComposer() {
 		}
 	})
 	w.acceptFiles()
-	margin(&w.composePane.Widget, 8, 22)
+	margin(&w.composePane.Widget, 4, 16)
 }
 
 func (w *window) blank(project string) *editor {
@@ -427,7 +444,7 @@ func (w *window) showStatus() {
 		return
 	}
 	send := tr("Send")
-	status := ""
+	status, mark := "", ""
 	if e.running {
 		send = tr("Queue")
 		status = tr("Running  ·  Next prompt will be queued")
@@ -435,43 +452,58 @@ func (w *window) showStatus() {
 	if e.id == "" {
 		status = tr("Type / for skills")
 	} else if !e.running && e.generation != 0 {
-		status = tr("Draft saved")
+		status, mark = tr("Draft saved"), "✓"
 	}
 	if e.dirty() {
 		if e.running {
 			status = tr("Draft held until the run ends")
 		} else {
-			status = tr("Unsaved changes")
+			status, mark = tr("Unsaved changes"), "●"
 		}
 	}
 	if e.busy {
-		status = tr("Saving…")
+		status, mark = tr("Saving…"), "…"
 	}
 	if e.sending != nil || e.awaiting {
-		status = tr("Sending…")
+		status, mark = tr("Sending…"), "…"
 	}
 	if w.historyIndex > 0 {
-		status = tr("Prompt history  ·  Edit or send to use this prompt")
+		status, mark = tr("Prompt history  ·  Edit or send to use this prompt"), ""
 	}
 	now := time.Now()
 	dest := w.destination(e.id)
 	tool, q := w.currentQuota(e.value, now)
 	w.quotaMenu.SetVisible(!dest.remote() && tool != "" && !w.prefs.HiddenQuotas[tool])
 	if w.quotaMenu.Visible() {
-		title := q.summary(now)
-		if w.quotaLoading {
-			title += "  ↻"
-		} else if w.quota[tool].issue != "" {
-			title += "  ⚠"
+		title := "?"
+		if q.unavailable(now) == "" {
+			title = quotaPercent(*q.Remaining)
 		}
+		badge := ""
+		if w.quotaLoading {
+			badge = "  ↻"
+		} else if w.quota[tool].issue != "" || q.unavailable(now) == "" && *q.Remaining <= 10 {
+			badge = "  ⚠"
+		}
+		description := tr("AI quotas") + "  ·  " + q.summary(now) + badge
+		w.quotaMenu.SetTooltipText(description)
+		w.quotaMenu.UpdateProperty([]gtk.AccessibleProperty{gtk.AccessiblePropertyLabel}, []coreglib.Value{*coreglib.NewValue(description)})
+		title += badge
 		w.quotaMenu.SetLabel(title)
 	}
 	blocked := !dest.remote() && q.unavailable(now) == "" && *q.Remaining == 0
 	if blocked {
-		status = tr("Quota exhausted. Sending and queue processing are paused.")
+		status, mark = tr("Quota exhausted. Sending and queue processing are paused."), ""
 	}
 	if e.problem != "" {
-		status = problemText(e.problem)
+		status, mark = problemText(e.problem), ""
+	}
+	w.saveMark.SetText(mark)
+	w.saveMark.SetTooltipText(status)
+	w.saveMark.UpdateProperty([]gtk.AccessibleProperty{gtk.AccessiblePropertyLabel}, []coreglib.Value{*coreglib.NewValue(status)})
+	w.saveMark.SetVisible(mark != "")
+	if mark != "" {
+		status = ""
 	}
 	w.status.SetText(status)
 	w.status.SetTooltipText(status)
@@ -481,6 +513,7 @@ func (w *window) showStatus() {
 	}
 	w.review.SetVisible(e.problem != "")
 	w.keep.SetVisible(e.id == "" && e.problem == "")
+	w.footer.SetVisible(w.review.Visible() || w.keep.Visible() || status != "")
 	w.keep.SetSensitive(!e.busy && e.sending == nil)
 	w.stop.SetVisible(e.running && w.detail != nil && (w.detail.CanStop == nil || *w.detail.CanStop))
 	w.send.SetLabel(send)
