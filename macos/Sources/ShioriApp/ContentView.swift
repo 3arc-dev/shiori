@@ -3000,7 +3000,7 @@ private struct PromptComposer<ModelControl: View>: View {
                 .disabled(!canEditOptions)
 
                 Spacer(minLength: 0)
-                if !store.isSending && !thread.status.isActive && store.hasDraftContent {
+                if showsSaveState {
                     saveIndicator
                 }
                 if let tool = store.editorQuotaTool {
@@ -3055,6 +3055,15 @@ private struct PromptComposer<ModelControl: View>: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
+            if showsSaveState, case .checkSaved = store.saveState {
+                Label(store.saveStateText, systemImage: "exclamationmark.triangle.fill")
+                    .shioriFont(.caption)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                    .help(store.saveStateText)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 5)
+            }
         }
         .foregroundStyle(Color(nsColor: palette?.bodyText ?? .labelColor))
         .background(Color(nsColor: palette?[0] ?? .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
@@ -3083,12 +3092,16 @@ private struct PromptComposer<ModelControl: View>: View {
         }
     }
 
+    private var showsSaveState: Bool {
+        !store.isSending && !thread.status.isActive && store.hasDraftContent
+    }
+
     private var saveIndicator: some View {
         Group {
             switch store.saveState {
             case .saved: Image(systemName: "checkmark.circle")
             case .unsaved: Image(systemName: "clock")
-            case .checkSaved: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            case .checkSaved: EmptyView()
             }
         }
         .foregroundStyle(.secondary)

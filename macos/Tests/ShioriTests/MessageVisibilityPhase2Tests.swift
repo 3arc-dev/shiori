@@ -453,6 +453,37 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(store.draftPrompt, "Unsent")
     }
 
+    func testEditorFitsWrappedPlaceholder() throws {
+        let (window, hosting) = makeHostedWindow(rootView: PromptEditor(
+            text: .constant(""), focusTrigger: 0, isEditable: true, maximumHeight: 76,
+            placeholder: "Queue a follow-up, then choose Interrupt and Send to send it now.",
+            onError: { XCTFail($0) }
+        ).frame(width: 250).fixedSize(horizontal: false, vertical: true))
+        defer { window.close() }
+        let view = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        let scroll = try XCTUnwrap(view.enclosingScrollView)
+        XCTAssertGreaterThan(scroll.frame.height, 35)
+        XCTAssertGreaterThanOrEqual(view.bounds.height, scroll.contentSize.height)
+    }
+
+    func testCompactEditorRemeasuresMarkedTextWithoutDraftChanges() throws {
+        let (window, hosting) = makeHostedWindow(rootView: PromptEditor(
+            text: .constant(""), focusTrigger: 0, isEditable: true, maximumHeight: 56,
+            placeholder: "Enter a message", onError: { XCTFail($0) }
+        ).frame(width: 350).fixedSize(horizontal: false, vertical: true))
+        defer { window.close() }
+        let view = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        let scroll = try XCTUnwrap(view.enclosingScrollView)
+        let empty = scroll.frame.height
+        let cursor = NSRange(location: 0, length: 0)
+        view.setMarkedText(String(repeating: "\u{3042}", count: 100), selectedRange: cursor, replacementRange: cursor)
+        pumpRunLoop()
+        XCTAssertEqual(scroll.frame.height, 56)
+        view.setMarkedText("", selectedRange: cursor, replacementRange: view.markedRange())
+        pumpRunLoop()
+        XCTAssertEqual(scroll.frame.height, empty)
+    }
+
     func testComposerGrowsWithDraftAndShrinksWhenCleared() throws {
         // A multiline reply fills the column, while a single paragraph hugs its longest line.
         let message = String(repeating: "All checks passed.\n", count: 40) + "Ready for review."
@@ -480,19 +511,28 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
         store.draftPrompt = "What changed?"
         pumpRunLoop()
-        XCTAssertEqual(editor.frame.height, emptyHeight)
+        let oneLine = editor.frame.height
         store.draftPrompt += "\n"
         pumpRunLoop()
-        XCTAssertGreaterThan(editor.frame.height, emptyHeight)
+        XCTAssertGreaterThan(editor.frame.height, oneLine)
         XCTAssertLessThan(conversation.frame.height, viewport)
         store.draftPrompt = String(repeating: "Wrap this line. ", count: 100)
         pumpRunLoop()
         XCTAssertEqual(editor.frame.height, 76)
         XCTAssertGreaterThan(editor.documentView?.frame.height ?? 0, editor.frame.height)
+        let document = try XCTUnwrap(conversation.documentView)
+        XCTAssertEqual(conversation.documentVisibleRect.maxY, document.frame.height, accuracy: 8)
         store.draftPrompt = ""
         pumpRunLoop()
         XCTAssertEqual(editor.frame.height, emptyHeight)
         XCTAssertEqual(conversation.frame.height, viewport)
+        conversation.contentView.scroll(to: .zero)
+        conversation.reflectScrolledClipView(conversation.contentView)
+        pumpRunLoop()
+        store.draftPrompt = "What changed?\r\n"
+        pumpRunLoop()
+        XCTAssertGreaterThan(editor.frame.height, oneLine)
+        XCTAssertEqual(conversation.documentVisibleRect.minY, 0, accuracy: 1)
     }
 
     func testComposerSurroundUsesTheme() throws {
