@@ -62,6 +62,7 @@ func main() {
 						return true
 					}
 					update.AcknowledgeWindow(id)
+					ui.updateOutcome()
 					return false
 				})
 			}
