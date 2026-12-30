@@ -101,7 +101,7 @@ func (w *window) updateSettings(win *gtk.Window, b *gtk.Box) {
 					return
 				}
 				actions.SetSensitive(true)
-				if s.Phase == "unavailable" && current.ID != "" && len(args) > 1 && args[1] == "status" {
+				if s.Phase == "unavailable" && current.ID != "" && len(args) > 1 && args[1] != "check" {
 					current.Message = s.Message
 					s = current
 				}

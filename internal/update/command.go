@@ -190,7 +190,7 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 			if o.applying() && o.Phase != "recovery required" {
 				// Status must never compete with the helper for the operation lock.
 				owner, e := runner.Identify(o.Owner.PID)
-				if errors.Is(e, os.ErrNotExist) || e == nil && owner != o.Owner {
+				if o.Owner.PID <= 0 || errors.Is(e, os.ErrNotExist) || errors.Is(e, os.ErrPermission) || e == nil && owner != o.Owner {
 					latest, readErr := i.operation()
 					if readErr != nil {
 						return s, readErr
@@ -299,6 +299,9 @@ func command(ctx context.Context, args []string, version string) (Status, error)
 				return s, stale
 			}
 			if latest.Phase == "recovery required" {
+				if latest.Message == noPrompt.Error() {
+					return latest.Status, noPrompt
+				}
 				return latest.Status, repair
 			}
 			return latest.Status, nil

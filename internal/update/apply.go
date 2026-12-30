@@ -65,10 +65,9 @@ func Apply(id string) error {
 			o.Message = noPrompt.Error()
 			return errors.Join(noPrompt, i.phase(&o, "recovery required"))
 		}
-		o.Message = ""
 		return i.recover(&o)
 	}
-	if err != nil || o.ID != id || o.Phase != "awaiting confirmation" || time.Now().After(o.Expiry) {
+	if o.ID != id || o.Phase != "awaiting confirmation" || time.Now().After(o.Expiry) {
 		return stale
 	}
 	if i.cancelled(&o) {
@@ -405,6 +404,7 @@ func (i installation) recover(o *operation) error {
 	if err != nil {
 		return err
 	}
+	o.Message = ""
 	if err := i.phase(o, "restoring"); err != nil {
 		return err
 	}
