@@ -808,6 +808,43 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(ThemePreferences.load(from: defaults).fixed, "dayfox")
     }
 
+    func testSidebarClickKeepsRowUnderPointerWhenSelectionIsOffscreen() throws {
+        let threads = (0..<30).map { index in
+            ThreadItem(id: "t\(index)", title: "Session \(index)", provider: .codex, cwd: "/tmp",
+                       createdAt: "", updatedAt: String(200 - index), status: .idle)
+        }
+        let store = makeTestStore(thread: threads[0])
+        defer { store.shutdown() }
+        store.threads = threads
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.sidebarExpansion.expandedIds.insert(group.id)
+        store.sidebarExpansion.toggleFullList(group.id)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.messages)
+        pumpRunLoop()
+        let sidebar = try XCTUnwrap(allDescendants(of: NSScrollView.self, in: hosting).first {
+            ($0.documentView?.frame.height ?? 0) > $0.frame.height && $0.frame.height > 200
+        })
+        let document = try XCTUnwrap(sidebar.documentView)
+        document.scroll(NSPoint(x: 0, y: document.bounds.height - sidebar.documentVisibleRect.height))
+        pumpRunLoop()
+        let visible = sidebar.documentVisibleRect
+        XCTAssertGreaterThan(visible.minY, visible.height / 2)
+        let point = document.convert(NSPoint(x: visible.midX, y: visible.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+            pumpRunLoop()
+            XCTAssertEqual(sidebar.documentVisibleRect.minY, visible.minY, accuracy: 1)
+        }
+        let selected = try XCTUnwrap(store.selectedThreadId)
+        XCTAssertNotEqual(selected, threads[0].id)
+    }
+
     func testSidebarFollowsSelectionAcrossCollapsedProjects() throws {
         let threads = (0..<30).map { index in
             ThreadItem(id: "t\(index)", title: "Session", provider: .codex, cwd: "/tmp/p\(index)",

@@ -800,6 +800,8 @@ struct ContentView: View {
                     guard lastSidebarFocusTrigger != sidebarFocusTrigger else { return }
                     lastSidebarFocusTrigger = sidebarFocusTrigger
                     isSidebarSessionListFocused = true
+                    sidebarCursor.move(in: sidebarRowIds, selected: store.selectedThreadId)
+                    if let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
                 .overlay {
                     KeyboardFocusRing(focused: isSidebarSessionListFocused, surface: palette?[1] ?? .windowBackgroundColor)
@@ -813,9 +815,10 @@ struct ContentView: View {
                 }
                 .onChange(of: isSidebarSessionListFocused ? sidebarRowIds : nil) { previous, ids in
                     guard let ids else { sidebarCursor = SidebarCursor(); return }
-                    if previous != nil, let id = sidebarCursor.id, ids.contains(id) { return }
+                    if let id = sidebarCursor.id, ids.contains(id) { return }
                     sidebarCursor.move(in: ids, selected: store.selectedThreadId)
-                    if let id = sidebarCursor.id { proxy.scrollTo(id) }
+                    // Mouse-down focuses the list before the row button receives mouse-up.
+                    if previous != nil, let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
                 .onKeyPress { press in
                     handleSidebarKey(press, proxy: proxy)
