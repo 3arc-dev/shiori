@@ -195,11 +195,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         sendKey(window, "\u{f703}", 124, [.function, .numericPad])
         let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
         sendKey(window, "\t", 48)
-        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertTrue(waitForLayout { window.firstResponder === editor })
         sendKey(window, "\t", 48)
-        XCTAssertFalse(window.firstResponder === editor)
+        XCTAssertTrue(waitForLayout { window.firstResponder !== editor })
         sendKey(window, "\u{19}", 48, .shift)
-        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertTrue(waitForLayout { window.firstResponder === editor })
     }
 
     func testSidebarSkipsDetailDuringHandoffLoad() throws {
