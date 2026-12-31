@@ -352,8 +352,13 @@ func (w *window) refreshSuggestion() {
 		if w.nextSuggestion != request {
 			return
 		}
-		if err != nil || w.sel != id || w.suggestionTurn() != turn {
+		if w.sel != id || w.suggestionTurn() != turn {
 			w.dismissSuggestion()
+			return
+		}
+		// Keep the empty request until the composer changes or reconnects.
+		// Periodic refreshes must not retry a failing provider.
+		if err != nil {
 			return
 		}
 		if text := strings.TrimSpace(result.Text); text != "" {
