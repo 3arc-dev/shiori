@@ -1140,7 +1140,7 @@ func (a *approvalEditor) save(patch params, revision string, baseline approvalRu
 			a.load(result)
 			if a.assistant {
 				a.w.dismissSuggestion()
-				clear(a.w.requestedTurns)
+				a.w.requestedTurns = make(map[string]string)
 			}
 		}
 		a.panel.SetSensitive(true)
