@@ -823,6 +823,38 @@ func TestSessionProjectContext(t *testing.T) {
 	}
 }
 
+func TestLocalMainMergeSessionOnly(t *testing.T) {
+	engine, r := approvalJudgeFixture(t)
+	var err error
+	r.Projects, err = engine.store.Projects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := initApprovalBranch(t, r.Cwd)
+	r.worktree = filepath.Join(t.TempDir(), "topic")
+	git("worktree", "add", "-b", "topic", r.worktree)
+	s := state.DefaultJudgeSettings()
+	s.Enabled, s.Preset, s.Provider, s.ConsentProvider, s.Model = true, "session", "codex", "codex", "gpt-6-luna"
+	r.Settings = s
+	for _, cmd := range []string{"git merge main", "git merge --ff-only origin/main", "git merge --no-edit main", "/bin/zsh -lc 'git merge --no-commit origin/main'"} {
+		r.Command = cmd
+		if AssessApprovalGuard(r) != GuardJudge || len(parseApprovalShell(cmd).operations()) != 0 {
+			t.Errorf("expected session review only for %q", cmd)
+		}
+	}
+	for _, cmd := range []string{"git merge --abort", "git merge -X theirs main", "git merge $branch", "git merge topic", "git merge main && git push", "git switch main && git merge origin/main", "git -C /tmp merge main", "git merge main >out", "gh pr merge 1"} {
+		r.Command = cmd
+		if AssessApprovalGuard(r) != GuardManual {
+			t.Errorf("expected manual review for %q", cmd)
+		}
+	}
+	r.Command = "git merge main"
+	r.Settings.Enabled = false
+	if AssessApprovalGuard(r) != GuardManual {
+		t.Fatal("merge bypassed disabled review")
+	}
+}
+
 func TestTemporaryCleanupSessionOnly(t *testing.T) {
 	engine, r := approvalJudgeFixture(t)
 	s := state.DefaultJudgeSettings()

@@ -118,9 +118,13 @@ systemctl() { return 1; }
 export -f mise systemctl
 check_update() {
     local status=0
-    bash "$installer" || status=$?
+    bash "$installer" "${@:2}" || status=$?
     [[ "$status" == "$1" ]]
 }
+# A standalone core belongs to this GUI. Never ask it to quit for a frontend update.
+check_update 2 --unknown
+check_update 1 --frontend-only
+kill -0 "$app"
 # A failed request and an ignored request must both leave the app running.
 gdbus() { return 1; }
 export -f gdbus
@@ -144,6 +148,14 @@ timeout 10 tail --pid="$app" -f /dev/null
 wait "$app"
 app=
 check_state "${other##*/}" draft 0 'saved on close'
+# With GTK closed, select the GUI build and leave service management alone.
+(
+    mise() { [[ "$*" == *" FRONTEND_ONLY=1" ]] && return 42 || return 1; }
+    systemctl() { touch "$HOME/systemctl-called"; }
+    export -f mise systemctl
+    check_update 42 --frontend-only
+    [[ ! -e "$HOME/systemctl-called" ]]
+)
 launch "$other"
 wait_for has_input 'saved on close'
 
