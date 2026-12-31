@@ -310,8 +310,6 @@ struct ContentView: View {
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isSidebarSessionListFocused: Bool
     @State private var pendingShortcutFocus: SessionShortcut?
-    @State private var messageFocusTrigger = 0
-    @State private var lastMessageFocusTrigger = 0
     @State private var sidebarFocusTrigger = 0
     @State private var lastSidebarFocusTrigger = 0
     @State private var lastSearchFocusTrigger = 0
@@ -606,7 +604,7 @@ struct ContentView: View {
             sidebarVisibility = .all
             sidebarFocusTrigger += 1
         case .messages:
-            messageFocusTrigger += 1
+            editorFocus = .messages
         case .search: showKeyboardPanel(.search)
         case .newSession:
             store.createNewDraft()
@@ -723,6 +721,10 @@ struct ContentView: View {
                         isSearchFocused = true
                     }
                     .onKeyPress { press in
+                        if press.key == .tab && press.modifiers.isEmpty {
+                            runSessionShortcut(.sidebar)
+                            return .handled
+                        }
                         guard press.binding("search") == "clear" else { return .ignored }
                         store.searchQuery = ""
                         return .handled
@@ -800,6 +802,8 @@ struct ContentView: View {
                     guard lastSidebarFocusTrigger != sidebarFocusTrigger else { return }
                     lastSidebarFocusTrigger = sidebarFocusTrigger
                     isSidebarSessionListFocused = true
+                    sidebarCursor.move(in: sidebarRowIds, selected: store.selectedThreadId)
+                    if let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
                 .overlay {
                     KeyboardFocusRing(focused: isSidebarSessionListFocused, surface: palette?[1] ?? .windowBackgroundColor)
@@ -813,9 +817,10 @@ struct ContentView: View {
                 }
                 .onChange(of: isSidebarSessionListFocused ? sidebarRowIds : nil) { previous, ids in
                     guard let ids else { sidebarCursor = SidebarCursor(); return }
-                    if previous != nil, let id = sidebarCursor.id, ids.contains(id) { return }
+                    if let id = sidebarCursor.id, ids.contains(id) { return }
                     sidebarCursor.move(in: ids, selected: store.selectedThreadId)
-                    if let id = sidebarCursor.id { proxy.scrollTo(id) }
+                    // Mouse-down focuses the list before the row button receives mouse-up.
+                    if previous != nil, let id = sidebarCursor.id { proxy.scrollTo(id) }
                 }
                 .onKeyPress { press in
                     handleSidebarKey(press, proxy: proxy)
@@ -1716,19 +1721,9 @@ struct ContentView: View {
                                     focusSettings(backwards: true, thread: thread, compact: compactEditor)
                                 }
                             }
-                            .task(id: messageFocusTrigger) {
-                                guard lastMessageFocusTrigger != messageFocusTrigger else { return }
-                                lastMessageFocusTrigger = messageFocusTrigger
-                                if store.canFocusMessages { editorFocus = .messages }
-                            }
                             .overlay {
                                 KeyboardFocusRing(focused: editorFocus == .messages, surface: palette?[0] ?? .textBackgroundColor)
                             }
-                            .onChange(of: editorFocus) {
-                                waitingForG = false
-                                if editorFocus != .messages { rewindDeadline = nil }
-                            }
-                            .onChange(of: thread.id) { rewindDeadline = nil }
                             .onKeyPress { press in
                                 // A focusable child such as the running banner can receive
                                 // message focus. Keep pane traversal available there.
@@ -1781,8 +1776,25 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
+            // Keep the keyboard target mounted while the conversation is replaced by a loading view.
             Color(nsColor: palette?[0] ?? .textBackgroundColor)
                 .ignoresSafeArea(edges: .top)
+                .focusable(store.selectedThreadId != nil && store.detailError == nil)
+                .focusEffectDisabled()
+                .focused($editorFocus, equals: .messages)
+                .onChange(of: editorFocus) {
+                    waitingForG = false
+                    if editorFocus != .messages { rewindDeadline = nil }
+                }
+                .onChange(of: store.selectedThreadId) {
+                    waitingForG = false
+                    rewindDeadline = nil
+                }
+                .onKeyPress { press in
+                    guard store.detailError == nil, let thread = store.selectedThread,
+                          thread.id == store.selectedThreadId else { return .ignored }
+                    return handleMessageKey(press, thread: thread, compact: compactEditor)
+                }
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
@@ -1916,9 +1928,6 @@ struct ContentView: View {
                 description: Text(UIString.sendFirstMessage.text(language))
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .focusable()
-            .focusEffectDisabled()
-            .focused($editorFocus, equals: .messages)
         } else {
             ScrollViewReader { proxy in
                 let earlier: () -> Void = {
@@ -2073,9 +2082,6 @@ struct ContentView: View {
                         })
                     }
                     .conversationScrollAnchor()
-                    .focusable()
-                    .focusEffectDisabled()
-                    .focused($editorFocus, equals: .messages)
                     .onChange(of: bottomID) { oldID, newID in
                         scrollCoalescer.retargetBottom(from: oldID, to: newID)
                         // The old tail can leave the lazy viewport before the new one reports its geometry.
