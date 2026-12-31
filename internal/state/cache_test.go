@@ -446,6 +446,38 @@ func TestEventReplayRejectsMixedHandoff(t *testing.T) {
 	}
 }
 
+func TestEventReplayWaitsForLastPermission(t *testing.T) {
+	s := newTestStore(t)
+	id, gen := makeDraft(t, s, "codex")
+	startFixture(t, s, id, gen, testOwner)
+	for _, exclusive := range []bool{false, true} {
+		tx := &Tx{store: s, history: map[string]historyThread{}, exclusive: exclusive}
+		if err := tx.loadHistory(); err != nil {
+			t.Fatal(err)
+		}
+		a, b := watchPermission("a"), watchPermission("b")
+		a.Value["decision"], b.Value["decision"] = "allow", "deny"
+		for i, events := range [][]Event{
+			{watchPermission("a"), watchPermission("b")},
+			{a, {ID: "text", Value: domain.Event{"type": "text", "text": "progress"}}},
+			{b},
+		} {
+			at := domain.Timestamp(time.Unix(int64(i), 0))
+			item := batch{MachineID: s.machine, ThreadID: id, At: at, Changes: []change{{Kind: "events", Events: events}}}
+			if err := tx.apply(item); err != nil {
+				t.Fatal(err)
+			}
+			thread := tx.history[id].thread
+			if i < 2 && thread.Status != "waiting_permission" {
+				t.Fatalf("exclusive=%t batch=%d: expected pending permission, got %s", exclusive, i, thread.Status)
+			}
+			if i == 2 && (thread.Status != "running" || thread.Turns[0].ThinkingSince != at) {
+				t.Fatalf("exclusive=%t: did not resume after the last decision", exclusive)
+			}
+		}
+	}
+}
+
 func TestExclusiveEventReplayRejectsInvalidBatchWithoutPartialMutation(t *testing.T) {
 	s := newTestStore(t)
 	id, gen := makeDraft(t, s, "codex")
