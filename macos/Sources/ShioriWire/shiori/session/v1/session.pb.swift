@@ -1000,6 +1000,34 @@ public nonisolated struct Shiori_Session_V1_GetMobileThreadResponse: @unchecked 
   /// Clears the value of `ownerPrefix`. Subsequent reads from it will return its default value.
   public mutating func clearOwnerPrefix() {_uniqueStorage()._ownerPrefix = nil}
 
+  public var supportsContinuationSettings: Bool {
+    get {_storage._supportsContinuationSettings ?? false}
+    set {_uniqueStorage()._supportsContinuationSettings = newValue}
+  }
+  /// Returns true if `supportsContinuationSettings` has been explicitly set.
+  public var hasSupportsContinuationSettings: Bool {_storage._supportsContinuationSettings != nil}
+  /// Clears the value of `supportsContinuationSettings`. Subsequent reads from it will return its default value.
+  public mutating func clearSupportsContinuationSettings() {_uniqueStorage()._supportsContinuationSettings = nil}
+
+  public var supportsRewind: Bool {
+    get {_storage._supportsRewind ?? false}
+    set {_uniqueStorage()._supportsRewind = newValue}
+  }
+  /// Returns true if `supportsRewind` has been explicitly set.
+  public var hasSupportsRewind: Bool {_storage._supportsRewind != nil}
+  /// Clears the value of `supportsRewind`. Subsequent reads from it will return its default value.
+  public mutating func clearSupportsRewind() {_uniqueStorage()._supportsRewind = nil}
+
+  /// A pending rewind hides the end of the history, including this guard.
+  public var latestTurnID: String {
+    get {_storage._latestTurnID ?? String()}
+    set {_uniqueStorage()._latestTurnID = newValue}
+  }
+  /// Returns true if `latestTurnID` has been explicitly set.
+  public var hasLatestTurnID: Bool {_storage._latestTurnID != nil}
+  /// Clears the value of `latestTurnID`. Subsequent reads from it will return its default value.
+  public mutating func clearLatestTurnID() {_uniqueStorage()._latestTurnID = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1391,6 +1419,42 @@ public nonisolated struct Shiori_Session_V1_ContinueThreadRequest: Sendable {
   /// Clears the value of `prompt`. Subsequent reads from it will return its default value.
   public mutating func clearPrompt() {self._prompt = nil}
 
+  public var model: String {
+    get {_model ?? String()}
+    set {_model = newValue}
+  }
+  /// Returns true if `model` has been explicitly set.
+  public var hasModel: Bool {self._model != nil}
+  /// Clears the value of `model`. Subsequent reads from it will return its default value.
+  public mutating func clearModel() {self._model = nil}
+
+  public var effort: String {
+    get {_effort ?? String()}
+    set {_effort = newValue}
+  }
+  /// Returns true if `effort` has been explicitly set.
+  public var hasEffort: Bool {self._effort != nil}
+  /// Clears the value of `effort`. Subsequent reads from it will return its default value.
+  public mutating func clearEffort() {self._effort = nil}
+
+  public var fast: Bool {
+    get {_fast ?? false}
+    set {_fast = newValue}
+  }
+  /// Returns true if `fast` has been explicitly set.
+  public var hasFast: Bool {self._fast != nil}
+  /// Clears the value of `fast`. Subsequent reads from it will return its default value.
+  public mutating func clearFast() {self._fast = nil}
+
+  public var rewindTurnID: String {
+    get {_rewindTurnID ?? String()}
+    set {_rewindTurnID = newValue}
+  }
+  /// Returns true if `rewindTurnID` has been explicitly set.
+  public var hasRewindTurnID: Bool {self._rewindTurnID != nil}
+  /// Clears the value of `rewindTurnID`. Subsequent reads from it will return its default value.
+  public mutating func clearRewindTurnID() {self._rewindTurnID = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1401,6 +1465,10 @@ public nonisolated struct Shiori_Session_V1_ContinueThreadRequest: Sendable {
   fileprivate var _permissionMode: String? = nil
   fileprivate var _expectedDraftGeneration: UInt64? = nil
   fileprivate var _prompt: String? = nil
+  fileprivate var _model: String? = nil
+  fileprivate var _effort: String? = nil
+  fileprivate var _fast: Bool? = nil
+  fileprivate var _rewindTurnID: String? = nil
 }
 
 public nonisolated struct Shiori_Session_V1_ContinueThreadResponse: Sendable {
@@ -1844,6 +1912,24 @@ public nonisolated struct Shiori_Session_V1_RewindRequest: Sendable {
   /// Clears the value of `expectedDraftGeneration`. Subsequent reads from it will return its default value.
   public mutating func clearExpectedDraftGeneration() {self._expectedDraftGeneration = nil}
 
+  public var provider: String {
+    get {_provider ?? String()}
+    set {_provider = newValue}
+  }
+  /// Returns true if `provider` has been explicitly set.
+  public var hasProvider: Bool {self._provider != nil}
+  /// Clears the value of `provider`. Subsequent reads from it will return its default value.
+  public mutating func clearProvider() {self._provider = nil}
+
+  public var permissionMode: String {
+    get {_permissionMode ?? String()}
+    set {_permissionMode = newValue}
+  }
+  /// Returns true if `permissionMode` has been explicitly set.
+  public var hasPermissionMode: Bool {self._permissionMode != nil}
+  /// Clears the value of `permissionMode`. Subsequent reads from it will return its default value.
+  public mutating func clearPermissionMode() {self._permissionMode = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1852,6 +1938,8 @@ public nonisolated struct Shiori_Session_V1_RewindRequest: Sendable {
   fileprivate var _turnID: String? = nil
   fileprivate var _lastTurnID: String? = nil
   fileprivate var _expectedDraftGeneration: UInt64? = nil
+  fileprivate var _provider: String? = nil
+  fileprivate var _permissionMode: String? = nil
 }
 
 public nonisolated struct Shiori_Session_V1_RewindResponse: Sendable {
@@ -1877,12 +1965,22 @@ public nonisolated struct Shiori_Session_V1_RewindResponse: Sendable {
   /// Clears the value of `draftGeneration`. Subsequent reads from it will return its default value.
   public mutating func clearDraftGeneration() {self._draftGeneration = nil}
 
+  public var turnID: String {
+    get {_turnID ?? String()}
+    set {_turnID = newValue}
+  }
+  /// Returns true if `turnID` has been explicitly set.
+  public var hasTurnID: Bool {self._turnID != nil}
+  /// Clears the value of `turnID`. Subsequent reads from it will return its default value.
+  public mutating func clearTurnID() {self._turnID = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _id: String? = nil
   fileprivate var _draftGeneration: UInt64? = nil
+  fileprivate var _turnID: String? = nil
 }
 
 /// The generation must be nonzero.
@@ -1909,12 +2007,42 @@ public nonisolated struct Shiori_Session_V1_UndoRewindRequest: Sendable {
   /// Clears the value of `expectedDraftGeneration`. Subsequent reads from it will return its default value.
   public mutating func clearExpectedDraftGeneration() {self._expectedDraftGeneration = nil}
 
+  public var lastTurnID: String {
+    get {_lastTurnID ?? String()}
+    set {_lastTurnID = newValue}
+  }
+  /// Returns true if `lastTurnID` has been explicitly set.
+  public var hasLastTurnID: Bool {self._lastTurnID != nil}
+  /// Clears the value of `lastTurnID`. Subsequent reads from it will return its default value.
+  public mutating func clearLastTurnID() {self._lastTurnID = nil}
+
+  public var provider: String {
+    get {_provider ?? String()}
+    set {_provider = newValue}
+  }
+  /// Returns true if `provider` has been explicitly set.
+  public var hasProvider: Bool {self._provider != nil}
+  /// Clears the value of `provider`. Subsequent reads from it will return its default value.
+  public mutating func clearProvider() {self._provider = nil}
+
+  public var permissionMode: String {
+    get {_permissionMode ?? String()}
+    set {_permissionMode = newValue}
+  }
+  /// Returns true if `permissionMode` has been explicitly set.
+  public var hasPermissionMode: Bool {self._permissionMode != nil}
+  /// Clears the value of `permissionMode`. Subsequent reads from it will return its default value.
+  public mutating func clearPermissionMode() {self._permissionMode = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _id: String? = nil
   fileprivate var _expectedDraftGeneration: UInt64? = nil
+  fileprivate var _lastTurnID: String? = nil
+  fileprivate var _provider: String? = nil
+  fileprivate var _permissionMode: String? = nil
 }
 
 public nonisolated struct Shiori_Session_V1_UndoRewindResponse: Sendable {
@@ -1940,12 +2068,22 @@ public nonisolated struct Shiori_Session_V1_UndoRewindResponse: Sendable {
   /// Clears the value of `draftGeneration`. Subsequent reads from it will return its default value.
   public mutating func clearDraftGeneration() {self._draftGeneration = nil}
 
+  public var turnID: String {
+    get {_turnID ?? String()}
+    set {_turnID = newValue}
+  }
+  /// Returns true if `turnID` has been explicitly set.
+  public var hasTurnID: Bool {self._turnID != nil}
+  /// Clears the value of `turnID`. Subsequent reads from it will return its default value.
+  public mutating func clearTurnID() {self._turnID = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _id: String? = nil
   fileprivate var _draftGeneration: UInt64? = nil
+  fileprivate var _turnID: String? = nil
 }
 
 public nonisolated struct Shiori_Session_V1_RetryComputerUseRequest: Sendable {
@@ -6152,7 +6290,7 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadRequest: SwiftProtobuf.Me
 
 nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetMobileThreadResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{3}has_more_turns\0\u{3}next_cursor\0\u{3}finished_turn_count\0\u{3}running_tools\0\u{3}crit_connection\0\u{1}truncated\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}device_scope\0\u{3}execution_block\0\u{3}owner_prefix\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}short_id\0\u{1}title\0\u{1}provider\0\u{1}cwd\0\u{3}updated_at\0\u{1}status\0\u{3}owner_machine_id\0\u{3}read_only\0\u{3}archive_expired\0\u{3}archived_at\0\u{3}error_kind\0\u{1}error\0\u{3}error_reset_at\0\u{3}rewind_turn_id\0\u{3}fork_from\0\u{3}fork_turn_id\0\u{3}handoff_from\0\u{3}handoff_to\0\u{3}subagent_from\0\u{3}subagent_to\0\u{3}crash_recovery\0\u{3}execution_owner\0\u{3}can_stop\0\u{3}can_answer_permission\0\u{3}can_steer_queued\0\u{3}draft_generation\0\u{1}project\0\u{3}thinking_since\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}additional_dirs\0\u{3}created_at\0\u{3}permission_mode\0\u{3}runner_pid\0\u{3}runner_started_at\0\u{3}provider_session_id\0\u{3}available_commands\0\u{1}turns\0\u{1}draft\0\u{3}queued_messages\0\u{3}has_more_turns\0\u{3}next_cursor\0\u{3}finished_turn_count\0\u{3}running_tools\0\u{3}crit_connection\0\u{1}truncated\0\u{1}ref\0\u{3}parent_handoff\0\u{3}child_handoffs\0\u{3}device_scope\0\u{3}execution_block\0\u{3}owner_prefix\0\u{3}supports_continuation_settings\0\u{3}supports_rewind\0\u{3}latest_turn_id\0")
 
   fileprivate class _StorageClass {
     var _id: String? = nil
@@ -6209,6 +6347,9 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
     var _deviceScope: String? = nil
     var _executionBlock: String? = nil
     var _ownerPrefix: String? = nil
+    var _supportsContinuationSettings: Bool? = nil
+    var _supportsRewind: Bool? = nil
+    var _latestTurnID: String? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -6273,6 +6414,9 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
       _deviceScope = source._deviceScope
       _executionBlock = source._executionBlock
       _ownerPrefix = source._ownerPrefix
+      _supportsContinuationSettings = source._supportsContinuationSettings
+      _supportsRewind = source._supportsRewind
+      _latestTurnID = source._latestTurnID
     }
   }
 
@@ -6345,6 +6489,9 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
         case 52: try { try decoder.decodeSingularStringField(value: &_storage._deviceScope) }()
         case 53: try { try decoder.decodeSingularStringField(value: &_storage._executionBlock) }()
         case 54: try { try decoder.decodeSingularStringField(value: &_storage._ownerPrefix) }()
+        case 55: try { try decoder.decodeSingularBoolField(value: &_storage._supportsContinuationSettings) }()
+        case 56: try { try decoder.decodeSingularBoolField(value: &_storage._supportsRewind) }()
+        case 57: try { try decoder.decodeSingularStringField(value: &_storage._latestTurnID) }()
         default: break
         }
       }
@@ -6519,6 +6666,15 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
       try { if let v = _storage._ownerPrefix {
         try visitor.visitSingularStringField(value: v, fieldNumber: 54)
       } }()
+      try { if let v = _storage._supportsContinuationSettings {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 55)
+      } }()
+      try { if let v = _storage._supportsRewind {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 56)
+      } }()
+      try { if let v = _storage._latestTurnID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 57)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -6582,6 +6738,9 @@ nonisolated extension Shiori_Session_V1_GetMobileThreadResponse: SwiftProtobuf.M
         if _storage._deviceScope != rhs_storage._deviceScope {return false}
         if _storage._executionBlock != rhs_storage._executionBlock {return false}
         if _storage._ownerPrefix != rhs_storage._ownerPrefix {return false}
+        if _storage._supportsContinuationSettings != rhs_storage._supportsContinuationSettings {return false}
+        if _storage._supportsRewind != rhs_storage._supportsRewind {return false}
+        if _storage._latestTurnID != rhs_storage._latestTurnID {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -6945,7 +7104,7 @@ nonisolated extension Shiori_Session_V1_SendResponse: SwiftProtobuf.Message, Swi
 
 nonisolated extension Shiori_Session_V1_ContinueThreadRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ContinueThreadRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}turn_id\0\u{1}provider\0\u{3}permission_mode\0\u{3}expected_draft_generation\0\u{1}prompt\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}turn_id\0\u{1}provider\0\u{3}permission_mode\0\u{3}expected_draft_generation\0\u{1}prompt\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}rewind_turn_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6959,6 +7118,10 @@ nonisolated extension Shiori_Session_V1_ContinueThreadRequest: SwiftProtobuf.Mes
       case 4: try { try decoder.decodeSingularStringField(value: &self._permissionMode) }()
       case 5: try { try decoder.decodeSingularUInt64Field(value: &self._expectedDraftGeneration) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self._prompt) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self._model) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self._effort) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self._fast) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self._rewindTurnID) }()
       default: break
       }
     }
@@ -6987,6 +7150,18 @@ nonisolated extension Shiori_Session_V1_ContinueThreadRequest: SwiftProtobuf.Mes
     try { if let v = self._prompt {
       try visitor.visitSingularStringField(value: v, fieldNumber: 6)
     } }()
+    try { if let v = self._model {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+    } }()
+    try { if let v = self._effort {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+    } }()
+    try { if let v = self._fast {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 9)
+    } }()
+    try { if let v = self._rewindTurnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 10)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6997,6 +7172,10 @@ nonisolated extension Shiori_Session_V1_ContinueThreadRequest: SwiftProtobuf.Mes
     if lhs._permissionMode != rhs._permissionMode {return false}
     if lhs._expectedDraftGeneration != rhs._expectedDraftGeneration {return false}
     if lhs._prompt != rhs._prompt {return false}
+    if lhs._model != rhs._model {return false}
+    if lhs._effort != rhs._effort {return false}
+    if lhs._fast != rhs._fast {return false}
+    if lhs._rewindTurnID != rhs._rewindTurnID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7483,7 +7662,7 @@ nonisolated extension Shiori_Session_V1_ForkResponse: SwiftProtobuf.Message, Swi
 
 nonisolated extension Shiori_Session_V1_RewindRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RewindRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}turn_id\0\u{3}last_turn_id\0\u{3}expected_draft_generation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}turn_id\0\u{3}last_turn_id\0\u{3}expected_draft_generation\0\u{1}provider\0\u{3}permission_mode\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7495,6 +7674,8 @@ nonisolated extension Shiori_Session_V1_RewindRequest: SwiftProtobuf.Message, Sw
       case 2: try { try decoder.decodeSingularStringField(value: &self._turnID) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._lastTurnID) }()
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self._expectedDraftGeneration) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._provider) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self._permissionMode) }()
       default: break
       }
     }
@@ -7517,6 +7698,12 @@ nonisolated extension Shiori_Session_V1_RewindRequest: SwiftProtobuf.Message, Sw
     try { if let v = self._expectedDraftGeneration {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 4)
     } }()
+    try { if let v = self._provider {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
+    try { if let v = self._permissionMode {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -7525,6 +7712,8 @@ nonisolated extension Shiori_Session_V1_RewindRequest: SwiftProtobuf.Message, Sw
     if lhs._turnID != rhs._turnID {return false}
     if lhs._lastTurnID != rhs._lastTurnID {return false}
     if lhs._expectedDraftGeneration != rhs._expectedDraftGeneration {return false}
+    if lhs._provider != rhs._provider {return false}
+    if lhs._permissionMode != rhs._permissionMode {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7532,7 +7721,7 @@ nonisolated extension Shiori_Session_V1_RewindRequest: SwiftProtobuf.Message, Sw
 
 nonisolated extension Shiori_Session_V1_RewindResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RewindResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}draft_generation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}draft_generation\0\u{3}turn_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7542,6 +7731,7 @@ nonisolated extension Shiori_Session_V1_RewindResponse: SwiftProtobuf.Message, S
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._id) }()
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self._draftGeneration) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._turnID) }()
       default: break
       }
     }
@@ -7558,12 +7748,16 @@ nonisolated extension Shiori_Session_V1_RewindResponse: SwiftProtobuf.Message, S
     try { if let v = self._draftGeneration {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 2)
     } }()
+    try { if let v = self._turnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Session_V1_RewindResponse, rhs: Shiori_Session_V1_RewindResponse) -> Bool {
     if lhs._id != rhs._id {return false}
     if lhs._draftGeneration != rhs._draftGeneration {return false}
+    if lhs._turnID != rhs._turnID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7571,7 +7765,7 @@ nonisolated extension Shiori_Session_V1_RewindResponse: SwiftProtobuf.Message, S
 
 nonisolated extension Shiori_Session_V1_UndoRewindRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UndoRewindRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}expected_draft_generation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}expected_draft_generation\0\u{3}last_turn_id\0\u{1}provider\0\u{3}permission_mode\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7581,6 +7775,9 @@ nonisolated extension Shiori_Session_V1_UndoRewindRequest: SwiftProtobuf.Message
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._id) }()
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self._expectedDraftGeneration) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._lastTurnID) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._provider) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._permissionMode) }()
       default: break
       }
     }
@@ -7597,12 +7794,24 @@ nonisolated extension Shiori_Session_V1_UndoRewindRequest: SwiftProtobuf.Message
     try { if let v = self._expectedDraftGeneration {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 2)
     } }()
+    try { if let v = self._lastTurnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._provider {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._permissionMode {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Session_V1_UndoRewindRequest, rhs: Shiori_Session_V1_UndoRewindRequest) -> Bool {
     if lhs._id != rhs._id {return false}
     if lhs._expectedDraftGeneration != rhs._expectedDraftGeneration {return false}
+    if lhs._lastTurnID != rhs._lastTurnID {return false}
+    if lhs._provider != rhs._provider {return false}
+    if lhs._permissionMode != rhs._permissionMode {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7610,7 +7819,7 @@ nonisolated extension Shiori_Session_V1_UndoRewindRequest: SwiftProtobuf.Message
 
 nonisolated extension Shiori_Session_V1_UndoRewindResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UndoRewindResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}draft_generation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}draft_generation\0\u{3}turn_id\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7620,6 +7829,7 @@ nonisolated extension Shiori_Session_V1_UndoRewindResponse: SwiftProtobuf.Messag
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._id) }()
       case 2: try { try decoder.decodeSingularUInt64Field(value: &self._draftGeneration) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._turnID) }()
       default: break
       }
     }
@@ -7636,12 +7846,16 @@ nonisolated extension Shiori_Session_V1_UndoRewindResponse: SwiftProtobuf.Messag
     try { if let v = self._draftGeneration {
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 2)
     } }()
+    try { if let v = self._turnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Session_V1_UndoRewindResponse, rhs: Shiori_Session_V1_UndoRewindResponse) -> Bool {
     if lhs._id != rhs._id {return false}
     if lhs._draftGeneration != rhs._draftGeneration {return false}
+    if lhs._turnID != rhs._turnID {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

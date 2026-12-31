@@ -49,10 +49,13 @@ type mobileTurn struct {
 }
 
 type mobileDetails struct {
-	DeviceScope    domain.RemoteScope `json:"deviceScope,omitempty"`
-	ExecutionBlock string             `json:"executionBlock,omitempty"`
-	HasMoreTurns   bool               `json:"hasMoreTurns,omitempty"`
-	NextCursor     string             `json:"nextCursor,omitempty"`
+	SupportsContinuationSettings bool               `json:"supportsContinuationSettings,omitempty"`
+	SupportsRewind               bool               `json:"supportsRewind,omitempty"`
+	LatestTurnID                 string             `json:"latestTurnId,omitempty"`
+	DeviceScope                  domain.RemoteScope `json:"deviceScope,omitempty"`
+	ExecutionBlock               string             `json:"executionBlock,omitempty"`
+	HasMoreTurns                 bool               `json:"hasMoreTurns,omitempty"`
+	NextCursor                   string             `json:"nextCursor,omitempty"`
 	domain.Thread
 	executionInfo
 	DraftGeneration   uint64             `json:"draftGeneration"`

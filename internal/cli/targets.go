@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -266,28 +267,21 @@ type targetDetails struct {
 	Approvals []targetApproval `json:"approvals"`
 }
 
-type ownerTurn struct {
-	ID, Prompt, Status, Error string
-	Truncated                 bool
-	Events                    []struct {
-		targetApproval
-		Type, Text, AppName, BundleID, ServerName string
-		Decision                                  *string
-		AutoApproved                              bool
-	}
-}
-
-func (t ownerTurn) output() string {
+func (t mobileTurn) output() string {
 	var output strings.Builder
 	for _, e := range t.Events {
-		if e.Type == "text" {
-			output.WriteString(e.Text)
+		if e["type"] == "text" {
+			text, _ := e["text"].(string)
+			output.WriteString(text)
 		}
 	}
 	return output.String()
 }
 
 type ownerSession struct {
+	Model, Effort, LatestTurnID                                      string
+	Fast, HasMoreTurns, SupportsContinuationSettings, SupportsRewind bool
+	Draft                                                            *mobileDraft
 	targetSession
 	OwnerMachineID, CurrentTurnID, PermissionMode, RewindTurnID, ExecutionBlock string
 	DeviceScope                                                                 wire.Scope
@@ -296,7 +290,7 @@ type ownerSession struct {
 	CrashRecovery                                                               *domain.CrashRecovery
 	QueuedMessages                                                              []struct{}
 	DraftGeneration                                                             uint64
-	Turns                                                                       []ownerTurn
+	Turns                                                                       []mobileTurn
 }
 
 func readOwnerSession(ctx context.Context, client *remote.Client, t remote.Target, id string) (ownerSession, error) {
@@ -333,15 +327,23 @@ func (detail ownerSession) latest() targetDetails {
 	result.Truncated = turn.Truncated
 	result.CanAnswer = detail.CanAnswerPermission && detail.ArchivedAt == nil && detail.Status == "waiting_permission" && domain.ValidID(turn.ID) && (detail.CurrentTurnID == "" || detail.CurrentTurnID == turn.ID)
 	for _, event := range turn.Events {
-		if event.Type != "permission" || event.AutoApproved || event.Decision != nil || detail.Status != "waiting_permission" || !domain.ValidID(event.RequestID) {
+		if event["type"] != "permission" || event["autoApproved"] == true || event["decision"] != nil || detail.Status != "waiting_permission" {
 			continue
 		}
-		approval := event.targetApproval
+		var item struct {
+			targetApproval
+			AppName, BundleID, ServerName string
+		}
+		raw, err := json.Marshal(event)
+		if err != nil || json.Unmarshal(raw, &item) != nil || !domain.ValidID(item.RequestID) {
+			continue
+		}
+		approval := item.targetApproval
 		score, limit := approval.ApprovalDanger, approval.ApprovalDangerThreshold
 		if score == nil || limit == nil || *score < 0 || *score > 100 || *limit < 0 || *limit > 100 {
 			approval.ApprovalDanger, approval.ApprovalDangerThreshold = nil, nil
 		}
-		for _, v := range []string{event.AppName, event.BundleID, event.ServerName} {
+		for _, v := range []string{item.AppName, item.BundleID, item.ServerName} {
 			if v != "" {
 				approval.Title += " · " + v
 			}

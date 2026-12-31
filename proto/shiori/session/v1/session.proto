@@ -168,6 +168,10 @@ message GetMobileThreadResponse {
   optional string device_scope = 52;
   optional string execution_block = 53;
   optional string owner_prefix = 54;
+  optional bool supports_continuation_settings = 55;
+  optional bool supports_rewind = 56;
+  // A pending rewind hides the end of the history, including this guard.
+  optional string latest_turn_id = 57;
 }
 
 message GetMobileTurnsRequest {
@@ -230,6 +234,10 @@ message ContinueThreadRequest {
   optional string permission_mode = 4;
   optional uint64 expected_draft_generation = 5;
   optional string prompt = 6;
+  optional string model = 7;
+  optional string effort = 8;
+  optional bool fast = 9;
+  optional string rewind_turn_id = 10;
 }
 
 message ContinueThreadResponse {
@@ -307,22 +315,29 @@ message RewindRequest {
   optional string turn_id = 2;
   optional string last_turn_id = 3;
   optional uint64 expected_draft_generation = 4;
+  optional string provider = 5;
+  optional string permission_mode = 6;
 }
 
 message RewindResponse {
   optional string id = 1;
   optional uint64 draft_generation = 2;
+  optional string turn_id = 3;
 }
 
 // The generation must be nonzero.
 message UndoRewindRequest {
   optional string id = 1;
   optional uint64 expected_draft_generation = 2;
+  optional string last_turn_id = 3;
+  optional string provider = 4;
+  optional string permission_mode = 5;
 }
 
 message UndoRewindResponse {
   optional string id = 1;
   optional uint64 draft_generation = 2;
+  optional string turn_id = 3;
 }
 
 message RetryComputerUseRequest {

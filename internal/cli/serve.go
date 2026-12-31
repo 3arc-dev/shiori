@@ -465,11 +465,15 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 		}
 		scope := remote.CallerScope(ctx)
 		block := "scope"
+		var tip string
 		if scope.Covers(domain.RemoteExecute) {
 			if err := c.store.Read(func(tx *state.Tx) error {
 				id := remote.CallerID(ctx)
 				detail.executionInfo.restrictRemote(tx, detail.Thread, id)
 				block = tx.RemoteExecutionBlock(detail.Thread, id)
+				if detail.RewindTurnID != "" {
+					tip = tx.LatestTurnID(detail.ID)
+				}
 				return nil
 			}); err != nil {
 				return nil, rpcError(err)
@@ -480,6 +484,12 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 		}
 		mobile, err := makeMobileDetails(detail)
 		mobile.DeviceScope, mobile.ExecutionBlock = scope, block
+		mobile.SupportsContinuationSettings = true
+		mobile.SupportsRewind = scope.Covers(domain.RemoteFull)
+		mobile.LatestTurnID = tip
+		if detail.hiddenRewind && block == "" {
+			mobile.ExecutionBlock = "scope"
+		}
 		return mobile, rpcError(err)
 	}
 	remoteMethods["threads.getMobileTurns"] = func(ctx context.Context, raw json.RawMessage) (any, *socketapi.Error) {
@@ -591,6 +601,7 @@ func executionFor(t domain.Thread, active map[string]string, hasUI, daemon bool)
 }
 
 type threadDetails struct {
+	hiddenRewind      bool
 	FinishedTurnCount *int `json:"finishedTurnCount,omitempty"`
 	domain.Thread
 	executionInfo
@@ -798,6 +809,9 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 				}
 				matcher := state.NewProjectMatcher(projects)
 				for _, t := range threads {
+					if deviceID := remote.CallerID(ctx); deviceID != "" {
+						tx.RestrictRemoteRewind(&t, deviceID, remote.CallerScope(ctx))
+					}
 					item := listItem{ID: t.ID, ShortID: t.ShortID, Status: t.Status, Provider: t.Provider, Title: t.Title, Cwd: t.Cwd, UpdatedAt: t.UpdatedAt,
 						ErrorKind: t.ErrorKind, Error: t.Error, ErrorResetAt: t.ErrorResetAt,
 						OwnerMachineID: t.OwnerMachineID, ReadOnly: t.ReadOnly, ArchiveExpired: t.ArchiveExpired, Project: matcher.Find(t.Cwd),
@@ -832,7 +846,7 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 			})
 			return items, err
 		}),
-		"threads.get": handle(func(_ context.Context, p struct {
+		"threads.get": handle(func(ctx context.Context, p struct {
 			ID        string `json:"id"`
 			TurnLimit uint   `json:"turnLimit,omitempty"`
 		}) (any, error) {
@@ -861,6 +875,15 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 					detail.DraftGeneration = detail.Thread.DraftGeneration
 					return err
 				})
+			}
+			if deviceID := remote.CallerID(ctx); deviceID != "" && detail.RewindTurnID != "" {
+				if err := read(func(tx *state.Tx) error {
+					detail.hiddenRewind = tx.RestrictRemoteRewind(&detail.Thread, deviceID, remote.CallerScope(ctx))
+					detail.DraftGeneration = detail.Thread.DraftGeneration
+					return nil
+				}); err != nil {
+					return nil, err
+				}
 			}
 			active := map[string]string{}
 			if ui != nil {
@@ -972,6 +995,9 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 			if existing {
 				if prev, getErr := tx.Get(p.ID, nil); getErr == nil {
 					if isRemote {
+						if prev.RewindTurnID != "" {
+							return state.ErrRemoteForbidden
+						}
 						if err := tx.ValidateRemoteAccess(prev, deviceID, domain.RemoteExecute); err != nil {
 							return err
 						}
@@ -1304,6 +1330,9 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 				t, err := tx.Get(p.ID, nil)
 				if err != nil {
 					return err
+				}
+				if t.RewindTurnID != "" {
+					return state.ErrRemoteForbidden
 				}
 				if err = tx.ValidateRemoteAccess(t, deviceID, domain.RemoteExecute); err != nil {
 					return err

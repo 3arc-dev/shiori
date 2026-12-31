@@ -702,63 +702,67 @@ func (x *GetMobileThreadRequest) GetId() string {
 
 // HTTPS projection with the latest turns. Older turns are fetched using nextCursor.
 type GetMobileThreadResponse struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	Id                  *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
-	ShortId             *string                `protobuf:"bytes,2,opt,name=short_id,json=shortId,proto3,oneof" json:"short_id,omitempty"`
-	Title               *string                `protobuf:"bytes,3,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Provider            *string                `protobuf:"bytes,4,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
-	Cwd                 *string                `protobuf:"bytes,5,opt,name=cwd,proto3,oneof" json:"cwd,omitempty"`
-	UpdatedAt           *string                `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3,oneof" json:"updated_at,omitempty"`
-	Status              *string                `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	OwnerMachineId      *string                `protobuf:"bytes,8,opt,name=owner_machine_id,json=ownerMachineId,proto3,oneof" json:"owner_machine_id,omitempty"`
-	ReadOnly            *bool                  `protobuf:"varint,9,opt,name=read_only,json=readOnly,proto3,oneof" json:"read_only,omitempty"`
-	ArchiveExpired      *bool                  `protobuf:"varint,10,opt,name=archive_expired,json=archiveExpired,proto3,oneof" json:"archive_expired,omitempty"`
-	ArchivedAt          *string                `protobuf:"bytes,11,opt,name=archived_at,json=archivedAt,proto3,oneof" json:"archived_at,omitempty"`
-	ErrorKind           *string                `protobuf:"bytes,12,opt,name=error_kind,json=errorKind,proto3,oneof" json:"error_kind,omitempty"`
-	Error               *string                `protobuf:"bytes,13,opt,name=error,proto3,oneof" json:"error,omitempty"`
-	ErrorResetAt        *string                `protobuf:"bytes,14,opt,name=error_reset_at,json=errorResetAt,proto3,oneof" json:"error_reset_at,omitempty"`
-	RewindTurnId        *string                `protobuf:"bytes,15,opt,name=rewind_turn_id,json=rewindTurnId,proto3,oneof" json:"rewind_turn_id,omitempty"`
-	ForkFrom            *string                `protobuf:"bytes,16,opt,name=fork_from,json=forkFrom,proto3,oneof" json:"fork_from,omitempty"`
-	ForkTurnId          *string                `protobuf:"bytes,17,opt,name=fork_turn_id,json=forkTurnId,proto3,oneof" json:"fork_turn_id,omitempty"`
-	HandoffFrom         *string                `protobuf:"bytes,18,opt,name=handoff_from,json=handoffFrom,proto3,oneof" json:"handoff_from,omitempty"`
-	HandoffTo           []string               `protobuf:"bytes,19,rep,name=handoff_to,json=handoffTo,proto3" json:"handoff_to,omitempty"`
-	SubagentFrom        *string                `protobuf:"bytes,20,opt,name=subagent_from,json=subagentFrom,proto3,oneof" json:"subagent_from,omitempty"`
-	SubagentTo          []*SubagentLink        `protobuf:"bytes,21,rep,name=subagent_to,json=subagentTo,proto3" json:"subagent_to,omitempty"`
-	CrashRecovery       *CrashRecovery         `protobuf:"bytes,22,opt,name=crash_recovery,json=crashRecovery,proto3" json:"crash_recovery,omitempty"`
-	ExecutionOwner      *string                `protobuf:"bytes,23,opt,name=execution_owner,json=executionOwner,proto3,oneof" json:"execution_owner,omitempty"`
-	CanStop             *bool                  `protobuf:"varint,24,opt,name=can_stop,json=canStop,proto3,oneof" json:"can_stop,omitempty"`
-	CanAnswerPermission *bool                  `protobuf:"varint,25,opt,name=can_answer_permission,json=canAnswerPermission,proto3,oneof" json:"can_answer_permission,omitempty"`
-	CanSteerQueued      *bool                  `protobuf:"varint,26,opt,name=can_steer_queued,json=canSteerQueued,proto3,oneof" json:"can_steer_queued,omitempty"`
-	DraftGeneration     *uint64                `protobuf:"varint,27,opt,name=draft_generation,json=draftGeneration,proto3,oneof" json:"draft_generation,omitempty"`
-	Project             *ProjectRef            `protobuf:"bytes,28,opt,name=project,proto3" json:"project,omitempty"`
-	ThinkingSince       *string                `protobuf:"bytes,29,opt,name=thinking_since,json=thinkingSince,proto3,oneof" json:"thinking_since,omitempty"`
-	Model               *string                `protobuf:"bytes,30,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Effort              *string                `protobuf:"bytes,31,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
-	Fast                *bool                  `protobuf:"varint,32,opt,name=fast,proto3,oneof" json:"fast,omitempty"`
-	AdditionalDirs      []string               `protobuf:"bytes,33,rep,name=additional_dirs,json=additionalDirs,proto3" json:"additional_dirs,omitempty"`
-	CreatedAt           *string                `protobuf:"bytes,34,opt,name=created_at,json=createdAt,proto3,oneof" json:"created_at,omitempty"`
-	PermissionMode      *string                `protobuf:"bytes,35,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
-	RunnerPid           *int64                 `protobuf:"varint,36,opt,name=runner_pid,json=runnerPid,proto3,oneof" json:"runner_pid,omitempty"`
-	RunnerStartedAt     *string                `protobuf:"bytes,37,opt,name=runner_started_at,json=runnerStartedAt,proto3,oneof" json:"runner_started_at,omitempty"`
-	ProviderSessionId   *string                `protobuf:"bytes,38,opt,name=provider_session_id,json=providerSessionId,proto3,oneof" json:"provider_session_id,omitempty"`
-	AvailableCommands   []*AvailableCommand    `protobuf:"bytes,39,rep,name=available_commands,json=availableCommands,proto3" json:"available_commands,omitempty"`
-	Turns               []*MobileTurn          `protobuf:"bytes,40,rep,name=turns,proto3" json:"turns,omitempty"`
-	Draft               *MobileDraft           `protobuf:"bytes,41,opt,name=draft,proto3" json:"draft,omitempty"`
-	QueuedMessages      []*MobileQueuedMessage `protobuf:"bytes,42,rep,name=queued_messages,json=queuedMessages,proto3" json:"queued_messages,omitempty"`
-	HasMoreTurns        *bool                  `protobuf:"varint,43,opt,name=has_more_turns,json=hasMoreTurns,proto3,oneof" json:"has_more_turns,omitempty"`
-	NextCursor          *string                `protobuf:"bytes,44,opt,name=next_cursor,json=nextCursor,proto3,oneof" json:"next_cursor,omitempty"`
-	FinishedTurnCount   *int64                 `protobuf:"varint,45,opt,name=finished_turn_count,json=finishedTurnCount,proto3,oneof" json:"finished_turn_count,omitempty"`
-	RunningTools        []*RunningTool         `protobuf:"bytes,46,rep,name=running_tools,json=runningTools,proto3" json:"running_tools,omitempty"`
-	CritConnection      *string                `protobuf:"bytes,47,opt,name=crit_connection,json=critConnection,proto3,oneof" json:"crit_connection,omitempty"`
-	Truncated           *bool                  `protobuf:"varint,48,opt,name=truncated,proto3,oneof" json:"truncated,omitempty"`
-	Ref                 *ThreadRef             `protobuf:"bytes,49,opt,name=ref,proto3" json:"ref,omitempty"`
-	ParentHandoff       *HandoffLink           `protobuf:"bytes,50,opt,name=parent_handoff,json=parentHandoff,proto3" json:"parent_handoff,omitempty"`
-	ChildHandoffs       []*HandoffLink         `protobuf:"bytes,51,rep,name=child_handoffs,json=childHandoffs,proto3" json:"child_handoffs,omitempty"`
-	DeviceScope         *string                `protobuf:"bytes,52,opt,name=device_scope,json=deviceScope,proto3,oneof" json:"device_scope,omitempty"`
-	ExecutionBlock      *string                `protobuf:"bytes,53,opt,name=execution_block,json=executionBlock,proto3,oneof" json:"execution_block,omitempty"`
-	OwnerPrefix         *string                `protobuf:"bytes,54,opt,name=owner_prefix,json=ownerPrefix,proto3,oneof" json:"owner_prefix,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	state                        protoimpl.MessageState `protogen:"open.v1"`
+	Id                           *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	ShortId                      *string                `protobuf:"bytes,2,opt,name=short_id,json=shortId,proto3,oneof" json:"short_id,omitempty"`
+	Title                        *string                `protobuf:"bytes,3,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Provider                     *string                `protobuf:"bytes,4,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	Cwd                          *string                `protobuf:"bytes,5,opt,name=cwd,proto3,oneof" json:"cwd,omitempty"`
+	UpdatedAt                    *string                `protobuf:"bytes,6,opt,name=updated_at,json=updatedAt,proto3,oneof" json:"updated_at,omitempty"`
+	Status                       *string                `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	OwnerMachineId               *string                `protobuf:"bytes,8,opt,name=owner_machine_id,json=ownerMachineId,proto3,oneof" json:"owner_machine_id,omitempty"`
+	ReadOnly                     *bool                  `protobuf:"varint,9,opt,name=read_only,json=readOnly,proto3,oneof" json:"read_only,omitempty"`
+	ArchiveExpired               *bool                  `protobuf:"varint,10,opt,name=archive_expired,json=archiveExpired,proto3,oneof" json:"archive_expired,omitempty"`
+	ArchivedAt                   *string                `protobuf:"bytes,11,opt,name=archived_at,json=archivedAt,proto3,oneof" json:"archived_at,omitempty"`
+	ErrorKind                    *string                `protobuf:"bytes,12,opt,name=error_kind,json=errorKind,proto3,oneof" json:"error_kind,omitempty"`
+	Error                        *string                `protobuf:"bytes,13,opt,name=error,proto3,oneof" json:"error,omitempty"`
+	ErrorResetAt                 *string                `protobuf:"bytes,14,opt,name=error_reset_at,json=errorResetAt,proto3,oneof" json:"error_reset_at,omitempty"`
+	RewindTurnId                 *string                `protobuf:"bytes,15,opt,name=rewind_turn_id,json=rewindTurnId,proto3,oneof" json:"rewind_turn_id,omitempty"`
+	ForkFrom                     *string                `protobuf:"bytes,16,opt,name=fork_from,json=forkFrom,proto3,oneof" json:"fork_from,omitempty"`
+	ForkTurnId                   *string                `protobuf:"bytes,17,opt,name=fork_turn_id,json=forkTurnId,proto3,oneof" json:"fork_turn_id,omitempty"`
+	HandoffFrom                  *string                `protobuf:"bytes,18,opt,name=handoff_from,json=handoffFrom,proto3,oneof" json:"handoff_from,omitempty"`
+	HandoffTo                    []string               `protobuf:"bytes,19,rep,name=handoff_to,json=handoffTo,proto3" json:"handoff_to,omitempty"`
+	SubagentFrom                 *string                `protobuf:"bytes,20,opt,name=subagent_from,json=subagentFrom,proto3,oneof" json:"subagent_from,omitempty"`
+	SubagentTo                   []*SubagentLink        `protobuf:"bytes,21,rep,name=subagent_to,json=subagentTo,proto3" json:"subagent_to,omitempty"`
+	CrashRecovery                *CrashRecovery         `protobuf:"bytes,22,opt,name=crash_recovery,json=crashRecovery,proto3" json:"crash_recovery,omitempty"`
+	ExecutionOwner               *string                `protobuf:"bytes,23,opt,name=execution_owner,json=executionOwner,proto3,oneof" json:"execution_owner,omitempty"`
+	CanStop                      *bool                  `protobuf:"varint,24,opt,name=can_stop,json=canStop,proto3,oneof" json:"can_stop,omitempty"`
+	CanAnswerPermission          *bool                  `protobuf:"varint,25,opt,name=can_answer_permission,json=canAnswerPermission,proto3,oneof" json:"can_answer_permission,omitempty"`
+	CanSteerQueued               *bool                  `protobuf:"varint,26,opt,name=can_steer_queued,json=canSteerQueued,proto3,oneof" json:"can_steer_queued,omitempty"`
+	DraftGeneration              *uint64                `protobuf:"varint,27,opt,name=draft_generation,json=draftGeneration,proto3,oneof" json:"draft_generation,omitempty"`
+	Project                      *ProjectRef            `protobuf:"bytes,28,opt,name=project,proto3" json:"project,omitempty"`
+	ThinkingSince                *string                `protobuf:"bytes,29,opt,name=thinking_since,json=thinkingSince,proto3,oneof" json:"thinking_since,omitempty"`
+	Model                        *string                `protobuf:"bytes,30,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort                       *string                `protobuf:"bytes,31,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	Fast                         *bool                  `protobuf:"varint,32,opt,name=fast,proto3,oneof" json:"fast,omitempty"`
+	AdditionalDirs               []string               `protobuf:"bytes,33,rep,name=additional_dirs,json=additionalDirs,proto3" json:"additional_dirs,omitempty"`
+	CreatedAt                    *string                `protobuf:"bytes,34,opt,name=created_at,json=createdAt,proto3,oneof" json:"created_at,omitempty"`
+	PermissionMode               *string                `protobuf:"bytes,35,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
+	RunnerPid                    *int64                 `protobuf:"varint,36,opt,name=runner_pid,json=runnerPid,proto3,oneof" json:"runner_pid,omitempty"`
+	RunnerStartedAt              *string                `protobuf:"bytes,37,opt,name=runner_started_at,json=runnerStartedAt,proto3,oneof" json:"runner_started_at,omitempty"`
+	ProviderSessionId            *string                `protobuf:"bytes,38,opt,name=provider_session_id,json=providerSessionId,proto3,oneof" json:"provider_session_id,omitempty"`
+	AvailableCommands            []*AvailableCommand    `protobuf:"bytes,39,rep,name=available_commands,json=availableCommands,proto3" json:"available_commands,omitempty"`
+	Turns                        []*MobileTurn          `protobuf:"bytes,40,rep,name=turns,proto3" json:"turns,omitempty"`
+	Draft                        *MobileDraft           `protobuf:"bytes,41,opt,name=draft,proto3" json:"draft,omitempty"`
+	QueuedMessages               []*MobileQueuedMessage `protobuf:"bytes,42,rep,name=queued_messages,json=queuedMessages,proto3" json:"queued_messages,omitempty"`
+	HasMoreTurns                 *bool                  `protobuf:"varint,43,opt,name=has_more_turns,json=hasMoreTurns,proto3,oneof" json:"has_more_turns,omitempty"`
+	NextCursor                   *string                `protobuf:"bytes,44,opt,name=next_cursor,json=nextCursor,proto3,oneof" json:"next_cursor,omitempty"`
+	FinishedTurnCount            *int64                 `protobuf:"varint,45,opt,name=finished_turn_count,json=finishedTurnCount,proto3,oneof" json:"finished_turn_count,omitempty"`
+	RunningTools                 []*RunningTool         `protobuf:"bytes,46,rep,name=running_tools,json=runningTools,proto3" json:"running_tools,omitempty"`
+	CritConnection               *string                `protobuf:"bytes,47,opt,name=crit_connection,json=critConnection,proto3,oneof" json:"crit_connection,omitempty"`
+	Truncated                    *bool                  `protobuf:"varint,48,opt,name=truncated,proto3,oneof" json:"truncated,omitempty"`
+	Ref                          *ThreadRef             `protobuf:"bytes,49,opt,name=ref,proto3" json:"ref,omitempty"`
+	ParentHandoff                *HandoffLink           `protobuf:"bytes,50,opt,name=parent_handoff,json=parentHandoff,proto3" json:"parent_handoff,omitempty"`
+	ChildHandoffs                []*HandoffLink         `protobuf:"bytes,51,rep,name=child_handoffs,json=childHandoffs,proto3" json:"child_handoffs,omitempty"`
+	DeviceScope                  *string                `protobuf:"bytes,52,opt,name=device_scope,json=deviceScope,proto3,oneof" json:"device_scope,omitempty"`
+	ExecutionBlock               *string                `protobuf:"bytes,53,opt,name=execution_block,json=executionBlock,proto3,oneof" json:"execution_block,omitempty"`
+	OwnerPrefix                  *string                `protobuf:"bytes,54,opt,name=owner_prefix,json=ownerPrefix,proto3,oneof" json:"owner_prefix,omitempty"`
+	SupportsContinuationSettings *bool                  `protobuf:"varint,55,opt,name=supports_continuation_settings,json=supportsContinuationSettings,proto3,oneof" json:"supports_continuation_settings,omitempty"`
+	SupportsRewind               *bool                  `protobuf:"varint,56,opt,name=supports_rewind,json=supportsRewind,proto3,oneof" json:"supports_rewind,omitempty"`
+	// A pending rewind hides the end of the history, including this guard.
+	LatestTurnId  *string `protobuf:"bytes,57,opt,name=latest_turn_id,json=latestTurnId,proto3,oneof" json:"latest_turn_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetMobileThreadResponse) Reset() {
@@ -1165,6 +1169,27 @@ func (x *GetMobileThreadResponse) GetExecutionBlock() string {
 func (x *GetMobileThreadResponse) GetOwnerPrefix() string {
 	if x != nil && x.OwnerPrefix != nil {
 		return *x.OwnerPrefix
+	}
+	return ""
+}
+
+func (x *GetMobileThreadResponse) GetSupportsContinuationSettings() bool {
+	if x != nil && x.SupportsContinuationSettings != nil {
+		return *x.SupportsContinuationSettings
+	}
+	return false
+}
+
+func (x *GetMobileThreadResponse) GetSupportsRewind() bool {
+	if x != nil && x.SupportsRewind != nil {
+		return *x.SupportsRewind
+	}
+	return false
+}
+
+func (x *GetMobileThreadResponse) GetLatestTurnId() string {
+	if x != nil && x.LatestTurnId != nil {
+		return *x.LatestTurnId
 	}
 	return ""
 }
@@ -1662,6 +1687,10 @@ type ContinueThreadRequest struct {
 	PermissionMode          *string                `protobuf:"bytes,4,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
 	ExpectedDraftGeneration *uint64                `protobuf:"varint,5,opt,name=expected_draft_generation,json=expectedDraftGeneration,proto3,oneof" json:"expected_draft_generation,omitempty"`
 	Prompt                  *string                `protobuf:"bytes,6,opt,name=prompt,proto3,oneof" json:"prompt,omitempty"`
+	Model                   *string                `protobuf:"bytes,7,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort                  *string                `protobuf:"bytes,8,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	Fast                    *bool                  `protobuf:"varint,9,opt,name=fast,proto3,oneof" json:"fast,omitempty"`
+	RewindTurnId            *string                `protobuf:"bytes,10,opt,name=rewind_turn_id,json=rewindTurnId,proto3,oneof" json:"rewind_turn_id,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -1734,6 +1763,34 @@ func (x *ContinueThreadRequest) GetExpectedDraftGeneration() uint64 {
 func (x *ContinueThreadRequest) GetPrompt() string {
 	if x != nil && x.Prompt != nil {
 		return *x.Prompt
+	}
+	return ""
+}
+
+func (x *ContinueThreadRequest) GetModel() string {
+	if x != nil && x.Model != nil {
+		return *x.Model
+	}
+	return ""
+}
+
+func (x *ContinueThreadRequest) GetEffort() string {
+	if x != nil && x.Effort != nil {
+		return *x.Effort
+	}
+	return ""
+}
+
+func (x *ContinueThreadRequest) GetFast() bool {
+	if x != nil && x.Fast != nil {
+		return *x.Fast
+	}
+	return false
+}
+
+func (x *ContinueThreadRequest) GetRewindTurnId() string {
+	if x != nil && x.RewindTurnId != nil {
+		return *x.RewindTurnId
 	}
 	return ""
 }
@@ -2399,6 +2456,8 @@ type RewindRequest struct {
 	TurnId                  *string                `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3,oneof" json:"turn_id,omitempty"`
 	LastTurnId              *string                `protobuf:"bytes,3,opt,name=last_turn_id,json=lastTurnId,proto3,oneof" json:"last_turn_id,omitempty"`
 	ExpectedDraftGeneration *uint64                `protobuf:"varint,4,opt,name=expected_draft_generation,json=expectedDraftGeneration,proto3,oneof" json:"expected_draft_generation,omitempty"`
+	Provider                *string                `protobuf:"bytes,5,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	PermissionMode          *string                `protobuf:"bytes,6,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -2461,10 +2520,25 @@ func (x *RewindRequest) GetExpectedDraftGeneration() uint64 {
 	return 0
 }
 
+func (x *RewindRequest) GetProvider() string {
+	if x != nil && x.Provider != nil {
+		return *x.Provider
+	}
+	return ""
+}
+
+func (x *RewindRequest) GetPermissionMode() string {
+	if x != nil && x.PermissionMode != nil {
+		return *x.PermissionMode
+	}
+	return ""
+}
+
 type RewindResponse struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
 	DraftGeneration *uint64                `protobuf:"varint,2,opt,name=draft_generation,json=draftGeneration,proto3,oneof" json:"draft_generation,omitempty"`
+	TurnId          *string                `protobuf:"bytes,3,opt,name=turn_id,json=turnId,proto3,oneof" json:"turn_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -2513,11 +2587,21 @@ func (x *RewindResponse) GetDraftGeneration() uint64 {
 	return 0
 }
 
+func (x *RewindResponse) GetTurnId() string {
+	if x != nil && x.TurnId != nil {
+		return *x.TurnId
+	}
+	return ""
+}
+
 // The generation must be nonzero.
 type UndoRewindRequest struct {
 	state                   protoimpl.MessageState `protogen:"open.v1"`
 	Id                      *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
 	ExpectedDraftGeneration *uint64                `protobuf:"varint,2,opt,name=expected_draft_generation,json=expectedDraftGeneration,proto3,oneof" json:"expected_draft_generation,omitempty"`
+	LastTurnId              *string                `protobuf:"bytes,3,opt,name=last_turn_id,json=lastTurnId,proto3,oneof" json:"last_turn_id,omitempty"`
+	Provider                *string                `protobuf:"bytes,4,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	PermissionMode          *string                `protobuf:"bytes,5,opt,name=permission_mode,json=permissionMode,proto3,oneof" json:"permission_mode,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -2566,10 +2650,32 @@ func (x *UndoRewindRequest) GetExpectedDraftGeneration() uint64 {
 	return 0
 }
 
+func (x *UndoRewindRequest) GetLastTurnId() string {
+	if x != nil && x.LastTurnId != nil {
+		return *x.LastTurnId
+	}
+	return ""
+}
+
+func (x *UndoRewindRequest) GetProvider() string {
+	if x != nil && x.Provider != nil {
+		return *x.Provider
+	}
+	return ""
+}
+
+func (x *UndoRewindRequest) GetPermissionMode() string {
+	if x != nil && x.PermissionMode != nil {
+		return *x.PermissionMode
+	}
+	return ""
+}
+
 type UndoRewindResponse struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
 	DraftGeneration *uint64                `protobuf:"varint,2,opt,name=draft_generation,json=draftGeneration,proto3,oneof" json:"draft_generation,omitempty"`
+	TurnId          *string                `protobuf:"bytes,3,opt,name=turn_id,json=turnId,proto3,oneof" json:"turn_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -2616,6 +2722,13 @@ func (x *UndoRewindResponse) GetDraftGeneration() uint64 {
 		return *x.DraftGeneration
 	}
 	return 0
+}
+
+func (x *UndoRewindResponse) GetTurnId() string {
+	if x != nil && x.TurnId != nil {
+		return *x.TurnId
+	}
+	return ""
 }
 
 type RetryComputerUseRequest struct {
@@ -7561,7 +7674,7 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x1a.shiori.session.v1.ProjectR\x05items\"4\n" +
 	"\x16GetMobileThreadRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01B\x05\n" +
-	"\x03_id\"\x88\x18\n" +
+	"\x03_id\"\xf6\x19\n" +
 	"\x17GetMobileThreadResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1e\n" +
 	"\bshort_id\x18\x02 \x01(\tH\x01R\ashortId\x88\x01\x01\x12\x19\n" +
@@ -7627,7 +7740,10 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x0echild_handoffs\x183 \x03(\v2\x1e.shiori.session.v1.HandoffLinkR\rchildHandoffs\x12&\n" +
 	"\fdevice_scope\x184 \x01(\tH&R\vdeviceScope\x88\x01\x01\x12,\n" +
 	"\x0fexecution_block\x185 \x01(\tH'R\x0eexecutionBlock\x88\x01\x01\x12&\n" +
-	"\fowner_prefix\x186 \x01(\tH(R\vownerPrefix\x88\x01\x01B\x05\n" +
+	"\fowner_prefix\x186 \x01(\tH(R\vownerPrefix\x88\x01\x01\x12I\n" +
+	"\x1esupports_continuation_settings\x187 \x01(\bH)R\x1csupportsContinuationSettings\x88\x01\x01\x12,\n" +
+	"\x0fsupports_rewind\x188 \x01(\bH*R\x0esupportsRewind\x88\x01\x01\x12)\n" +
+	"\x0elatest_turn_id\x189 \x01(\tH+R\flatestTurnId\x88\x01\x01B\x05\n" +
 	"\x03_idB\v\n" +
 	"\t_short_idB\b\n" +
 	"\x06_titleB\v\n" +
@@ -7671,7 +7787,10 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"_truncatedB\x0f\n" +
 	"\r_device_scopeB\x12\n" +
 	"\x10_execution_blockB\x0f\n" +
-	"\r_owner_prefix\"\x96\x01\n" +
+	"\r_owner_prefixB!\n" +
+	"\x1f_supports_continuation_settingsB\x12\n" +
+	"\x10_supports_rewindB\x11\n" +
+	"\x0f_latest_turn_id\"\x96\x01\n" +
 	"\x15GetMobileTurnsRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12)\n" +
 	"\x0ebefore_turn_id\x18\x02 \x01(\tH\x01R\fbeforeTurnId\x88\x01\x01\x12\x19\n" +
@@ -7728,21 +7847,30 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\aturn_id\x18\x02 \x01(\tH\x01R\x06turnId\x88\x01\x01B\x05\n" +
 	"\x03_idB\n" +
 	"\n" +
-	"\b_turn_id\"\xd4\x02\n" +
+	"\b_turn_id\"\x81\x04\n" +
 	"\x15ContinueThreadRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1c\n" +
 	"\aturn_id\x18\x02 \x01(\tH\x01R\x06turnId\x88\x01\x01\x12\x1f\n" +
 	"\bprovider\x18\x03 \x01(\tH\x02R\bprovider\x88\x01\x01\x12,\n" +
 	"\x0fpermission_mode\x18\x04 \x01(\tH\x03R\x0epermissionMode\x88\x01\x01\x12?\n" +
 	"\x19expected_draft_generation\x18\x05 \x01(\x04H\x04R\x17expectedDraftGeneration\x88\x01\x01\x12\x1b\n" +
-	"\x06prompt\x18\x06 \x01(\tH\x05R\x06prompt\x88\x01\x01B\x05\n" +
+	"\x06prompt\x18\x06 \x01(\tH\x05R\x06prompt\x88\x01\x01\x12\x19\n" +
+	"\x05model\x18\a \x01(\tH\x06R\x05model\x88\x01\x01\x12\x1b\n" +
+	"\x06effort\x18\b \x01(\tH\aR\x06effort\x88\x01\x01\x12\x17\n" +
+	"\x04fast\x18\t \x01(\bH\bR\x04fast\x88\x01\x01\x12)\n" +
+	"\x0erewind_turn_id\x18\n" +
+	" \x01(\tH\tR\frewindTurnId\x88\x01\x01B\x05\n" +
 	"\x03_idB\n" +
 	"\n" +
 	"\b_turn_idB\v\n" +
 	"\t_providerB\x12\n" +
 	"\x10_permission_modeB\x1c\n" +
 	"\x1a_expected_draft_generationB\t\n" +
-	"\a_prompt\"^\n" +
+	"\a_promptB\b\n" +
+	"\x06_modelB\t\n" +
+	"\a_effortB\a\n" +
+	"\x05_fastB\x11\n" +
+	"\x0f_rewind_turn_id\"^\n" +
 	"\x16ContinueThreadResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1c\n" +
 	"\aturn_id\x18\x02 \x01(\tH\x01R\x06turnId\x88\x01\x01B\x05\n" +
@@ -7818,33 +7946,50 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12.\n" +
 	"\x10draft_generation\x18\x02 \x01(\x04H\x01R\x0fdraftGeneration\x88\x01\x01B\x05\n" +
 	"\x03_idB\x13\n" +
-	"\x11_draft_generation\"\xec\x01\n" +
+	"\x11_draft_generation\"\xdc\x02\n" +
 	"\rRewindRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1c\n" +
 	"\aturn_id\x18\x02 \x01(\tH\x01R\x06turnId\x88\x01\x01\x12%\n" +
 	"\flast_turn_id\x18\x03 \x01(\tH\x02R\n" +
 	"lastTurnId\x88\x01\x01\x12?\n" +
-	"\x19expected_draft_generation\x18\x04 \x01(\x04H\x03R\x17expectedDraftGeneration\x88\x01\x01B\x05\n" +
+	"\x19expected_draft_generation\x18\x04 \x01(\x04H\x03R\x17expectedDraftGeneration\x88\x01\x01\x12\x1f\n" +
+	"\bprovider\x18\x05 \x01(\tH\x04R\bprovider\x88\x01\x01\x12,\n" +
+	"\x0fpermission_mode\x18\x06 \x01(\tH\x05R\x0epermissionMode\x88\x01\x01B\x05\n" +
 	"\x03_idB\n" +
 	"\n" +
 	"\b_turn_idB\x0f\n" +
 	"\r_last_turn_idB\x1c\n" +
-	"\x1a_expected_draft_generation\"q\n" +
+	"\x1a_expected_draft_generationB\v\n" +
+	"\t_providerB\x12\n" +
+	"\x10_permission_mode\"\x9b\x01\n" +
 	"\x0eRewindResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12.\n" +
-	"\x10draft_generation\x18\x02 \x01(\x04H\x01R\x0fdraftGeneration\x88\x01\x01B\x05\n" +
+	"\x10draft_generation\x18\x02 \x01(\x04H\x01R\x0fdraftGeneration\x88\x01\x01\x12\x1c\n" +
+	"\aturn_id\x18\x03 \x01(\tH\x02R\x06turnId\x88\x01\x01B\x05\n" +
 	"\x03_idB\x13\n" +
-	"\x11_draft_generation\"\x8e\x01\n" +
+	"\x11_draft_generationB\n" +
+	"\n" +
+	"\b_turn_id\"\xb6\x02\n" +
 	"\x11UndoRewindRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12?\n" +
-	"\x19expected_draft_generation\x18\x02 \x01(\x04H\x01R\x17expectedDraftGeneration\x88\x01\x01B\x05\n" +
+	"\x19expected_draft_generation\x18\x02 \x01(\x04H\x01R\x17expectedDraftGeneration\x88\x01\x01\x12%\n" +
+	"\flast_turn_id\x18\x03 \x01(\tH\x02R\n" +
+	"lastTurnId\x88\x01\x01\x12\x1f\n" +
+	"\bprovider\x18\x04 \x01(\tH\x03R\bprovider\x88\x01\x01\x12,\n" +
+	"\x0fpermission_mode\x18\x05 \x01(\tH\x04R\x0epermissionMode\x88\x01\x01B\x05\n" +
 	"\x03_idB\x1c\n" +
-	"\x1a_expected_draft_generation\"u\n" +
+	"\x1a_expected_draft_generationB\x0f\n" +
+	"\r_last_turn_idB\v\n" +
+	"\t_providerB\x12\n" +
+	"\x10_permission_mode\"\x9f\x01\n" +
 	"\x12UndoRewindResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12.\n" +
-	"\x10draft_generation\x18\x02 \x01(\x04H\x01R\x0fdraftGeneration\x88\x01\x01B\x05\n" +
+	"\x10draft_generation\x18\x02 \x01(\x04H\x01R\x0fdraftGeneration\x88\x01\x01\x12\x1c\n" +
+	"\aturn_id\x18\x03 \x01(\tH\x02R\x06turnId\x88\x01\x01B\x05\n" +
 	"\x03_idB\x13\n" +
-	"\x11_draft_generation\"_\n" +
+	"\x11_draft_generationB\n" +
+	"\n" +
+	"\b_turn_id\"_\n" +
 	"\x17RetryComputerUseRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1c\n" +
 	"\aturn_id\x18\x02 \x01(\tH\x01R\x06turnId\x88\x01\x01B\x05\n" +

@@ -982,6 +982,13 @@ func (tx *Tx) readLocal(id string) (*localThread, error) {
 	}
 	// The replacement start and its cutoff commit in the same history batch.
 	if local.Rewind != nil && local.Rewind.BaseGeneration != tx.history[id].generation {
+		// A remote replacement consumes only the rewind draft. Restore the
+		// owner's independent draft after publication, also on crash replay.
+		if local.Rewind.RestoreDraft {
+			previous := local.Rewind.Previous
+			local.Draft = &previous
+			local.Generation++
+		}
 		local.Rewind = nil
 	}
 	return local, nil

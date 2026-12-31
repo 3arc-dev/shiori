@@ -282,23 +282,70 @@ func (tx *Tx) StartQueuedMessage(id, messageID string, owner runner.Identity, no
 
 // Continuation binds the command to the owner state shown in the remote editor.
 type Continuation struct {
-	TurnID         string `json:"turnId"`
-	Provider       string `json:"provider"`
-	PermissionMode string `json:"permissionMode"`
-	Prompt         string `json:"prompt"`
+	Model          *string `json:"model,omitempty"`
+	Effort         *string `json:"effort,omitempty"`
+	Fast           *bool   `json:"fast,omitempty"`
+	RewindTurnID   string  `json:"rewindTurnId,omitempty"`
+	TurnID         string  `json:"turnId"`
+	Provider       string  `json:"provider"`
+	PermissionMode string  `json:"permissionMode"`
+	Prompt         string  `json:"prompt"`
+}
+
+// ApplySettings resolves explicit defaults before quota and worker selection.
+func (next Continuation) ApplySettings(t *domain.Thread) error {
+	if next.Model != nil {
+		t.Model = next.Model
+		if *next.Model == "" {
+			t.Model = nil
+		}
+		if !domain.ValidModel(t.Model) {
+			return domain.Invalid("Invalid model")
+		}
+	}
+	if next.Effort != nil {
+		t.Effort = nil
+		if *next.Effort != "" {
+			if !domain.ValidEffort(*next.Effort) {
+				return domain.Invalid("Invalid effort")
+			}
+			t.Effort = domain.StringJSON(*next.Effort)
+		}
+	}
+	if next.Fast != nil {
+		t.Fast = next.Fast
+	}
+	return nil
 }
 
 // StartContinuation runs in the same transaction as ValidateRemoteExecution.
-// The replica cannot initiate a new session, consume a draft or commit a rewind.
 func (tx *Tx) StartContinuation(t domain.Thread, expected uint64, next Continuation, owner runner.Identity, now time.Time) (Started, error) {
 	h, local, err := tx.owned(t.ID)
 	if err != nil {
 		return Started{}, err
 	}
 	if len(h.thread.Turns) == 0 || h.thread.Turns[len(h.thread.Turns)-1].ID != next.TurnID ||
-		local.Rewind != nil || t.CrashRecovery != nil || t.DraftGeneration != expected ||
+		t.RewindTurnID != next.RewindTurnID || t.CrashRecovery != nil || t.DraftGeneration != expected ||
 		t.Provider != next.Provider || t.PermissionMode != next.PermissionMode {
 		return Started{}, domain.ErrConflict
+	}
+	local.Model, local.Effort, local.Fast = t.Model, t.Effort, t.Fast
+	if local.Rewind != nil {
+		if local.Rewind.TurnID != next.RewindTurnID || local.Draft == nil || expected == 0 || expected == ^uint64(0) {
+			return Started{}, domain.ErrConflict
+		}
+		if err := tx.checkManualDraft(t.ID, h); err != nil {
+			return Started{}, err
+		}
+		draft := *local.Draft
+		draft.Prompt, draft.Model, draft.Effort, draft.Fast = next.Prompt, t.Model, t.Effort, t.Fast != nil && *t.Fast
+		if local.Rewind.HadDraft {
+			if local.Rewind.Previous.Provider != t.Provider {
+				return Started{}, domain.ErrConflict
+			}
+			local.Rewind.RestoreDraft = true
+		}
+		return tx.startDraftRun(t.ID, h, local, expected, draft, owner, now, "")
 	}
 	return tx.startIndependent(t.ID, h, local, domain.QueuedMessage{Prompt: next.Prompt}, owner, now)
 }
