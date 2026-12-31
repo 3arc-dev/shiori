@@ -2,7 +2,18 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
-release=macos/.build/release
+configuration=release
+case "$#:${1:-}" in
+  0:|1:--frontend-only) ;;
+  1:--debug)
+    if [[ -n "${SHIORI_RELEASE_TAG:-}" ]]; then
+      echo "Release packaging requires a release build." >&2
+      exit 1
+    fi
+    configuration=debug ;;
+  *) echo "Usage: $0 [--frontend-only|--debug]" >&2; exit 2 ;;
+esac
+products=macos/.build/$configuration
 app="$PWD/macos/build/shiori.app"
 contents="$app/Contents"
 resources="$contents/Resources"
@@ -15,20 +26,16 @@ if [[ ${1:-} == --frontend-only ]]; then
   fi
 fi
 
-if [[ ${1:-} == --build-tests ]]; then
-  swift build -c release --package-path macos --build-tests -Xswiftc -enable-testing
-else
-  swift build -c release --package-path macos
-fi
-if [[ ! -f "$release/shiori" ]]; then
-  echo "Built binary not found: $release/shiori" >&2
+swift build -c "$configuration" --package-path macos
+if [[ ! -f "$products/shiori" ]]; then
+  echo "Built binary not found: $products/shiori" >&2
   exit 1
 fi
 
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$resources/bin"
-cp -R "$release/Shiori_ApprovalPrompts.bundle" "$release/Shiori_ShioriShared.bundle" "$release/Shiori_ShioriApp.bundle" "$resources/"
-install -m 755 "$release/shiori" "$contents/MacOS/shiori"
+cp -R "$products/Shiori_ApprovalPrompts.bundle" "$products/Shiori_ShioriShared.bundle" "$products/Shiori_ShioriApp.bundle" "$resources/"
+install -m 755 "$products/shiori" "$contents/MacOS/shiori"
 
 if [[ ${1:-} == --frontend-only ]]; then
   cp "$core" "$resources/bin/shiori"

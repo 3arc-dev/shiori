@@ -71,7 +71,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         return thread
     }
 
-    private func sendKey(_ window: NSWindow, _ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], settle: Bool = true) {
+    private func sendKey(_ window: NSWindow, _ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -79,7 +79,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
                 charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
             NSApp.sendEvent(event)
         }
-        if settle { pumpRunLoop(seconds: 0.15) }
+        pumpRunLoop(seconds: 0.15)
     }
 
     func testSidebarAllProjects() throws {
@@ -282,7 +282,8 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         store.modelCatalog.codex = [ModelOption(id: "gpt-5", label: "GPT-5", efforts: [.low, .high])]
         store.draftModel = "gpt-5"
         store.draftEffort = .high
-        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        // Exercise focus and rewind routing even when rendering stalls between Escape events.
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store, rewindInterval: .seconds(5)))
         defer { window.close() }
         window.makeKeyAndOrderFront(nil)
         pumpRunLoop(seconds: 0.3)
@@ -292,8 +293,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
             sendKey(window, text, code, flags)
         }
-        // The second Escape must arrive within the 500 ms rewind window.
-        sendKey(window, "\u{1b}", 53, settle: false)
+        key("\u{1b}", 53)
         XCTAssertTrue(waitForLayout { window.firstResponder !== editor })
         key("\u{1b}", 53)
         XCTAssertTrue(waitForLayout { window.firstResponder === editor })

@@ -60,7 +60,8 @@ jobs:
                 # Generated RPC clients, Go embeds and Linux desktop assets.
                 macos/Sources/ShioriWire/*|macos/Prompts/*|macos/Sources/ShioriApp/Base16/*|macos/Sources/ShioriShared/Mermaid/*|ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png|*.go)
                   go=true linux=true macos=true ;;
-                macos/*|ios/*) macos=true ;;
+                macos/*) macos=true ;;
+                ios/*) ;;
                 *) go=true linux=true macos=true ;;
               esac
             done < "$changes"
@@ -128,8 +129,12 @@ jobs:
           scripts/generate-rpc "$BASE_SHA"
           test -z "$(git status --porcelain -- internal/gen macos/Sources/ShioriWire macos/Package.resolved)"
       - run: scripts/test-install-ios.sh
-      - run: macos/build_app.sh --build-tests
-      - run: swift test -c release --skip-build --disable-sandbox --package-path macos
+      # PRs reuse debug products for XCTest. Main also verifies the release bundle.
+      - if: github.event_name == 'pull_request'
+        run: macos/build_app.sh --debug
+      - if: github.event_name == 'push'
+        run: macos/build_app.sh
+      - run: swift test --disable-sandbox --package-path macos
 
   iphone-verification:
     needs: changes
