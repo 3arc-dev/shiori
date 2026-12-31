@@ -98,7 +98,7 @@ final class LiveControl {
     // not silently retarget a queue item to a different turn or permission mode.
     private var drafts: [LiveRegistration: String] = [:]
     private var contexts: [LiveRegistration: LiveOperation] = [:]
-    private var choices: [LiveRegistration: LastModelSettings] = [:]
+    private var modelChoice: LastModelSettings?
     private(set) var catalog = ModelCatalog.empty
     private var catalogTarget: LiveRegistration?
     private(set) var loadingModels = false
@@ -134,8 +134,8 @@ final class LiveControl {
     }
 
     var selectedModel: LastModelSettings? {
-        guard let live = session, let target = live.registration, let provider = live.provider.flatMap(ProviderKind.init(rawValue:)) else { return nil }
-        if let choice = choices[target], choice.provider == provider, live.promptAction == .send { return choice }
+        guard let live = session, live.registration != nil, let provider = live.provider.flatMap(ProviderKind.init(rawValue:)) else { return nil }
+        if let choice = modelChoice, choice.provider == provider, live.promptAction == .send { return choice }
         let variant = decomposeModelVariant(modelId: live.model, options: catalog.options(for: provider))
         return LastModelSettings(provider: provider, model: provider.embedsEffortInModel ? variant.baseId : live.model,
                                  effort: live.effort.flatMap(EffortLevel.init(rawValue:)) ?? variant.effort, fast: live.fast == true)
@@ -143,12 +143,12 @@ final class LiveControl {
 
     func chooseModel(_ choice: LastModelSettings, for target: LiveRegistration?) {
         guard canEditModel, let target, target == session?.registration, choice.provider.rawValue == session?.provider else { return }
-        choices[target] = choice
+        modelChoice = choice
     }
 
     func submission(_ live: LiveSession, text: String) -> LiveOperation? {
         guard let action = live.promptAction, let target = live.registration, !locked, !needsReview(live) else { return nil }
-        if action == .send, let choice = choices[target] {
+        if action == .send, target == session?.registration, let choice = modelChoice {
             guard choice.provider.rawValue == live.provider else { return nil }
             let wire = catalog.wireSettings(for: choice.provider, model: choice.model ?? "", effort: choice.effort)
             return LiveOperation(live, action: action, prompt: text, model: wire.model ?? "",
@@ -230,6 +230,7 @@ final class LiveControl {
         guard let target = live.registration, let action = live.promptAction,
               let initial = LiveOperation(live, action: action, prompt: drafts[target]),
               let session, LiveOperation(session, action: action, prompt: initial.prompt) == initial else { return }
+        if contexts[target] != nil { modelChoice = nil }
         contexts[target] = initial
         persistDrafts()
     }
@@ -290,8 +291,13 @@ final class LiveControl {
         if let registration = value?.registration, registration != resultTarget {
             result = nil
         }
-        if let target = value?.registration, let choice = choices[target], choice.provider.rawValue != value?.provider {
-            choices[target] = nil
+        // A selection belongs only to the send context the picker displayed.
+        if value?.online != true || value?.canChangeModel != true || value?.promptAction != .send ||
+            value?.registration != session?.registration || value?.turnId != session?.turnId ||
+            value?.draftGeneration != session?.draftGeneration || value?.permissionMode != session?.permissionMode ||
+            value?.provider != session?.provider || value?.model != session?.model ||
+            value?.effort != session?.effort || value?.fast != session?.fast {
+            modelChoice = nil
         }
         if let target = value?.registration, target != catalogTarget, catalogTarget != nil {
             catalog = .empty
@@ -378,7 +384,6 @@ final class LiveControl {
         if response?.outcome == "accepted" || response?.outcome == "rejected" {
             if response?.outcome == "accepted", let prompt = operation.prompt,
                self[operation.registration] == prompt {
-                choices[operation.registration] = nil
                 accepted = true
                 drafts[operation.registration] = nil
                 contexts[operation.registration] = nil
@@ -387,7 +392,6 @@ final class LiveControl {
             if response?.outcome == "accepted", operation.action == .undoRewind {
                 drafts[operation.registration] = nil
                 contexts[operation.registration] = nil
-                choices[operation.registration] = nil
                 persistDrafts()
             }
             if !draftsDirty { clear(operation) }

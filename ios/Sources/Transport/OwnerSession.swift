@@ -22,6 +22,11 @@ struct SessionSettings: Equatable {
     var model: String
     var effort: EffortLevel?
     var fast: Bool
+
+    func draft(prompt: String, provider: ProviderKind, attachments: [PromptAttachment]? = nil) -> DraftPayload {
+        DraftPayload(prompt: prompt, provider: provider, model: model.isEmpty ? nil : model,
+                     effort: effort, fast: fast, attachments: attachments)
+    }
 }
 
 extension RPCTransport {

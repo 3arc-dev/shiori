@@ -166,40 +166,68 @@ func (s liveSession) merge(synced []domain.Turn) (turns []domain.Turn, gap int) 
 	for i, t := range s.Turns {
 		byID[t.ID] = i
 	}
-	start, prefix := 0, 0
-	gap = -1
-	// A complete owner history can supersede the entire replica after a
-	// rewind. A partial window with no common turn leaves a visible gap.
-	if s.HasMoreTurns {
-		prefix = len(synced)
-		gap = prefix
-	}
+	anchor, start := -1, 0
 	for i, t := range slices.Backward(synced) {
 		if j, ok := byID[t.ID]; ok {
-			prefix, start, gap = i, j, -1
-			if t.Status != "running" {
-				prefix++
-				start++
-			}
+			anchor, start = i, j+1
 			break
 		}
 	}
-	turns = slices.Clone(synced[:prefix])
-	for _, t := range s.Turns[start:] {
-		next := domain.Turn{ID: t.ID, Prompt: t.Prompt, SentAt: t.SentAt, Status: t.Status, Error: t.Error, Events: t.Events}
-		if len(turns) < len(synced) && synced[len(turns)].ID == t.ID {
-			prev := synced[len(turns)]
-			next.Attachments = prev.Attachments
-			if next.Prompt == "" {
-				next.Prompt = prev.Prompt
+	prefix, gap := anchor+1, -1
+	if len(synced) > prefix && s.RewindTurnID == "" {
+		// An older poll must not hide the end of the synced history.
+		previous, _ := time.Parse(time.RFC3339Nano, synced[len(synced)-1].SentAt)
+		latest, _ := time.Parse(time.RFC3339Nano, s.Turns[len(s.Turns)-1].SentAt)
+		if start == len(s.Turns) || !latest.After(previous) {
+			return synced, -1
+		}
+		if anchor < 0 && s.HasMoreTurns {
+			first, _ := time.Parse(time.RFC3339Nano, s.Turns[0].SentAt)
+			if first.After(previous) {
+				prefix = len(synced)
 			}
 		}
-		if t.Output != "" && domain.TurnText(next) == "" {
-			next.Events = append(slices.Clip(next.Events), domain.Event{"type": "text", "text": t.Output})
-		}
+	}
+	if anchor < 0 && s.HasMoreTurns {
+		gap = prefix
+	}
+	turns = slices.Clone(synced[:prefix])
+	if anchor >= 0 && synced[anchor].Status == "running" {
+		turns[anchor] = s.Turns[start-1].project(synced[anchor])
+	}
+	for _, t := range s.Turns[start:] {
+		next := t.project(domain.Turn{})
 		turns = append(turns, next)
 	}
 	return turns, gap
+}
+
+func (t liveTurn) project(prev domain.Turn) domain.Turn {
+	next := domain.Turn{ID: t.ID, Prompt: t.Prompt, SentAt: t.SentAt, Status: t.Status, Error: t.Error, Events: t.Events}
+	text := domain.TurnText(next)
+	if t.Output != "" && text == "" {
+		text = t.Output
+		next.Events = append(slices.Clip(next.Events), domain.Event{"type": "text", "text": text})
+	}
+	if prev.ID == "" {
+		return next
+	}
+	next.Attachments = prev.Attachments
+	next.Prompt = prev.Prompt
+	if prev.SentAt != "" {
+		next.SentAt = prev.SentAt
+	}
+	shown := domain.TurnText(prev)
+	switch {
+	case !strings.HasPrefix(text, shown):
+		next.Events = prev.Events
+	case t.Truncated || !slices.ContainsFunc(next.Events, func(e domain.Event) bool { return e["type"] != "text" }):
+		next.Events = prev.Events
+		if len(text) > len(shown) {
+			next.Events = append(slices.Clip(prev.Events), domain.Event{"type": "text", "text": text[len(shown):]})
+		}
+	}
+	return next
 }
 
 func (s liveSession) canCompose() bool {

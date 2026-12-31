@@ -249,6 +249,8 @@ type targetOption struct {
 	Name     string `json:"name"`
 }
 type targetApproval struct {
+	Masked                  bool           `json:"masked,omitempty"`
+	ApprovalSource          string         `json:"approvalSource,omitempty"`
 	ApprovalDanger          *int           `json:"approvalDanger,omitempty"`
 	ApprovalDangerThreshold *int           `json:"approvalDangerThreshold,omitempty"`
 	ApprovalSummary         string         `json:"approvalSummary,omitempty"`

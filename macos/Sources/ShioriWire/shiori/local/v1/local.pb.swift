@@ -3921,6 +3921,24 @@ public nonisolated struct Shiori_Local_V1_TargetApproval: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var masked: Bool {
+    get {_masked ?? false}
+    set {_masked = newValue}
+  }
+  /// Returns true if `masked` has been explicitly set.
+  public var hasMasked: Bool {self._masked != nil}
+  /// Clears the value of `masked`. Subsequent reads from it will return its default value.
+  public mutating func clearMasked() {self._masked = nil}
+
+  public var approvalSource: String {
+    get {_approvalSource ?? String()}
+    set {_approvalSource = newValue}
+  }
+  /// Returns true if `approvalSource` has been explicitly set.
+  public var hasApprovalSource: Bool {self._approvalSource != nil}
+  /// Clears the value of `approvalSource`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalSource() {self._approvalSource = nil}
+
   public var approvalDanger: Int32 {
     get {_approvalDanger ?? 0}
     set {_approvalDanger = newValue}
@@ -3990,6 +4008,8 @@ public nonisolated struct Shiori_Local_V1_TargetApproval: Sendable {
 
   public init() {}
 
+  fileprivate var _masked: Bool? = nil
+  fileprivate var _approvalSource: String? = nil
   fileprivate var _approvalDanger: Int32? = nil
   fileprivate var _approvalDangerThreshold: Int32? = nil
   fileprivate var _requestID: String? = nil
@@ -10308,7 +10328,7 @@ nonisolated extension Shiori_Local_V1_TargetOption: SwiftProtobuf.Message, Swift
 
 nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TargetApproval"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}title\0\u{1}command\0\u{1}options\0\u{3}approval_summary\0\u{3}approval_reason\0\u{3}approval_danger\0\u{3}approval_danger_threshold\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}title\0\u{1}command\0\u{1}options\0\u{3}approval_summary\0\u{3}approval_reason\0\u{3}approval_danger\0\u{3}approval_danger_threshold\0\u{1}masked\0\u{3}approval_source\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10324,6 +10344,8 @@ nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, Swi
       case 6: try { try decoder.decodeSingularStringField(value: &self._approvalReason) }()
       case 7: try { try decoder.decodeSingularInt32Field(value: &self._approvalDanger) }()
       case 8: try { try decoder.decodeSingularInt32Field(value: &self._approvalDangerThreshold) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self._masked) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self._approvalSource) }()
       default: break
       }
     }
@@ -10358,10 +10380,18 @@ nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, Swi
     try { if let v = self._approvalDangerThreshold {
       try visitor.visitSingularInt32Field(value: v, fieldNumber: 8)
     } }()
+    try { if let v = self._masked {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 9)
+    } }()
+    try { if let v = self._approvalSource {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 10)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_TargetApproval, rhs: Shiori_Local_V1_TargetApproval) -> Bool {
+    if lhs._masked != rhs._masked {return false}
+    if lhs._approvalSource != rhs._approvalSource {return false}
     if lhs._approvalDanger != rhs._approvalDanger {return false}
     if lhs._approvalDangerThreshold != rhs._approvalDangerThreshold {return false}
     if lhs._requestID != rhs._requestID {return false}

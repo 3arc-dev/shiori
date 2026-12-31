@@ -6439,6 +6439,8 @@ func (x *TargetOption) GetKind() string {
 
 type TargetApproval struct {
 	state                   protoimpl.MessageState `protogen:"open.v1"`
+	Masked                  *bool                  `protobuf:"varint,9,opt,name=masked,proto3,oneof" json:"masked,omitempty"`
+	ApprovalSource          *string                `protobuf:"bytes,10,opt,name=approval_source,json=approvalSource,proto3,oneof" json:"approval_source,omitempty"`
 	ApprovalDanger          *int32                 `protobuf:"varint,7,opt,name=approval_danger,json=approvalDanger,proto3,oneof" json:"approval_danger,omitempty"`
 	ApprovalDangerThreshold *int32                 `protobuf:"varint,8,opt,name=approval_danger_threshold,json=approvalDangerThreshold,proto3,oneof" json:"approval_danger_threshold,omitempty"`
 	RequestId               *string                `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3,oneof" json:"request_id,omitempty"`
@@ -6479,6 +6481,20 @@ func (x *TargetApproval) ProtoReflect() protoreflect.Message {
 // Deprecated: Use TargetApproval.ProtoReflect.Descriptor instead.
 func (*TargetApproval) Descriptor() ([]byte, []int) {
 	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{111}
+}
+
+func (x *TargetApproval) GetMasked() bool {
+	if x != nil && x.Masked != nil {
+		return *x.Masked
+	}
+	return false
+}
+
+func (x *TargetApproval) GetApprovalSource() string {
+	if x != nil && x.ApprovalSource != nil {
+		return *x.ApprovalSource
+	}
+	return ""
 }
 
 func (x *TargetApproval) GetApprovalDanger() int32 {
@@ -9139,17 +9155,22 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"_option_idB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_kind\"\xf4\x03\n" +
-	"\x0eTargetApproval\x12,\n" +
-	"\x0fapproval_danger\x18\a \x01(\x05H\x00R\x0eapprovalDanger\x88\x01\x01\x12?\n" +
-	"\x19approval_danger_threshold\x18\b \x01(\x05H\x01R\x17approvalDangerThreshold\x88\x01\x01\x12\"\n" +
+	"\x05_kind\"\xde\x04\n" +
+	"\x0eTargetApproval\x12\x1b\n" +
+	"\x06masked\x18\t \x01(\bH\x00R\x06masked\x88\x01\x01\x12,\n" +
+	"\x0fapproval_source\x18\n" +
+	" \x01(\tH\x01R\x0eapprovalSource\x88\x01\x01\x12,\n" +
+	"\x0fapproval_danger\x18\a \x01(\x05H\x02R\x0eapprovalDanger\x88\x01\x01\x12?\n" +
+	"\x19approval_danger_threshold\x18\b \x01(\x05H\x03R\x17approvalDangerThreshold\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"request_id\x18\x01 \x01(\tH\x02R\trequestId\x88\x01\x01\x12\x19\n" +
-	"\x05title\x18\x02 \x01(\tH\x03R\x05title\x88\x01\x01\x12\x1d\n" +
-	"\acommand\x18\x03 \x01(\tH\x04R\acommand\x88\x01\x01\x127\n" +
+	"request_id\x18\x01 \x01(\tH\x04R\trequestId\x88\x01\x01\x12\x19\n" +
+	"\x05title\x18\x02 \x01(\tH\x05R\x05title\x88\x01\x01\x12\x1d\n" +
+	"\acommand\x18\x03 \x01(\tH\x06R\acommand\x88\x01\x01\x127\n" +
 	"\aoptions\x18\x04 \x03(\v2\x1d.shiori.local.v1.TargetOptionR\aoptions\x12.\n" +
-	"\x10approval_summary\x18\x05 \x01(\tH\x05R\x0fapprovalSummary\x88\x01\x01\x12,\n" +
-	"\x0fapproval_reason\x18\x06 \x01(\tH\x06R\x0eapprovalReason\x88\x01\x01B\x12\n" +
+	"\x10approval_summary\x18\x05 \x01(\tH\aR\x0fapprovalSummary\x88\x01\x01\x12,\n" +
+	"\x0fapproval_reason\x18\x06 \x01(\tH\bR\x0eapprovalReason\x88\x01\x01B\t\n" +
+	"\a_maskedB\x12\n" +
+	"\x10_approval_sourceB\x12\n" +
 	"\x10_approval_dangerB\x1c\n" +
 	"\x1a_approval_danger_thresholdB\r\n" +
 	"\v_request_idB\b\n" +

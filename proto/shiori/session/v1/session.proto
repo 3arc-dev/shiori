@@ -734,6 +734,8 @@ message MobileEvent {
   ProjectedScalar output = 29;
   optional int32 approval_danger = 30;
   optional int32 approval_danger_threshold = 31;
+  optional bool masked = 32;
+  optional string approval_source = 33;
 }
 
 // The legacy input is the selected value itself, with no oneof key.

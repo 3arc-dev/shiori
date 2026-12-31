@@ -364,6 +364,13 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 				continue
 			}
 			permission := domain.Event{"type": "permission"}
+			masked := e["masked"] == true || e["approvalSource"] == "secret"
+			if masked {
+				permission["masked"] = true
+				if source, ok := e["approvalSource"].(string); ok && (source == "model" || source == "secret") {
+					permission["approvalSource"] = source
+				}
+			}
 			copyApprovalScores(permission, e)
 			if requestID, ok := e["requestId"].(string); ok && domain.ValidID(requestID) {
 				permission["requestId"] = requestID
@@ -377,7 +384,7 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 			cleanOptions := make([]any, 0, len(options))
 			for _, raw := range options {
 				option, _ := raw.(map[string]any)
-				if e["masked"] == true && option["kind"] != "reject_once" {
+				if masked && option["kind"] != "reject_once" {
 					continue
 				}
 				clean := map[string]any{}

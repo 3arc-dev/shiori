@@ -310,9 +310,7 @@ struct ThreadDetailView: View {
               editorTurnID == latest.turns.last?.id, generation == effectiveGeneration(latest), !awaitingAttachmentMetadata(latest),
               store.selectedID == detail.thread.id else { return }
         let revision = editRevision
-        let choice = settings(detail)
-        let draft = DraftPayload(prompt: prompt, provider: detail.draft?.provider ?? detail.thread.provider,
-                                 model: choice.model.isEmpty ? nil : choice.model, effort: choice.effort, fast: choice.fast)
+        let draft = settings(detail).draft(prompt: prompt, provider: detail.draft?.provider ?? detail.thread.provider)
         saving = true
         let outcome = await store.autosave(id: detail.thread.id, draft: draft, generation: generation, revision: revision,
                                            preserveAttachments: latest.draft?.attachments?.isEmpty == false)
@@ -348,9 +346,8 @@ struct ThreadDetailView: View {
     private func submit(_ detail: MobileThreadDetails, send: Bool) {
         autosaveTask?.cancel()
         guard !submitting, !saving, !awaitingAttachmentMetadata(detail), let generation = editGeneration else { return }
-        let draft = DraftPayload(prompt: prompt, provider: detail.draft?.provider ?? detail.thread.provider,
-                                 model: settings(detail).model, effort: detail.draft?.effort ?? detail.thread.effort,
-                                 fast: detail.draft?.fast ?? detail.thread.fast, attachments: attachmentState.draftAttachmentsForSave())
+        let draft = settings(detail).draft(prompt: prompt, provider: detail.draft?.provider ?? detail.thread.provider,
+                                           attachments: attachmentState.draftAttachmentsForSave())
         let preserveAttachments = attachmentState.preserveExisting && detail.draft?.attachments?.isEmpty == false
         let changedAttachments = hasAttachmentEdits
         submitting = true

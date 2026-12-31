@@ -728,6 +728,8 @@ message TargetOption {
 }
 
 message TargetApproval {
+  optional bool masked = 9;
+  optional string approval_source = 10;
   optional int32 approval_danger = 7;
   optional int32 approval_danger_threshold = 8;
   optional string request_id = 1;

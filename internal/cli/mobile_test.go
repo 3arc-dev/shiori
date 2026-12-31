@@ -388,6 +388,7 @@ func TestMobilePendingPermissionsAndAuditValidation(t *testing.T) {
 	}
 
 	pending["masked"] = true
+	pending["approvalSource"] = "secret"
 	result, err = makeMobileDetails(detail)
 	if err != nil {
 		t.Fatal(err)
@@ -395,6 +396,10 @@ func TestMobilePendingPermissionsAndAuditValidation(t *testing.T) {
 	data, _ = json.Marshal(result.Turns[0])
 	if bytes.Contains(data, []byte(allowID)) || !bytes.Contains(data, []byte(denyID)) {
 		t.Fatalf("masked choices: %s", data)
+	}
+	owner := ownerSession{targetSession: targetSession{Status: "waiting_permission"}, Turns: result.Turns}
+	if approvals := owner.latest().Approvals; len(approvals) != 1 || !approvals[0].Masked || approvals[0].ApprovalSource != "secret" {
+		t.Fatalf("missing mask on desktop: %+v", approvals)
 	}
 
 	// Invalid request IDs are omitted, never guessed; valid ones are preserved verbatim.

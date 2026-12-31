@@ -371,6 +371,20 @@ private actor OwnerTransport: TestRPCTransport {
 }
 
 @MainActor final class AppStoreTests: XCTestCase {
+    func testDraftUsesSelectedSettingsWithAndWithoutAttachments() throws {
+        let settings = SessionSettings(model: "", effort: .high, fast: true)
+        let attachment = PromptAttachment(text: "notes")
+        let draft = settings.draft(prompt: "review", provider: .codex, attachments: [attachment])
+        XCTAssertEqual(draft.attachments, [attachment])
+        XCTAssertEqual(draft.effort, .high)
+        XCTAssertEqual(draft.fast, true)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(draft)) as? [String: Any])
+        XCTAssertNil(json["model"])
+        var autosave = draft
+        autosave.attachments = nil
+        XCTAssertEqual(autosave, settings.draft(prompt: "review", provider: .codex))
+    }
+
     func testOwnerSettingsRequireSupportAndSendExplicitDefaults() async throws {
         let transport = OwnerTransport()
         let store = AppStore(transport: transport, ownerRef: .init(machineId: "owner", threadId: "t"))

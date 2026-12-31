@@ -112,6 +112,15 @@ final class LiveConversationTests: XCTestCase {
         XCTAssertEqual(liveConversation(thread, session: live).turns, thread.turns)
     }
 
+    func testRewindBeforeLoadedWindowReplacesNewerReplicaTurns() throws {
+        var thread = replica()
+        thread.rewindTurnId = "old"
+        let live = try session(#""turnId":"b","rewindTurnId":"old","hasMoreTurns":true,"turns":[{"id":"earlier","sentAt":"2025-12-01T00:00:00Z"}]"#)
+        let display = liveConversation(thread, session: live)
+        XCTAssertEqual(display.turns.map(\.id), ["earlier"])
+        XCTAssertNotNil(display.turns.first?.liveConversationNotice)
+    }
+
     func testPendingAndCommittedRewindsDoNotJoinSupersededTurns() throws {
         var thread = replica()
         thread.rewindTurnId = "b"

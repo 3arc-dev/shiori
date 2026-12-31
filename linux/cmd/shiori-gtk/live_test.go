@@ -45,6 +45,7 @@ func TestLiveSyncedWindow(t *testing.T) {
 		t.Fatal(got)
 	}
 	s.Turns = s.Turns[2:]
+	s.Turns[0].SentAt, s.Turns[1].SentAt = "2026-01-01T00:01:00Z", "2026-01-01T00:02:00Z"
 	if got, gap := s.merge(prior); gap != 2 || len(got) != 4 || got[2].ID != "b" {
 		t.Fatal(got, gap)
 	}
@@ -56,6 +57,39 @@ func TestLiveSyncedWindow(t *testing.T) {
 	s.Turns = nil
 	if got, _ := s.merge(prior); len(got) != 0 {
 		t.Fatal(got)
+	}
+}
+
+func TestLivePollKeepsSyncedEventsAndChronology(t *testing.T) {
+	synced := []domain.Turn{{ID: "a"}, {ID: "b", SentAt: "2026-01-01T00:02:00Z", Status: "running",
+		Events: []domain.Event{{"type": "tool", "name": "shell"}, {"type": "text", "text": "abcdef"}}}}
+	s := liveSession{Online: true, Turns: []liveTurn{{ID: "a"}}}
+	if got, _ := s.merge(synced); len(got) != 2 {
+		t.Fatal("stale poll hid the tail", got)
+	}
+	for _, tc := range []struct {
+		update liveTurn
+		want   string
+	}{
+		{liveTurn{ID: "b", Output: "abc", Truncated: true}, "abcdef"},
+		{liveTurn{ID: "b", Output: "other"}, "abcdef"},
+		{liveTurn{ID: "b", Output: "abcdefg"}, "abcdefg"},
+	} {
+		s.Turns = []liveTurn{tc.update}
+		got, _ := s.merge(synced)
+		if len(got) != 2 || domain.TurnText(got[1]) != tc.want || got[1].Events[0]["name"] != "shell" {
+			t.Fatal(got)
+		}
+	}
+	s.HasMoreTurns = true
+	s.Turns = []liveTurn{{ID: "c", SentAt: "2026-01-01T00:01:00Z"}, {ID: "d", SentAt: "2026-01-01T00:03:00Z"}}
+	if got, gap := s.merge(synced); len(got) != 2 || got[0].ID != "c" || gap != 0 {
+		t.Fatal(got, gap)
+	}
+	s.RewindTurnID = "earlier"
+	s.Turns = s.Turns[:1]
+	if got, gap := s.merge(synced); len(got) != 1 || got[0].ID != "c" || gap != 0 {
+		t.Fatal(got, gap)
 	}
 }
 

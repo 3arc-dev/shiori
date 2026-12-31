@@ -7,6 +7,13 @@ private actor LiveTransport: TestRPCTransport {
     let journal: LiveJournal
     var device = "device"
     var turn = "first"
+    var ownerModel: String?
+    var allowsModel = false
+
+    func setOwnerModel(_ name: String, editable: Bool) {
+        ownerModel = name
+        allowsModel = editable
+    }
     var outcome: String?
     private var beforeLiveReply: (@Sendable () async -> Void)?
     private(set) var liveCalls = 0
@@ -36,7 +43,7 @@ private actor LiveTransport: TestRPCTransport {
             guard request == ["machineId": journal.ref.machineId, "id": journal.ref.threadId] else {
                 throw URLError(.badURL)
             }
-            let session: [String: Any] = [
+            var session: [String: Any] = [
                 "machineId": journal.ref.machineId, "id": journal.ref.threadId,
                 "online": true, "name": "Owner", "deviceId": device, "scope": "full",
                 "provider": "codex", "permissionMode": "ask", "turnId": turn,
@@ -45,6 +52,12 @@ private actor LiveTransport: TestRPCTransport {
                 "approvals": [["requestId": "req", "title": "Run command",
                                "options": [["optionId": "yes", "name": "Allow"]]]]
             ]
+            if let ownerModel {
+                session["canEnqueue"] = false
+                session["canSend"] = true
+                session["model"] = ownerModel
+                session["canChangeModel"] = allowsModel
+            }
             return try JSONSerialization.data(withJSONObject: session)
         case "targets.control":
             calls.append(params)
@@ -291,6 +304,30 @@ final class LiveControlTests: XCTestCase {
         XCTAssertEqual(LiveControl.localRejection(APIError.rpc(code: "capacity", message: ""))?.outcome, "rejected")
         XCTAssertEqual(LiveControl.localRejection(APIError.rpc(code: "forbidden", message: ""))?.outcome, "rejected")
         XCTAssertNil(LiveControl.localRejection(APIError.rpc(code: "response_too_large", message: "")))
+    }
+
+    func testModelSelectionExpiresWithOwnerSettingsOrCapabilities() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let control = LiveControl(root: root, ref: ref)
+        let transport = LiveTransport(control.journal)
+        let api = APIClient(transport: transport)
+        await transport.setOwnerModel("first", editable: true)
+        await control.refresh(api)
+        let target = try XCTUnwrap(control.session?.registration)
+        let choice = LastModelSettings(provider: .codex, model: "mine")
+        control.chooseModel(choice, for: target)
+        control[target] = "hello"
+        await control.refresh(api)
+        XCTAssertEqual(control.selectedModel, choice)
+        await transport.setOwnerModel("second", editable: true)
+        await control.refresh(api)
+        XCTAssertEqual(control.selectedModel?.model, "second")
+        control.chooseModel(choice, for: target)
+        await transport.setOwnerModel("second", editable: false)
+        await control.refresh(api)
+        let live = try XCTUnwrap(control.session)
+        let send = try XCTUnwrap(control.submission(live, text: "hello"))
+        XCTAssertNil(send.model)
     }
 
     func testLiveSettingsAndRewindAreBoundToOwnerCapabilities() throws {

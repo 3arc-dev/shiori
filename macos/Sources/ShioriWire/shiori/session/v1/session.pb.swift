@@ -4900,6 +4900,24 @@ public nonisolated struct Shiori_Session_V1_MobileEvent: @unchecked Sendable {
   /// Clears the value of `approvalDangerThreshold`. Subsequent reads from it will return its default value.
   public mutating func clearApprovalDangerThreshold() {_uniqueStorage()._approvalDangerThreshold = nil}
 
+  public var masked: Bool {
+    get {_storage._masked ?? false}
+    set {_uniqueStorage()._masked = newValue}
+  }
+  /// Returns true if `masked` has been explicitly set.
+  public var hasMasked: Bool {_storage._masked != nil}
+  /// Clears the value of `masked`. Subsequent reads from it will return its default value.
+  public mutating func clearMasked() {_uniqueStorage()._masked = nil}
+
+  public var approvalSource: String {
+    get {_storage._approvalSource ?? String()}
+    set {_uniqueStorage()._approvalSource = newValue}
+  }
+  /// Returns true if `approvalSource` has been explicitly set.
+  public var hasApprovalSource: Bool {_storage._approvalSource != nil}
+  /// Clears the value of `approvalSource`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalSource() {_uniqueStorage()._approvalSource = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -10492,7 +10510,7 @@ nonisolated extension Shiori_Session_V1_ApprovalContext: SwiftProtobuf.Message, 
 
 nonisolated extension Shiori_Session_V1_MobileEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MobileEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}text\0\u{1}name\0\u{1}status\0\u{3}started_at\0\u{1}message\0\u{1}kind\0\u{3}reset_at\0\u{1}used\0\u{1}size\0\u{3}request_id\0\u{1}title\0\u{3}app_name\0\u{3}bundle_id\0\u{3}server_name\0\u{1}options\0\u{1}decision\0\u{3}auto_approved\0\u{3}auto_approved_reason\0\u{3}reason_code\0\u{1}model\0\u{1}command\0\u{3}latency_ms\0\u{1}timestamp\0\u{1}outcome\0\u{3}approval_summary\0\u{3}approval_reason\0\u{1}input\0\u{1}output\0\u{3}approval_danger\0\u{3}approval_danger_threshold\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}type\0\u{1}text\0\u{1}name\0\u{1}status\0\u{3}started_at\0\u{1}message\0\u{1}kind\0\u{3}reset_at\0\u{1}used\0\u{1}size\0\u{3}request_id\0\u{1}title\0\u{3}app_name\0\u{3}bundle_id\0\u{3}server_name\0\u{1}options\0\u{1}decision\0\u{3}auto_approved\0\u{3}auto_approved_reason\0\u{3}reason_code\0\u{1}model\0\u{1}command\0\u{3}latency_ms\0\u{1}timestamp\0\u{1}outcome\0\u{3}approval_summary\0\u{3}approval_reason\0\u{1}input\0\u{1}output\0\u{3}approval_danger\0\u{3}approval_danger_threshold\0\u{1}masked\0\u{3}approval_source\0")
 
   fileprivate class _StorageClass {
     var _type: String? = nil
@@ -10526,6 +10544,8 @@ nonisolated extension Shiori_Session_V1_MobileEvent: SwiftProtobuf.Message, Swif
     var _output: Shiori_Session_V1_ProjectedScalar? = nil
     var _approvalDanger: Int32? = nil
     var _approvalDangerThreshold: Int32? = nil
+    var _masked: Bool? = nil
+    var _approvalSource: String? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10567,6 +10587,8 @@ nonisolated extension Shiori_Session_V1_MobileEvent: SwiftProtobuf.Message, Swif
       _output = source._output
       _approvalDanger = source._approvalDanger
       _approvalDangerThreshold = source._approvalDangerThreshold
+      _masked = source._masked
+      _approvalSource = source._approvalSource
     }
   }
 
@@ -10616,6 +10638,8 @@ nonisolated extension Shiori_Session_V1_MobileEvent: SwiftProtobuf.Message, Swif
         case 29: try { try decoder.decodeSingularMessageField(value: &_storage._output) }()
         case 30: try { try decoder.decodeSingularInt32Field(value: &_storage._approvalDanger) }()
         case 31: try { try decoder.decodeSingularInt32Field(value: &_storage._approvalDangerThreshold) }()
+        case 32: try { try decoder.decodeSingularBoolField(value: &_storage._masked) }()
+        case 33: try { try decoder.decodeSingularStringField(value: &_storage._approvalSource) }()
         default: break
         }
       }
@@ -10721,6 +10745,12 @@ nonisolated extension Shiori_Session_V1_MobileEvent: SwiftProtobuf.Message, Swif
       try { if let v = _storage._approvalDangerThreshold {
         try visitor.visitSingularInt32Field(value: v, fieldNumber: 31)
       } }()
+      try { if let v = _storage._masked {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 32)
+      } }()
+      try { if let v = _storage._approvalSource {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 33)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10761,6 +10791,8 @@ nonisolated extension Shiori_Session_V1_MobileEvent: SwiftProtobuf.Message, Swif
         if _storage._output != rhs_storage._output {return false}
         if _storage._approvalDanger != rhs_storage._approvalDanger {return false}
         if _storage._approvalDangerThreshold != rhs_storage._approvalDangerThreshold {return false}
+        if _storage._masked != rhs_storage._masked {return false}
+        if _storage._approvalSource != rhs_storage._approvalSource {return false}
         return true
       }
       if !storagesAreEqual {return false}

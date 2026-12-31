@@ -31,8 +31,12 @@ func liveConversation(_ thread: ThreadItem, session: LiveSession?) -> ThreadItem
 
     // Anchor at the last common turn. The owner page may start before the
     // loaded replica window. Never prepend that history or replace a final turn.
+    let anchor = display.turns.lastIndex { ownerIDs.contains($0.id) }
+    // A pending rewind can precede the entire loaded replica window.
+    if anchor == nil, thread.rewindTurnId != nil {
+        display.turns = []
+    }
     let synced = display.turns
-    let anchor = synced.lastIndex { ownerIDs.contains($0.id) }
     var start = 0
     if let anchor, let overlap = ids.firstIndex(of: synced[anchor].id) {
         start = overlap + 1

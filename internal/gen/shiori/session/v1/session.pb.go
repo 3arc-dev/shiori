@@ -6075,6 +6075,8 @@ type MobileEvent struct {
 	Output                  *ProjectedScalar       `protobuf:"bytes,29,opt,name=output,proto3" json:"output,omitempty"`
 	ApprovalDanger          *int32                 `protobuf:"varint,30,opt,name=approval_danger,json=approvalDanger,proto3,oneof" json:"approval_danger,omitempty"`
 	ApprovalDangerThreshold *int32                 `protobuf:"varint,31,opt,name=approval_danger_threshold,json=approvalDangerThreshold,proto3,oneof" json:"approval_danger_threshold,omitempty"`
+	Masked                  *bool                  `protobuf:"varint,32,opt,name=masked,proto3,oneof" json:"masked,omitempty"`
+	ApprovalSource          *string                `protobuf:"bytes,33,opt,name=approval_source,json=approvalSource,proto3,oneof" json:"approval_source,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -6324,6 +6326,20 @@ func (x *MobileEvent) GetApprovalDangerThreshold() int32 {
 		return *x.ApprovalDangerThreshold
 	}
 	return 0
+}
+
+func (x *MobileEvent) GetMasked() bool {
+	if x != nil && x.Masked != nil {
+		return *x.Masked
+	}
+	return false
+}
+
+func (x *MobileEvent) GetApprovalSource() string {
+	if x != nil && x.ApprovalSource != nil {
+		return *x.ApprovalSource
+	}
+	return ""
 }
 
 // The legacy input is the selected value itself, with no oneof key.
@@ -8523,7 +8539,7 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x0e_justificationB\t\n" +
 	"\a_scriptB\x0e\n" +
 	"\f_script_noteB\r\n" +
-	"\v_extra_json\"\xa2\f\n" +
+	"\v_extra_json\"\x8c\r\n" +
 	"\vMobileEvent\x12\x17\n" +
 	"\x04type\x18\x01 \x01(\tH\x00R\x04type\x88\x01\x01\x12\x17\n" +
 	"\x04text\x18\x02 \x01(\tH\x01R\x04text\x88\x01\x01\x12\x17\n" +
@@ -8562,7 +8578,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x05input\x18\x1c \x01(\v2!.shiori.session.v1.ProjectedInputR\x05input\x12:\n" +
 	"\x06output\x18\x1d \x01(\v2\".shiori.session.v1.ProjectedScalarR\x06output\x12,\n" +
 	"\x0fapproval_danger\x18\x1e \x01(\x05H\x1aR\x0eapprovalDanger\x88\x01\x01\x12?\n" +
-	"\x19approval_danger_threshold\x18\x1f \x01(\x05H\x1bR\x17approvalDangerThreshold\x88\x01\x01B\a\n" +
+	"\x19approval_danger_threshold\x18\x1f \x01(\x05H\x1bR\x17approvalDangerThreshold\x88\x01\x01\x12\x1b\n" +
+	"\x06masked\x18  \x01(\bH\x1cR\x06masked\x88\x01\x01\x12,\n" +
+	"\x0fapproval_source\x18! \x01(\tH\x1dR\x0eapprovalSource\x88\x01\x01B\a\n" +
 	"\x05_typeB\a\n" +
 	"\x05_textB\a\n" +
 	"\x05_nameB\t\n" +
@@ -8595,7 +8613,9 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\x11_approval_summaryB\x12\n" +
 	"\x10_approval_reasonB\x12\n" +
 	"\x10_approval_dangerB\x1c\n" +
-	"\x1a_approval_danger_threshold\"\xd9\x01\n" +
+	"\x1a_approval_danger_thresholdB\t\n" +
+	"\a_maskedB\x12\n" +
+	"\x10_approval_source\"\xd9\x01\n" +
 	"\x0eProjectedInput\x12\x14\n" +
 	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x12<\n" +
 	"\x06fields\x18\x02 \x01(\v2\".shiori.session.v1.ProjectedFieldsH\x00R\x06fields\x12:\n" +
