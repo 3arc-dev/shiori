@@ -268,14 +268,17 @@ struct ContentView: View {
     private enum KeyboardPanel { case shortcuts, search }
 
     @Bindable var store: AppStore
+    private let rewindInterval: Duration
 
     init(
         store: AppStore,
         initialThemes: ThemePreferences? = nil,
         initialPreviewThemes: ThemePreferences? = nil,
-        themeDefaults: UserDefaults = .standard
+        themeDefaults: UserDefaults = .standard,
+        rewindInterval: Duration = .milliseconds(500)
     ) {
         self.store = store
+        self.rewindInterval = rewindInterval
         self.themeDefaults = themeDefaults
         _themes = State(initialValue: initialThemes ?? ThemePreferences.load(from: themeDefaults))
         _previewThemes = State(initialValue: initialPreviewThemes)
@@ -2773,7 +2776,7 @@ struct ContentView: View {
                 activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode,
                 rewindTrigger: rewindTrigger,
                 onEscape: {
-                    rewindDeadline = thread.canRewind ? .now + .milliseconds(500) : nil
+                    rewindDeadline = thread.canRewind ? .now + rewindInterval : nil
                     editorFocus = .messages
                 },
                 onTab: { backwards in
