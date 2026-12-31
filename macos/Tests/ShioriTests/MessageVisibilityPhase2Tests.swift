@@ -79,7 +79,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
                 charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
             NSApp.sendEvent(event)
         }
-        pumpRunLoop(seconds: 0.15)
+        pumpRunLoop()
     }
 
     func testSidebarAllProjects() throws {
@@ -275,7 +275,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         thread.status = .idle
         thread.queuedMessages = nil
         thread.turns[0].status = "completed"
-        thread.turns[0].events = [AgentEventItem(type: "text", text: (1...80).map { "Step \($0). Check the sample output." }.joined(separator: "\n\n"))]
+        thread.turns[0].events = [AgentEventItem(type: "text", text: (1...40).map { "Step \($0). Check the sample output." }.joined(separator: "\n\n"))]
         thread.turns.append(TurnItem(id: "t2", prompt: "Follow up", sentAt: "",
                                      events: [AgentEventItem(type: "text", text: "Done.")], status: "completed"))
         let store = makeTestStore(thread: thread)

@@ -1911,6 +1911,11 @@ final class ShioriTests: XCTestCase {
     /// Uses mise when it is installed, so a local pin is honored. CI puts Go
     /// on PATH with setup-go and does not install mise.
     private func buildGoBinary(repoRoot: URL, output: URL) throws {
+        // CI has already built the core. Keep an isolated copy for each fixture.
+        if let core = ProcessInfo.processInfo.environment["SHIORI_TEST_CORE"] {
+            try FileManager.default.copyItem(atPath: core, toPath: output.path)
+            return
+        }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         let goBuild = ["go", "build", "-o", output.path, "./cmd/shiori"]
