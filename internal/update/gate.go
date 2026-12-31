@@ -88,7 +88,7 @@ func Guard(methods socketapi.Methods, desktop bool) {
 	}
 	for name, handler := range methods {
 		switch name {
-		case "app.status", "ui.waitChanges", "events.watch", "threads.list", "threads.get", "projects.list", "models.list", "quota.get", "targets.list", "defaultPermissionModes.get", "judgeStatus.get", "providers.diagnostics":
+		case "updates.status", "updates.manage", "app.status", "ui.waitChanges", "events.watch", "threads.list", "threads.get", "projects.list", "models.list", "quota.get", "targets.list", "defaultPermissionModes.get", "judgeStatus.get", "providers.diagnostics":
 			continue
 		}
 		methods[name] = func(ctx context.Context, data json.RawMessage) (any, *socketapi.Error) {

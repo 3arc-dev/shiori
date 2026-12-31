@@ -936,3 +936,29 @@ extension APIClient {
         return try decoder.decode(LiveOutcome.self, from: data)
     }
 }
+
+public struct HostUpdateStatus: Decodable, Sendable {
+    public let installed, target, phase, id, channel, checks, message: String
+    public let bytes, total, runs, approvals, queued: Int
+    public let open, whenIdle, withdrawn, granted: Bool
+}
+
+private struct HostUpdateResponse: Decodable {
+    let status: HostUpdateStatus
+}
+
+extension APIClient {
+    public func hostUpdate(_ action: String, version: String = "", id: String = "", whenIdle: Bool = false,
+                           open: Bool = false, channel: String = "", checks: String = "") async throws -> HostUpdateStatus {
+        let response: HostUpdateResponse
+        if action == "status" {
+            response = try await callDecode(method: "updates.status", params: [:])
+        } else {
+            response = try await callDecode(method: "updates.manage", params: [
+                "action": action, "requestId": UUID().uuidString.lowercased(), "version": version,
+                "id": id, "whenIdle": whenIdle, "open": open, "channel": channel, "checks": checks
+            ])
+        }
+        return response.status
+    }
+}

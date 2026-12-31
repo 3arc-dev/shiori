@@ -168,3 +168,26 @@ For the transport, access controls, and RPC contract, see the [current multi-mac
 ## Next prompt suggestions
 
 When the owner enables [prompt suggestions](configuration.md#assistant-model), tap the gray suggestion in an empty follow-up field to edit it before sending. This requires Execute or Full and project access.
+
+## Desktop host updates
+
+In Settings, **Host updates** reports the selected computer's local update status.
+The host must advertise host-updates-v1. A paired read-only device can read status.
+To enable management, use a Full device and run
+`shiori update access DEVICE_ID allow` on the host. Authenticate locally. Use
+`shiori update access DEVICE_ID revoke` to remove the grant. Pairing again does not
+transfer the old grant. Existing Full pairings have no update grant by default.
+
+Check for updates, request a particular release, review the restart, then ask for
+confirmation on the host. The host still authenticates changes. No phone command can
+grant permission, recover files, specify a download URL or bypass local authentication.
+After disconnection refresh status before requesting anything else. If the outcome
+is unknown, check `shiori-recovery status` locally. Do not resubmit the installation.
+
+From a paired desktop, use `shiori update --target NAME check`, then
+`shiori update --target NAME --version TAG --when-idle --open`. Use the same prefix
+with `status`, `confirm ID` and `cancel ID`. Update preferences are available with
+`shiori settings --target NAME set update.checks daily` and `update.channel`.
+
+The iPhone build number appears separately. Update the app itself through Xcode
+until TestFlight and App Store distribution are enabled after enrollment.

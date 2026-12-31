@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/3arc-dev/shiori/internal/release"
+	"github.com/3arc-dev/shiori/internal/runner"
 	"golang.org/x/sys/unix"
 )
 
@@ -143,7 +144,7 @@ func TestBootstrapAndRecover(t *testing.T) {
 }
 
 func TestWatchFailed(t *testing.T) {
-	for _, phase := range []string{"expired", "cancelled", "failed", "rolled back", "recovery required"} {
+	for _, phase := range []string{"confirmation interrupted", "expired", "cancelled", "failed", "rolled back", "recovery required"} {
 		if !(Status{Phase: phase}).watchFailed() {
 			t.Errorf("watch missed failure: %s", phase)
 		}
@@ -152,5 +153,24 @@ func TestWatchFailed(t *testing.T) {
 		if (Status{Phase: phase}).watchFailed() {
 			t.Errorf("unexpected watch failure: %s", phase)
 		}
+	}
+}
+
+func TestConfirmationOwner(t *testing.T) {
+	owner, err := runner.Identify(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := operation{Owner: owner, Status: Status{Phase: "confirming"}}
+	if o.ownerGone() {
+		t.Fatal("live confirmation treated as interrupted")
+	}
+	o.Owner.StartedAt = "previous process"
+	if !o.ownerGone() {
+		t.Fatal("reused PID treated as the original confirmation")
+	}
+	o.Owner = runner.Identity{}
+	if !o.ownerGone() {
+		t.Fatal("missing owner treated as live")
 	}
 }

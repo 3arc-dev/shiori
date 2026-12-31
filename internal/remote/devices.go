@@ -17,6 +17,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/state"
+	"github.com/3arc-dev/shiori/internal/update"
 	"github.com/3arc-dev/shiori/internal/wire"
 )
 
@@ -424,6 +425,13 @@ func (d *Devices) change(id string, scope wire.Scope, method string) error {
 		for i, device := range devices {
 			if id != device.ID {
 				continue
+			}
+			// Downgrades and revocations take effect even if updater state is
+			// unavailable. Clear any stale grant before Full becomes visible.
+			if scope == wire.Full && device.Scope != wire.Full {
+				if err := update.ForgetGrant(d.store.Root(), id); err != nil {
+					return err
+				}
 			}
 			if scope == "" {
 				devices = append(devices[:i], devices[i+1:]...)

@@ -53,6 +53,7 @@ struct SettingsView: View {
         case autoApproval = "Auto-approval"
         case quota = "AI Quotas"
         case providers = "Provider CLIs"
+        case updates = "Updates"
 
         var title: UIString {
             switch self {
@@ -66,6 +67,7 @@ struct SettingsView: View {
             case .autoApproval: .autoApproval
             case .quota: .aiQuotas
             case .providers: .providerCLIs
+            case .updates: .desktopUpdates
             }
         }
 
@@ -81,6 +83,7 @@ struct SettingsView: View {
             case .autoApproval: "checkmark.circle"
             case .quota: "chart.bar"
             case .providers: "terminal"
+            case .updates: "arrow.down.circle"
             }
         }
     }
@@ -265,6 +268,8 @@ struct SettingsView: View {
                                                   openAssistant: { selection = .assistantModel })
                             case .quota:
                                 quotaSettings
+                            case .updates:
+                                DesktopUpdates(language: language, coreVersion: store.coreStatus?.version)
                             case .providers:
                                 providerSettings
                             }

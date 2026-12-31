@@ -147,6 +147,7 @@ func (w *window) openSettings(sectionName string) {
 			previousEditor.openAssistant = func() { stack.SetVisibleChildName("Assistant Model") }
 		}},
 		{"Device Sharing", func(win *gtk.Window, panel *gtk.Box) { leavePeer = w.peerSettings(win, panel) }},
+		{"Updates", w.updateSettings},
 		{"About", w.about},
 	}
 	panels := map[string]*gtk.Box{}

@@ -334,7 +334,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case peerSyncWait, peerCopyLimit
     case settings, close, display, keyboard, notifications
     case sessionProviders, visibleQuotas
-    case permissionsApprovals, aiQuotas, providerCLIs, settingsCategories, fontFamily, textSize
+    case permissionsApprovals, aiQuotas, providerCLIs, desktopUpdates, settingsCategories, fontFamily, textSize
     case shortcutPrefix, prefixKey, notifyApproval, notifyCompletion, notifyDraft
     case newDraft, thread, searchThreads, rename, stopRun, archive
     case runningThreads, quitConfirmation, quit, cancel
@@ -1749,6 +1749,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerCopyLimit: "取り消すとデバイスは切断されます。複製済みの履歴は端末に残ります。再接続には新しいコードでのペアリングが必要です。"
             case .permissionsApprovals: "権限"
             case .aiQuotas: "AI 利用枠"
+            case .desktopUpdates: "アップデート"
             case .providerCLIs: "プロバイダー CLI"
             case .sessionProviders: "セッションで使うプロバイダー"
             case .visibleQuotas: "表示する利用枠"
@@ -2621,6 +2622,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerCopyLimit: "Revoking disconnects the device. Previously copied history remains on the device. To reconnect, pair again with a new code."
             case .permissionsApprovals: "Permissions"
             case .aiQuotas: "AI Quotas"
+            case .desktopUpdates: "Updates"
             case .providerCLIs: "Provider CLIs"
             case .sessionProviders: "Session providers"
             case .visibleQuotas: "Visible quotas"

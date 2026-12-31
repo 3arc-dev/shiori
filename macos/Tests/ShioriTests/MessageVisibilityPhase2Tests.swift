@@ -116,6 +116,45 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[1].id])
     }
 
+    func testSidebarSwitchFocusesMessages() throws {
+        let previous = ThreadItem(id: "previous", title: "Previous session", provider: .codex, cwd: "/tmp",
+                                  createdAt: "", updatedAt: "2026-01-01", status: .idle)
+        let output = (1...60).map { "Step \($0). Check the sample output." }.joined(separator: "\n\n")
+        let turn = TurnItem(id: "t1", prompt: "Review", sentAt: "",
+                            events: [AgentEventItem(type: "text", text: output)], status: "completed")
+        let thread = ThreadItem(id: "review", title: "Review", provider: .codex, cwd: "/tmp",
+                                createdAt: "", updatedAt: "", status: .idle, turns: [turn])
+        let transport = PermissionTransport(thread, delayFirstGet: true)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        store.isBooting = false
+        store.threads = [previous, thread]
+        store.selectedThreadId = previous.id
+        store.selectedThread = previous
+        store.sidebarExpansion.expandedIds.insert(try XCTUnwrap(store.groupedThreads.first).id)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.sidebar)
+        pumpRunLoop()
+        sendKey(window, "j", 38)
+        sendKey(window, "l", 37)
+        XCTAssertTrue(store.isSelectingThread)
+        Task { await transport.resume() }
+        XCTAssertTrue(waitForLayout { store.canFocusMessages })
+        XCTAssertEqual(store.selectedThread?.id, thread.id)
+        let scroll = try XCTUnwrap(conversationScrollView(in: hosting))
+        XCTAssertTrue(waitForLayout { scroll.contentView.bounds.minY > 0 })
+        pumpRunLoop(seconds: 0.3)
+        let end = scroll.contentView.bounds.minY
+        sendKey(window, "k", 40)
+        XCTAssertLessThan(scroll.contentView.bounds.minY, end)
+        let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
+        sendKey(window, "\t", 48)
+        XCTAssertTrue(window.firstResponder === editor)
+    }
+
     func testEnterSupersedesPendingOpenAndFocusMessages() throws {
         var thread = queuedThread()
         thread.queuedMessages = nil
@@ -182,11 +221,12 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         defer { window.close() }
         window.makeKeyAndOrderFront(nil)
         let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
-        monitor.run?(.sidebar)
+        monitor.run?(.messages)
         pumpRunLoop()
         store.openHandoff(ref)
         pumpRunLoop()
         XCTAssertTrue(store.isSelectingThread)
+        sendKey(window, "h", 4)
         sendKey(window, "\u{19}", 48, .shift)
         sendKey(window, "h", 4)
         sendKey(window, "h", 4)
@@ -767,6 +807,52 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertNil(catalogTable(in: saveHosting))
         XCTAssertEqual(saveWindow.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]), .aqua)
         XCTAssertEqual(ThemePreferences.load(from: defaults).fixed, "dayfox")
+    }
+
+    func testSidebarClickKeepsRowUnderPointerWhenSelectionIsOffscreen() throws {
+        let threads = (0..<30).map { index in
+            ThreadItem(id: "t\(index)", title: "Session \(index)", provider: .codex, cwd: "/tmp",
+                       createdAt: "", updatedAt: String(200 - index), status: .idle)
+        }
+        let store = makeTestStore(thread: threads[0])
+        defer { store.shutdown() }
+        store.threads = threads
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.sidebarExpansion.expandedIds.insert(group.id)
+        store.sidebarExpansion.toggleFullList(group.id)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.messages)
+        pumpRunLoop()
+        let sidebar = try XCTUnwrap(allDescendants(of: NSScrollView.self, in: hosting).first {
+            ($0.documentView?.frame.height ?? 0) > $0.frame.height && $0.frame.height > 200
+        })
+        let document = try XCTUnwrap(sidebar.documentView)
+        document.scroll(NSPoint(x: 0, y: document.bounds.height - sidebar.documentVisibleRect.height))
+        pumpRunLoop()
+        let visible = sidebar.documentVisibleRect
+        XCTAssertGreaterThan(visible.minY, visible.height / 2)
+        store.searchFocusTrigger += 1
+        pumpRunLoop()
+        sendKey(window, "\t", 48)
+        XCTAssertTrue(waitForLayout { sidebar.documentVisibleRect.minY < visible.height / 2 })
+
+        monitor.run?(.messages)
+        pumpRunLoop()
+        document.scroll(visible.origin)
+        pumpRunLoop()
+        let point = document.convert(NSPoint(x: visible.midX, y: visible.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+            pumpRunLoop()
+            XCTAssertEqual(sidebar.documentVisibleRect.minY, visible.minY, accuracy: 1)
+        }
+        let selected = try XCTUnwrap(store.selectedThreadId)
+        XCTAssertNotEqual(selected, threads[0].id)
     }
 
     func testSidebarFollowsSelectionAcrossCollapsedProjects() throws {
