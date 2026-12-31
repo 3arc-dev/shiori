@@ -2855,6 +2855,7 @@ private struct PromptComposer<ModelControl: View>: View {
     @ViewBuilder let modelControl: () -> ModelControl
 
     @State private var showsAttachments = false
+    @State private var suggestion = PromptSuggestion()
     @State private var promptFocused = false
     @State private var promptCursorUTF16: Int = 0
     @State private var pendingPromptCursorUTF16: Int? = nil
@@ -2869,6 +2870,9 @@ private struct PromptComposer<ModelControl: View>: View {
         let canType = store.canTypePrompt && store.selectedThreadId == thread.id
         let recalledPrompt = promptHistory?.threadID == thread.id ? promptHistory?.text : nil
         let displayedPrompt = recalledPrompt ?? store.draftPrompt
+        let canSuggest = canType && !store.isSending && recalledPrompt == nil
+            && rewindSelection == nil && displayedPrompt.isEmpty && store.draftAttachments.isEmpty
+        let target = canSuggest ? PromptSuggestion.Target(thread, settingsRevision: store.suggestionSettingsRevision) : nil
         let rawSkillMatch: SkillTriggerMatch? = (recalledPrompt != nil || !canType)
             ? nil
             : detectSkillTrigger(in: store.draftPrompt, cursorUTF16: promptCursorUTF16, provider: activeProvider)
@@ -2927,6 +2931,8 @@ private struct PromptComposer<ModelControl: View>: View {
                             ? String(format: UIString.queueWithAction.text(language), thread.queuedActionTitle(language))
                             : UIString.queueFollowUp.text(language))
                         : UIString.enterFollowUp.text(language)),
+                suggestion: suggestion.visible(for: target),
+                onDismissSuggestion: suggestion.dismiss,
                 onFocusChange: { promptFocused = $0 },
                 onTab: onTab,
                 pendingCursorUTF16: pendingPromptCursorUTF16,
@@ -2958,6 +2964,7 @@ private struct PromptComposer<ModelControl: View>: View {
                 onSubmit: { sendPrompt(in: thread) }
             )
             .frame(maxWidth: .infinity)
+            .task(id: target) { await store.loadSuggestion(suggestion, for: target) }
             .onChange(of: rewindTrigger) {
                 rewindSelection = userPrompts.last?.id
                 if thread.hasEarlierTurns { Task { await store.loadEarlierTurns() } }

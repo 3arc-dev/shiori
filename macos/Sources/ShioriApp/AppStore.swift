@@ -370,6 +370,7 @@ final class AppStore {
     }
 
     // App-wide state.
+    var suggestionSettingsRevision = 0
     var isBooting: Bool = true
     var fatalError: String?
     var showsSettings = false
@@ -1892,6 +1893,10 @@ final class AppStore {
     func approvalMatches(entries: [ApprovalHistoryEntry], patterns: [String]) async throws -> ApprovalMatches {
         guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
         return try await api.approvalMatches(entries: entries, patterns: patterns)
+    }
+
+    func loadSuggestion(_ suggestion: PromptSuggestion, for target: PromptSuggestion.Target?) async {
+        await suggestion.load(for: target, using: api)
     }
 
     func loadJudgeSettings() async throws -> JudgeSettingsResponse {

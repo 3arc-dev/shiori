@@ -215,10 +215,11 @@ struct ThreadDetailView: View {
                             input.wrappedValue = store.takeQueueDraft(id: detail.thread.id, appendingTo: prompt)
                         }.disabled(submitting || store.busy)
                     }
-                    TextField(language == .japanese ? "追加の指示" : "Follow-up prompt", text: input, axis: .vertical)
-                    .lineLimit(2...5)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(submitting)
+                    FollowUpField(detail: detail, prompt: input,
+                                  canSuggest: !editorLocked && editorThreadID == detail.thread.id
+                                      && editorTurnID == detail.turns.last?.id
+                                      && !hasAttachmentEdits && !attachmentState.isProcessing)
+                        .disabled(submitting)
                     if let error = store.autosaveError { Text(error).font(.footnote).foregroundStyle(.secondary) }
                     if editGeneration == nil || editGeneration != effectiveGeneration(detail) || awaitingAttachmentMetadata(detail) {
                         let discard = language == .japanese ? "変更を破棄して更新" : "Discard Changes and Refresh"
@@ -377,6 +378,60 @@ private struct OwnerSessionView: View {
     }
 }
 
+private struct FollowUpField: View {
+    @EnvironmentObject private var store: AppStore
+    let detail: MobileThreadDetails
+    @Binding var prompt: String
+    let canSuggest: Bool
+    @State private var suggestion = PromptSuggestion()
+    @FocusState private var focused: Bool
+
+    private var target: PromptSuggestion.Target? {
+        let thread = detail.thread
+        guard canSuggest, prompt.isEmpty, store.connection == .online, store.selectedID == thread.id,
+              detail.deviceScope == "execute" || detail.deviceScope == "full",
+              (detail.executionBlock ?? "").isEmpty, store.queueDrafts[thread.id] == nil,
+              detail.draft?.attachments?.isEmpty != false, detail.turns.last?.id == thread.turns.last?.id
+        else { return nil }
+        return PromptSuggestion.Target(thread)
+    }
+
+    var body: some View {
+        let target = self.target
+        let text = suggestion.visible(for: target)
+        let title = store.language == .japanese ? "追加の指示" : "Follow-up prompt"
+        TextField(title, text: $prompt, prompt: Text(text == nil ? title : ""), axis: .vertical)
+            .textFieldStyle(.roundedBorder)
+            .lineLimit(2...5)
+            .focused($focused)
+            .overlay(alignment: .topLeading) {
+                if let text {
+                    Button {
+                        guard prompt.isEmpty, self.target == target, suggestion.visible(for: target) == text else { return }
+                        suggestion.dismiss()
+                        prompt = text
+                        focused = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(verbatim: text).lineLimit(1)
+                            Image(systemName: "arrow.up.left")
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(8)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            // SwiftUI can defer the binding update while the keyboard has marked text.
+            .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidChangeNotification)) { event in
+                if focused, let editor = event.object as? UITextView, editor.markedTextRange != nil {
+                    suggestion.dismiss()
+                }
+            }
+            .task(id: target) { await store.loadSuggestion(suggestion, for: target) }
+    }
+}
+
 private struct OwnerComposer: View {
     let detail: MobileThreadDetails
     @EnvironmentObject private var store: AppStore
@@ -396,12 +451,10 @@ private struct OwnerComposer: View {
             Text(store.connection.guidance(store.language)).font(.footnote)
         }
         if let current {
-            TextField(japanese ? "追加の指示" : "Follow-up prompt", text: Binding(get: { prompt }, set: {
+            FollowUpField(detail: detail, prompt: Binding(get: { prompt }, set: {
                 if prompt.isEmpty { editing = current }
                 prompt = $0
-            }), axis: .vertical)
-            .textFieldStyle(.roundedBorder)
-            .lineLimit(2...5)
+            }), canSuggest: !store.busy && !current.queue && current.turnID == detail.turns.last?.id)
             .disabled(store.busy)
             if !prompt.isEmpty, let editing, editing != current {
                 Text(summary(editing) + " → " + summary(current)).font(.footnote)

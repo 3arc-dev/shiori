@@ -61,6 +61,8 @@ private actor StubTransport: TestRPCTransport {
             return try handoffFixture("preview")
         } else if method == "targets.handoff" {
             return try handoffFixture("accepted", more: ["id": "child", "draftGeneration": 7])
+        } else if method == "threads.suggestNext" {
+            result = ["text": " Review changes "]
         } else if method == "threads.fork" {
             forkParams = params as? [String: String]
             result = ["id": "child"]
@@ -372,6 +374,37 @@ actor PermissionTransport: TestRPCTransport {
 }
 
 final class SharedTransportTests: XCTestCase {
+    @MainActor
+    func testSuggestionIsScopedToTheCompletedTurnAndDismissalSurvivesEditing() async throws {
+        let transport = StubTransport()
+        let client = APIClient(transport: transport)
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: client)
+        XCTAssertFalse(store.daemonConnected)
+        let suggestion = PromptSuggestion()
+        var thread = permissionThread()
+        XCTAssertNil(PromptSuggestion.Target(thread))
+        thread.status = .idle
+        thread.turns[0].status = "completed"
+        let target = try XCTUnwrap(PromptSuggestion.Target(thread))
+        await store.loadSuggestion(suggestion, for: target)
+        XCTAssertEqual(suggestion.visible(for: target), "Review changes")
+        thread.queuedCount = 1
+        XCTAssertNil(PromptSuggestion.Target(thread))
+        thread.queuedCount = 0
+        thread.rewindTurnId = "turn"
+        XCTAssertNil(PromptSuggestion.Target(thread))
+        thread.rewindTurnId = nil
+        thread.turns[0].id = "new"
+        XCTAssertNil(suggestion.visible(for: PromptSuggestion.Target(thread)))
+        await suggestion.load(for: nil, using: client)
+        await suggestion.load(for: target, using: client)
+        XCTAssertNil(suggestion.visible(for: target))
+        let methods = await transport.methods()
+        XCTAssertEqual(methods, ["threads.suggestNext"])
+        let data = try await transport.arguments()
+        XCTAssertEqual(try JSONDecoder().decode([[String: String]].self, from: data), [["id": "t", "turnId": "turn"]])
+    }
+
     @MainActor
     func testRetryAfterOwnerMismatchNeverOpensTheReplacementSession() async throws {
         let transport = ThreadSummaryTransport()

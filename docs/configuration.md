@@ -103,11 +103,19 @@ For the first literal script path, Shiori can inspect a regular file up to 16 Ki
 
 These hints can miss actions or describe code that never runs. They are a snapshot, not an execution guarantee. Shiori does not run a script to describe it or send its contents to the approval model. The displayed context is part of the session history and does not grant permissions.
 
-### Model-assisted approval settings
+### Assistant Model
+
+In **Settings → Assistant Model**, choose Codex, Claude or Pi, a model and optional reasoning effort. This selection also applies to session-based auto-approval. Existing session reviewers keep their selection. Legacy HTTP reviewers keep their own endpoint and model.
+
+**Suggest the next prompt** is off by default. Enabling it asks for permission to send up to three recent prompts and replies to the selected provider, separately from approval review. Changing providers requires new consent. A session can explicitly override the default, but cannot grant consent. Turning off the default leaves previously authorized explicit overrides available.
+
+When you view an idle session with an empty editor after a successful turn, the owner can generate a short follow-up using the CLI login. This uses model quota. The request excludes attachments, tool events and reasoning. The daemon shares the result in memory across clients. No suggestion is saved as a draft until you accept it. A timeout or an unclear next step can leave the field empty.
+
+## Model-assisted approval settings
 
 Open **Settings → Auto-approval** on Mac or Linux, or [configure and test automatic approval from the CLI](cli.md#configure-automatic-approval). Save the rules and model settings together, or edit the review threshold independently. Default permission modes have a separate settings section.
 
-1. Choose **Session provider** and pick a model and, where supported, reasoning effort. The reviewer uses a separate one-shot Codex, Claude Code or Pi CLI invocation with tools disabled. The CLI must be installed and authenticated on the machine running the command. Grok Build and Antigravity are unavailable as reviewers.
+1. Choose **Session provider** and select a model in **Settings → Assistant Model**. The reviewer uses a separate one-shot Codex, Claude Code or Pi CLI invocation with tools disabled. The CLI must be installed and authenticated on the machine running the command. Grok Build and Antigravity are unavailable as reviewers.
 2. Set any exclusions and policy notes. A project can override the enabled switch and exclusion list. Its policy notes follow the global notes. Use exclusions for mandatory manual review. Notes only influence model decisions.
 3. Enable model review and confirm the destination. Shiori asks again when you re-enable review or change providers or API endpoints. Switching models within the same provider keeps your consent. Eligible commands, MCP and CLI tool names and arguments, and your notes leave the machine. A model can misclassify an operation, and accepting a request may lift sandbox restrictions. Only enable review for trusted projects.
 4. **Test** evaluates the current draft without executing the command or saving changes. It may use your subscription. Start with a synthetic command like `git status --short`. Save when ready and start a new turn.

@@ -22,20 +22,26 @@ const (
 
 // JudgeSettings contains only public configuration, never credential references.
 type JudgeSettings struct {
-	Enabled         bool                            `json:"enabled"`
-	Preset          string                          `json:"preset"`
-	BaseURL         string                          `json:"baseURL"`
-	Model           string                          `json:"model"`
-	Provider        string                          `json:"provider,omitempty"`
-	Effort          string                          `json:"effort,omitempty"`
-	Prompt          string                          `json:"prompt,omitempty"`
-	ConsentProvider string                          `json:"consentProvider,omitempty"`
-	TimeoutSeconds  int                             `json:"timeoutSeconds"`
-	DangerThreshold int                             `json:"dangerThreshold"`
-	Exclusions      []string                        `json:"exclusions,omitempty"`
-	Projects        map[string]JudgeProjectOverride `json:"projects,omitempty"`
-	Candidates      []JudgeCandidate                `json:"candidates,omitempty"`
-	Evidence        []JudgeEvidence                 `json:"evidence,omitempty"`
+	SuggestNext            bool   `json:"suggestNext,omitempty"`
+	SuggestConsentProvider string `json:"suggestConsentProvider,omitempty"`
+	// HTTP reviewers have their own endpoint and model, separate from the CLI assistant.
+	AssistantProvider string                          `json:"assistantProvider,omitempty"`
+	AssistantModel    string                          `json:"assistantModel,omitempty"`
+	AssistantEffort   string                          `json:"assistantEffort,omitempty"`
+	Enabled           bool                            `json:"enabled"`
+	Preset            string                          `json:"preset"`
+	BaseURL           string                          `json:"baseURL"`
+	Model             string                          `json:"model"`
+	Provider          string                          `json:"provider,omitempty"`
+	Effort            string                          `json:"effort,omitempty"`
+	Prompt            string                          `json:"prompt,omitempty"`
+	ConsentProvider   string                          `json:"consentProvider,omitempty"`
+	TimeoutSeconds    int                             `json:"timeoutSeconds"`
+	DangerThreshold   int                             `json:"dangerThreshold"`
+	Exclusions        []string                        `json:"exclusions,omitempty"`
+	Projects          map[string]JudgeProjectOverride `json:"projects,omitempty"`
+	Candidates        []JudgeCandidate                `json:"candidates,omitempty"`
+	Evidence          []JudgeEvidence                 `json:"evidence,omitempty"`
 }
 
 // JudgeProjectOverride uses pointers to distinguish absent fields from zero values.
@@ -168,7 +174,7 @@ func (s *JudgeSettings) UnmarshalJSON(data []byte) error {
 	if judgeJSONUnique(data) != nil || json.Unmarshal(data, &fields) != nil || fields == nil {
 		return errors.New("invalid judge settings")
 	}
-	allowed := map[string]bool{"enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "dangerThreshold": true, "minConfidence": true, "exclusions": true, "provider": true, "effort": true, "consentProvider": true, "projects": true, "candidates": true, "evidence": true}
+	allowed := map[string]bool{"suggestNext": true, "suggestConsentProvider": true, "assistantProvider": true, "assistantModel": true, "assistantEffort": true, "enabled": true, "preset": true, "baseURL": true, "model": true, "prompt": true, "timeoutSeconds": true, "dangerThreshold": true, "minConfidence": true, "exclusions": true, "provider": true, "effort": true, "consentProvider": true, "projects": true, "candidates": true, "evidence": true}
 	for key, value := range fields {
 		if !allowed[key] || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return errors.New("invalid judge settings field")
@@ -268,6 +274,13 @@ func JudgeSessionProviderSupported(provider string) bool {
 }
 
 // Validate normalizes preset endpoints and rejects invalid configuration.
+func (s JudgeSettings) Assistant() (provider, model, effort string) {
+	if s.Preset == "session" {
+		return s.Provider, s.Model, s.Effort
+	}
+	return s.AssistantProvider, s.AssistantModel, s.AssistantEffort
+}
+
 func (s *JudgeSettings) Validate() error {
 	if s == nil {
 		return errors.New("missing judge settings")
@@ -276,6 +289,12 @@ func (s *JudgeSettings) Validate() error {
 	s.Preset, s.BaseURL, err = judgeDestination(s.Preset, s.BaseURL)
 	if err != nil {
 		return err
+	}
+	if s.AssistantProvider != "" && !JudgeSessionProviderSupported(s.AssistantProvider) ||
+		s.AssistantModel != "" && !domain.ValidModel(&s.AssistantModel) ||
+		s.AssistantEffort != "" && !domain.ValidEffort(s.AssistantEffort) ||
+		s.SuggestConsentProvider != "" && !JudgeSessionProviderSupported(s.SuggestConsentProvider) {
+		return errors.New("invalid assistant model settings")
 	}
 	if s.Preset == "session" {
 		if s.Provider != "" && !domain.ValidProvider(s.Provider) || s.ConsentProvider != "" && !domain.ValidProvider(s.ConsentProvider) {

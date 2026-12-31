@@ -129,7 +129,10 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 				"name": "create_draft", "description": draftToolDescription,
 				"inputSchema": map[string]any{
 					"type": "object", "required": []string{"prompt"}, "additionalProperties": false,
-					"properties": map[string]any{"prompt": map[string]string{"type": "string"}},
+					"properties": map[string]any{
+						"prompt":       map[string]string{"type": "string"},
+						"suggest_next": map[string]string{"type": "boolean", "description": "Override next prompt suggestions for the new session."},
+					},
 				},
 			})
 		}
@@ -175,6 +178,7 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 						"prompt": map[string]string{"type": "string"}, "request_id": map[string]string{"type": "string"},
 						"provider": map[string]string{"type": "string"}, "model": map[string]string{"type": "string"},
 						"effort": map[string]string{"type": "string"}, "title": map[string]string{"type": "string"},
+						"suggest_next": map[string]string{"type": "boolean", "description": "Override next prompt suggestions for the new session."},
 					},
 				},
 			})
@@ -206,13 +210,28 @@ func draftMCPResult(ctx context.Context, request draftMCPRequest, store *state.S
 	}
 }
 
+func parseSuggestNext(raw json.RawMessage) (*bool, *acpError) {
+	var value *bool
+	if raw != nil && (json.Unmarshal(raw, &value) != nil || value == nil) {
+		return nil, &acpError{Code: -32602, Message: "suggest_next must be a boolean"}
+	}
+	return value, nil
+}
+
 func handleSpawnSubagentMCP(arguments map[string]json.RawMessage, store *state.Store, threadID, instance string, launch SubagentLauncher) (any, *acpError) {
-	var request state.SubagentRequest
+	suggestNext, rpcErr := parseSuggestNext(arguments["suggest_next"])
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	request := state.SubagentRequest{SuggestNext: suggestNext}
 	fields := map[string]*string{
 		"prompt": &request.Prompt, "request_id": &request.RequestID, "provider": &request.Provider,
 		"model": &request.Model, "effort": &request.Effort, "title": &request.Title,
 	}
 	for key, raw := range arguments {
+		if key == "suggest_next" {
+			continue
+		}
 		field, ok := fields[key]
 		if !ok {
 			return nil, &acpError{Code: -32602, Message: "spawn_subsession received an unknown argument: " + key}
@@ -294,15 +313,24 @@ func SpawnSubsession(store *state.Store, launch SubagentLauncher, reserve func(*
 }
 
 func handleCreateDraftMCP(arguments map[string]json.RawMessage, store *state.Store, threadID, instance string) (any, *acpError) {
+	suggestNext, rpcErr := parseSuggestNext(arguments["suggest_next"])
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	for key := range arguments {
+		if key != "prompt" && key != "suggest_next" {
+			return nil, &acpError{Code: -32602, Message: "create_draft received an unknown argument: " + key}
+		}
+	}
 	var prompt string
-	if len(arguments) != 1 || json.Unmarshal(arguments["prompt"], &prompt) != nil ||
+	if json.Unmarshal(arguments["prompt"], &prompt) != nil ||
 		strings.TrimSpace(prompt) == "" || len(prompt) > 128*1024 {
 		return nil, &acpError{Code: -32602, Message: "create_draft requires a nonempty prompt (at most 128 KiB)"}
 	}
 	var draft domain.Thread
 	err := store.Update(func(tx *state.Tx) error {
 		var err error
-		draft, err = tx.SaveRunDraft(threadID, instance, prompt, time.Now())
+		draft, err = tx.SaveRunDraft(threadID, instance, prompt, suggestNext, time.Now())
 		return err
 	})
 	if errors.Is(err, domain.ErrConflict) {

@@ -31,6 +31,7 @@ func TestSaveDraftAllowsProviderSwitchMidThread(t *testing.T) {
 			Cwd:            root,
 			PermissionMode: "sandbox_read_only",
 			Fast:           &fast,
+			SuggestNext:    new(bool),
 			Draft: domain.Draft{
 				Provider: "codex",
 				Prompt:   "first turn",
@@ -90,6 +91,9 @@ func TestSaveDraftAllowsProviderSwitchMidThread(t *testing.T) {
 
 	// List also reflects the updated provider.
 	if err := store.Read(func(tx *Tx) error {
+		if next, err := tx.SuggestNext(thread.ID); err != nil || next == nil || *next {
+			t.Fatalf("expected suggestions to stay disabled after provider switch, got %v, %v", next, err)
+		}
 		list, err := tx.List(nil)
 		if err != nil {
 			return err

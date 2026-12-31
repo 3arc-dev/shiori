@@ -40,6 +40,9 @@ type composer struct {
 	skillKey                                               string
 	candidates                                             []string
 	highlight                                              int
+	nextHint                                               *gtk.Label
+	nextSuggestion                                         *promptSuggestion
+	requestedTurns                                         map[string]string
 }
 
 // Let the input method consume candidate selection and confirmation.
@@ -64,6 +67,14 @@ func (w *window) buildComposer() {
 	w.prompt.SetPixelsInsideWrap(3)
 	w.prompt.SetPixelsBelowLines(3)
 	w.stylePrompt()
+	w.requestedTurns = make(map[string]string)
+	w.nextHint = line("", "muted")
+	w.nextHint.SetCanTarget(false)
+	w.nextHint.SetVisible(false)
+	margin(&w.nextHint.Widget, 0, 12)
+	input := gtk.NewOverlay()
+	input.SetChild(scroll)
+	input.AddOverlay(w.nextHint)
 	w.prompt.Buffer().ConnectChanged(func() {
 		if w.filling || w.active == nil {
 			return
@@ -122,7 +133,7 @@ func (w *window) buildComposer() {
 	w.saveMark = label("", "small", "muted")
 	w.quotaMenu = gtk.NewMenuButton()
 	actions := row(2, w.addAttachment, w.fileMenu, icon("system-run", tr("Browse skills"), w.pickSkill), w.agent, w.options, w.saveMark, w.quotaMenu, w.permission, w.stop, w.send)
-	dock := column(3, w.suggestions, w.attachScroll, scroll, actions)
+	dock := column(3, w.suggestions, w.attachScroll, input, actions)
 	dock.AddCSSClass("composer")
 
 	w.review = button(tr("Review"), w.reviewDraft, "flat")
@@ -291,9 +302,69 @@ func (w *window) chooseDirectory() {
 	win.Present()
 }
 
+type promptSuggestion struct {
+	turnID string
+	text   string
+}
+
+func (e *editor) suggestionTurn(s *session) string {
+	if e == nil || s == nil || e.id == "" || e.id != s.ID || !s.writable() || s.Running() ||
+		s.QueuedCount != 0 || len(s.QueuedMessages) != 0 || e.unavailable || e.busy || e.running ||
+		e.sending != nil || e.awaiting || e.taking || e.problem != "" || e.value.Prompt != "" ||
+		len(e.value.Attachments) != 0 || e.dirty() || s.last().Status != "completed" {
+		return ""
+	}
+	return s.last().ID
+}
+
+func (w *window) suggestionTurn() string {
+	if !w.ready || w.closing || w.sel == "" || w.detail == nil || w.sel != w.detail.ID ||
+		w.preedit || w.historyIndex != 0 || w.filling || !w.composePane.Visible() ||
+		!w.prompt.IsSensitive() || !w.prompt.Editable() || w.prompt.Buffer().CharCount() != 0 {
+		return ""
+	}
+	return w.active.suggestionTurn(w.detail)
+}
+
+func (w *window) dismissSuggestion() {
+	w.nextSuggestion = nil
+	w.nextHint.SetVisible(false)
+}
+
+func (w *window) refreshSuggestion() {
+	turn := w.suggestionTurn()
+	if turn == "" {
+		w.dismissSuggestion()
+		return
+	}
+	id := w.sel
+	if w.nextSuggestion != nil && w.nextSuggestion.turnID != turn {
+		w.dismissSuggestion()
+	}
+	if w.requestedTurns[id] == turn || !w.win.IsActive() || w.core == nil {
+		return
+	}
+	w.requestedTurns[id] = turn
+	// The core resolves session overrides even when the global default is off.
+	request := &promptSuggestion{turnID: turn}
+	w.nextSuggestion = request
+	var result struct{ Text string }
+	w.rpc("threads.suggestNext", params{"id": id, "turnId": turn}, &result, func(err error) {
+		if w.nextSuggestion != request || w.sel != id || w.suggestionTurn() != turn || err != nil {
+			return
+		}
+		if text := strings.TrimSpace(result.Text); text != "" {
+			request.text = text
+			w.nextHint.SetText("Tab  ·  " + strings.Join(strings.Fields(text), " "))
+			w.nextHint.SetVisible(true)
+		}
+	})
+}
+
 func (w *window) showEditor() {
 	e := w.edits[w.sel]
 	if e == nil || e.unavailable {
+		w.dismissSuggestion()
 		w.active = nil
 		w.hideSkills()
 		w.composePane.SetVisible(false)
@@ -418,7 +489,9 @@ func (w *window) stylePrompt() {
 	b.ConnectChanged(restyle)
 	w.prompt.ConnectPreeditChanged(func(text string) {
 		w.preedit = text != ""
-		if !w.preedit {
+		if w.preedit {
+			w.dismissSuggestion()
+		} else {
 			restyle()
 		}
 	})
@@ -442,6 +515,7 @@ func (w *window) promptNewline() {
 }
 
 func (w *window) showStatus() {
+	w.refreshSuggestion()
 	e := w.active
 	if e == nil {
 		return

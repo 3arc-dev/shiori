@@ -54,7 +54,7 @@ func TestDraftMCPRegistersUnsentDraftForActiveRun(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"Investigate the reproduction steps.","model":"ignored"}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"Investigate the reproduction steps."}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_draft","arguments":{"prompt":"Investigate the reproduction steps.","suggest_next":false}}}`,
 	}, "\n")
 	args := []string{root, parent.ID, started.Run.ID}
 	var responses bytes.Buffer
@@ -79,6 +79,9 @@ func TestDraftMCPRegistersUnsentDraftForActiveRun(t *testing.T) {
 			if child.ID == parent.ID {
 				continue
 			}
+			if next, err := tx.SuggestNext(child.ID); err != nil || next == nil || *next {
+				t.Fatalf("expected suggestions disabled for draft, got %v, %v", next, err)
+			}
 			if child.Status != "draft" || child.Draft == nil || child.Draft.Prompt != "Investigate the reproduction steps." ||
 				child.ProviderSessionID != nil || len(child.Turns) != 0 || !strings.Contains(lines[3], child.ID) ||
 				child.Provider != parent.Provider || child.Model == nil || *child.Model != model ||
@@ -88,6 +91,25 @@ func TestDraftMCPRegistersUnsentDraftForActiveRun(t *testing.T) {
 				tx.ThreadRepoKey(child.ID) != tx.ThreadRepoKey(parent.ID) {
 				t.Fatalf("unexpected child: %+v", child)
 			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var childID string
+	launch := func(_ string, record state.SubagentRecord, _ uint64) (bool, error) {
+		childID = record.ChildID
+		return false, nil
+	}
+	result, rpcErr := handleSpawnSubagentMCP(map[string]json.RawMessage{
+		"prompt": json.RawMessage(`"work"`), "request_id": json.RawMessage(`"one"`), "suggest_next": json.RawMessage("true"),
+	}, store, parent.ID, started.Run.ID, launch)
+	if rpcErr != nil || childID == "" {
+		t.Fatalf("spawn failed: %v, %v", result, rpcErr)
+	}
+	if err := store.Read(func(tx *state.Tx) error {
+		if next, err := tx.SuggestNext(childID); err != nil || next == nil || !*next {
+			t.Fatalf("expected suggestions enabled for subsession, got %v, %v", next, err)
 		}
 		return nil
 	}); err != nil {
@@ -104,6 +126,17 @@ func TestDraftMCPRegistersUnsentDraftForActiveRun(t *testing.T) {
 	}
 	if !strings.Contains(responses.String(), "is no longer active") {
 		t.Fatalf("stale run should be rejected: %s", &responses)
+	}
+}
+
+func TestSuggestNextMCPArgument(t *testing.T) {
+	if next, err := parseSuggestNext(nil); next != nil || err != nil {
+		t.Fatalf("omitted argument = %v, %v", next, err)
+	}
+	for _, raw := range []string{"null", `"false"`, "1"} {
+		if _, err := parseSuggestNext(json.RawMessage(raw)); err == nil || err.Code != -32602 {
+			t.Fatalf("invalid argument %s: %v", raw, err)
+		}
 	}
 }
 
@@ -419,7 +452,7 @@ func TestDraftMCPToolsListDoesNotLoadHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := responses.String()
-	if !strings.Contains(out, `"name":"create_draft"`) || !strings.Contains(out, `"name":"spawn_subsession"`) || !strings.Contains(out, `"name":"read_session"`) {
+	if strings.Count(out, `"suggest_next":`) != 2 || !strings.Contains(out, `"name":"create_draft"`) || !strings.Contains(out, `"name":"spawn_subsession"`) || !strings.Contains(out, `"name":"read_session"`) {
 		t.Fatalf("unexpected tools/list response without history: %s", out)
 	}
 }

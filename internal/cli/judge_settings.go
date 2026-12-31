@@ -90,6 +90,8 @@ func validateJudgeJSON(raw []byte) error {
 }
 
 var judgeFields = map[string]bool{
+	"suggestNext": true, "suggestConsentProvider": true, "assistantProvider": true, "assistantModel": true, "assistantEffort": true,
+
 	"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true,
 	"provider": true, "effort": true, "prompt": true, "consentProvider": true,
 	"dangerThreshold": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true,
@@ -430,6 +432,10 @@ func (u *judgeUpdate) merge(config preferences, patch json.RawMessage, rules *ap
 		if sessionEnabled && domain.ProviderDisabled(next.Provider) {
 			return domain.Invalid("Selected provider is disabled")
 		}
+	}
+	provider, model, _ := next.Assistant()
+	if next.SuggestNext && (!state.JudgeSessionProviderSupported(provider) || model == "" || next.SuggestConsentProvider != provider || domain.ProviderDisabled(provider)) {
+		return domain.Invalid("Prompt suggestions require a supported assistant model and separate consent for this provider")
 	}
 	// Preserve sparse inheritance while storing any explicit preset in its
 	// effective normalized form (a changed project URL becomes custom).

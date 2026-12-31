@@ -3,6 +3,15 @@ package main
 // English labels double as keys. Keep messages from the core and approvals
 // in separate tables so free-form text is never translated as a control.
 var japaneseUI = map[string]string{
+	"Assistant Model": "アシスタントモデル",
+	"Prompt suggestions and session-based auto-approval use this model. HTTP reviewers have separate settings.": "次の指示候補とセッションプロバイダによる自動承認にこのモデルを使います。HTTP の判定モデルは別に設定します。",
+	"Choose provider":         "プロバイダを選択",
+	"Suggest the next prompt": "次の指示を提案する",
+	"Tab inserts a suggestion without sending it. Esc dismisses it. Individual sessions can override this default.": "Tab で候補を下書きに挿入し、Esc で非表示にします。セッションごとの指定がこの設定より優先されます。",
+	"Allow prompt suggestions?": "次の指示の提案を許可しますか？",
+	"Shiori may send up to three recent prompt and reply pairs to %s to suggest your next prompt. This also applies to sessions that explicitly enable suggestions when the default is off.": "次の指示を提案するため、直近最大3組の指示と回答を %s に送信します。全体設定がオフでも、提案を明示的にオンにしたセッションにはこの許可が適用されます。",
+	"Allow suggestions": "提案を許可",
+
 	"Device Sharing":       "デバイス間共有",
 	"Share This Computer":  "このコンピュータを共有",
 	"Use Other Machines":   "他のマシンを使う",

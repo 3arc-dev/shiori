@@ -81,8 +81,13 @@ func (u *judgeUpdate) importApprovals(config, fields preferences) error {
 	}
 	if raw, ok := fields["judge"]; ok {
 		patch, err := judgeObject(raw)
-		if err != nil || len(patch) == 0 || patch["consentProvider"] != nil || patch["candidates"] != nil || patch["evidence"] != nil {
+		if err != nil || len(patch) == 0 {
 			return invalidBackup
+		}
+		for _, key := range []string{"suggestConsentProvider", "suggestNext", "assistantProvider", "assistantModel", "assistantEffort", "consentProvider", "candidates", "evidence"} {
+			if patch[key] != nil {
+				return invalidBackup
+			}
 		}
 		return u.merge(config, raw, nil, nil)
 	}

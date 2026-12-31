@@ -29,7 +29,7 @@ func (c *commandLine) subsession(args []string) error {
 }
 
 func (c *commandLine) spawnSubsession(args []string) error {
-	opts, err := parse(args, "parent request-id provider model effort title", "json")
+	opts, err := parse(args, "parent request-id provider model effort title", "json suggest-next no-suggest-next")
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,8 @@ func (c *commandLine) spawnSubsession(args []string) error {
 		return errors.New("Specify exactly one prompt")
 	}
 	request := state.SubagentRequest{
-		RequestID: opts.get("request-id"), Provider: opts.get("provider"),
+		SuggestNext: opts.suggestNext,
+		RequestID:   opts.get("request-id"), Provider: opts.get("provider"),
 		Model: opts.get("model"), Effort: opts.get("effort"), Title: opts.get("title"),
 	}
 	if !opts.has("request-id") {

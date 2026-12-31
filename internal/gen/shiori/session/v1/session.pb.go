@@ -21,6 +21,102 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type SuggestNextRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            *string                `protobuf:"bytes,1,opt,name=id,proto3,oneof" json:"id,omitempty"`
+	TurnId        *string                `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3,oneof" json:"turn_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SuggestNextRequest) Reset() {
+	*x = SuggestNextRequest{}
+	mi := &file_shiori_session_v1_session_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuggestNextRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuggestNextRequest) ProtoMessage() {}
+
+func (x *SuggestNextRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_session_v1_session_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuggestNextRequest.ProtoReflect.Descriptor instead.
+func (*SuggestNextRequest) Descriptor() ([]byte, []int) {
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *SuggestNextRequest) GetId() string {
+	if x != nil && x.Id != nil {
+		return *x.Id
+	}
+	return ""
+}
+
+func (x *SuggestNextRequest) GetTurnId() string {
+	if x != nil && x.TurnId != nil {
+		return *x.TurnId
+	}
+	return ""
+}
+
+type SuggestNextResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          *string                `protobuf:"bytes,1,opt,name=text,proto3,oneof" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SuggestNextResponse) Reset() {
+	*x = SuggestNextResponse{}
+	mi := &file_shiori_session_v1_session_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SuggestNextResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SuggestNextResponse) ProtoMessage() {}
+
+func (x *SuggestNextResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shiori_session_v1_session_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SuggestNextResponse.ProtoReflect.Descriptor instead.
+func (*SuggestNextResponse) Descriptor() ([]byte, []int) {
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *SuggestNextResponse) GetText() string {
+	if x != nil && x.Text != nil {
+		return *x.Text
+	}
+	return ""
+}
+
 type ListThreadsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -29,7 +125,7 @@ type ListThreadsRequest struct {
 
 func (x *ListThreadsRequest) Reset() {
 	*x = ListThreadsRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[0]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -41,7 +137,7 @@ func (x *ListThreadsRequest) String() string {
 func (*ListThreadsRequest) ProtoMessage() {}
 
 func (x *ListThreadsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[0]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54,7 +150,7 @@ func (x *ListThreadsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListThreadsRequest.ProtoReflect.Descriptor instead.
 func (*ListThreadsRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{0}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{2}
 }
 
 type ListThreadsResponse struct {
@@ -66,7 +162,7 @@ type ListThreadsResponse struct {
 
 func (x *ListThreadsResponse) Reset() {
 	*x = ListThreadsResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[1]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78,7 +174,7 @@ func (x *ListThreadsResponse) String() string {
 func (*ListThreadsResponse) ProtoMessage() {}
 
 func (x *ListThreadsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[1]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -91,7 +187,7 @@ func (x *ListThreadsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListThreadsResponse.ProtoReflect.Descriptor instead.
 func (*ListThreadsResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{1}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListThreadsResponse) GetItems() []*ThreadSummary {
@@ -112,7 +208,7 @@ type GetThreadRequest struct {
 
 func (x *GetThreadRequest) Reset() {
 	*x = GetThreadRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[2]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -124,7 +220,7 @@ func (x *GetThreadRequest) String() string {
 func (*GetThreadRequest) ProtoMessage() {}
 
 func (x *GetThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[2]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -137,7 +233,7 @@ func (x *GetThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetThreadRequest.ProtoReflect.Descriptor instead.
 func (*GetThreadRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{2}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetThreadRequest) GetId() string {
@@ -212,7 +308,7 @@ type GetThreadResponse struct {
 
 func (x *GetThreadResponse) Reset() {
 	*x = GetThreadResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[3]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -224,7 +320,7 @@ func (x *GetThreadResponse) String() string {
 func (*GetThreadResponse) ProtoMessage() {}
 
 func (x *GetThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[3]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -237,7 +333,7 @@ func (x *GetThreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetThreadResponse.ProtoReflect.Descriptor instead.
 func (*GetThreadResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{3}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetThreadResponse) GetId() string {
@@ -584,7 +680,7 @@ type ListProjectsRequest struct {
 
 func (x *ListProjectsRequest) Reset() {
 	*x = ListProjectsRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[4]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -596,7 +692,7 @@ func (x *ListProjectsRequest) String() string {
 func (*ListProjectsRequest) ProtoMessage() {}
 
 func (x *ListProjectsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[4]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -609,7 +705,7 @@ func (x *ListProjectsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProjectsRequest.ProtoReflect.Descriptor instead.
 func (*ListProjectsRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{4}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{6}
 }
 
 type ListProjectsResponse struct {
@@ -621,7 +717,7 @@ type ListProjectsResponse struct {
 
 func (x *ListProjectsResponse) Reset() {
 	*x = ListProjectsResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[5]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -633,7 +729,7 @@ func (x *ListProjectsResponse) String() string {
 func (*ListProjectsResponse) ProtoMessage() {}
 
 func (x *ListProjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[5]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -646,7 +742,7 @@ func (x *ListProjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProjectsResponse.ProtoReflect.Descriptor instead.
 func (*ListProjectsResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{5}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListProjectsResponse) GetItems() []*Project {
@@ -665,7 +761,7 @@ type GetMobileThreadRequest struct {
 
 func (x *GetMobileThreadRequest) Reset() {
 	*x = GetMobileThreadRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[6]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -677,7 +773,7 @@ func (x *GetMobileThreadRequest) String() string {
 func (*GetMobileThreadRequest) ProtoMessage() {}
 
 func (x *GetMobileThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[6]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -690,7 +786,7 @@ func (x *GetMobileThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMobileThreadRequest.ProtoReflect.Descriptor instead.
 func (*GetMobileThreadRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{6}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetMobileThreadRequest) GetId() string {
@@ -763,7 +859,7 @@ type GetMobileThreadResponse struct {
 
 func (x *GetMobileThreadResponse) Reset() {
 	*x = GetMobileThreadResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[7]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -775,7 +871,7 @@ func (x *GetMobileThreadResponse) String() string {
 func (*GetMobileThreadResponse) ProtoMessage() {}
 
 func (x *GetMobileThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[7]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -788,7 +884,7 @@ func (x *GetMobileThreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMobileThreadResponse.ProtoReflect.Descriptor instead.
 func (*GetMobileThreadResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{7}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetMobileThreadResponse) GetId() string {
@@ -1180,7 +1276,7 @@ type GetMobileTurnsRequest struct {
 
 func (x *GetMobileTurnsRequest) Reset() {
 	*x = GetMobileTurnsRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[8]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1192,7 +1288,7 @@ func (x *GetMobileTurnsRequest) String() string {
 func (*GetMobileTurnsRequest) ProtoMessage() {}
 
 func (x *GetMobileTurnsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[8]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1205,7 +1301,7 @@ func (x *GetMobileTurnsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMobileTurnsRequest.ProtoReflect.Descriptor instead.
 func (*GetMobileTurnsRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{8}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetMobileTurnsRequest) GetId() string {
@@ -1242,7 +1338,7 @@ type GetMobileTurnsResponse struct {
 
 func (x *GetMobileTurnsResponse) Reset() {
 	*x = GetMobileTurnsResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[9]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1254,7 +1350,7 @@ func (x *GetMobileTurnsResponse) String() string {
 func (*GetMobileTurnsResponse) ProtoMessage() {}
 
 func (x *GetMobileTurnsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[9]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1267,7 +1363,7 @@ func (x *GetMobileTurnsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMobileTurnsResponse.ProtoReflect.Descriptor instead.
 func (*GetMobileTurnsResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{9}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetMobileTurnsResponse) GetThreadId() string {
@@ -1311,7 +1407,7 @@ type CreateDraftRequest struct {
 
 func (x *CreateDraftRequest) Reset() {
 	*x = CreateDraftRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[10]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1323,7 +1419,7 @@ func (x *CreateDraftRequest) String() string {
 func (*CreateDraftRequest) ProtoMessage() {}
 
 func (x *CreateDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[10]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1336,7 +1432,7 @@ func (x *CreateDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDraftRequest.ProtoReflect.Descriptor instead.
 func (*CreateDraftRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{10}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CreateDraftRequest) GetProjectId() string {
@@ -1377,7 +1473,7 @@ type CreateDraftResponse struct {
 
 func (x *CreateDraftResponse) Reset() {
 	*x = CreateDraftResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[11]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1389,7 +1485,7 @@ func (x *CreateDraftResponse) String() string {
 func (*CreateDraftResponse) ProtoMessage() {}
 
 func (x *CreateDraftResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[11]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1402,7 +1498,7 @@ func (x *CreateDraftResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDraftResponse.ProtoReflect.Descriptor instead.
 func (*CreateDraftResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{11}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CreateDraftResponse) GetId() string {
@@ -1433,7 +1529,7 @@ type SaveDraftRequest struct {
 
 func (x *SaveDraftRequest) Reset() {
 	*x = SaveDraftRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[12]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1445,7 +1541,7 @@ func (x *SaveDraftRequest) String() string {
 func (*SaveDraftRequest) ProtoMessage() {}
 
 func (x *SaveDraftRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[12]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1458,7 +1554,7 @@ func (x *SaveDraftRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDraftRequest.ProtoReflect.Descriptor instead.
 func (*SaveDraftRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{12}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SaveDraftRequest) GetId() string {
@@ -1506,7 +1602,7 @@ type SaveDraftResponse struct {
 
 func (x *SaveDraftResponse) Reset() {
 	*x = SaveDraftResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[13]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1518,7 +1614,7 @@ func (x *SaveDraftResponse) String() string {
 func (*SaveDraftResponse) ProtoMessage() {}
 
 func (x *SaveDraftResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[13]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1531,7 +1627,7 @@ func (x *SaveDraftResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveDraftResponse.ProtoReflect.Descriptor instead.
 func (*SaveDraftResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{13}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SaveDraftResponse) GetId() string {
@@ -1559,7 +1655,7 @@ type SendRequest struct {
 
 func (x *SendRequest) Reset() {
 	*x = SendRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[14]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1571,7 +1667,7 @@ func (x *SendRequest) String() string {
 func (*SendRequest) ProtoMessage() {}
 
 func (x *SendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[14]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1584,7 +1680,7 @@ func (x *SendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendRequest.ProtoReflect.Descriptor instead.
 func (*SendRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{14}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SendRequest) GetId() string {
@@ -1611,7 +1707,7 @@ type SendResponse struct {
 
 func (x *SendResponse) Reset() {
 	*x = SendResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[15]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1623,7 +1719,7 @@ func (x *SendResponse) String() string {
 func (*SendResponse) ProtoMessage() {}
 
 func (x *SendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[15]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1636,7 +1732,7 @@ func (x *SendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendResponse.ProtoReflect.Descriptor instead.
 func (*SendResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{15}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SendResponse) GetId() string {
@@ -1668,7 +1764,7 @@ type ContinueThreadRequest struct {
 
 func (x *ContinueThreadRequest) Reset() {
 	*x = ContinueThreadRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[16]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1680,7 +1776,7 @@ func (x *ContinueThreadRequest) String() string {
 func (*ContinueThreadRequest) ProtoMessage() {}
 
 func (x *ContinueThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[16]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1693,7 +1789,7 @@ func (x *ContinueThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinueThreadRequest.ProtoReflect.Descriptor instead.
 func (*ContinueThreadRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{16}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ContinueThreadRequest) GetId() string {
@@ -1748,7 +1844,7 @@ type ContinueThreadResponse struct {
 
 func (x *ContinueThreadResponse) Reset() {
 	*x = ContinueThreadResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[17]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1760,7 +1856,7 @@ func (x *ContinueThreadResponse) String() string {
 func (*ContinueThreadResponse) ProtoMessage() {}
 
 func (x *ContinueThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[17]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1773,7 +1869,7 @@ func (x *ContinueThreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinueThreadResponse.ProtoReflect.Descriptor instead.
 func (*ContinueThreadResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{17}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ContinueThreadResponse) GetId() string {
@@ -1805,7 +1901,7 @@ type EnqueueRequest struct {
 
 func (x *EnqueueRequest) Reset() {
 	*x = EnqueueRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[18]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1817,7 +1913,7 @@ func (x *EnqueueRequest) String() string {
 func (*EnqueueRequest) ProtoMessage() {}
 
 func (x *EnqueueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[18]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1830,7 +1926,7 @@ func (x *EnqueueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnqueueRequest.ProtoReflect.Descriptor instead.
 func (*EnqueueRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{18}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *EnqueueRequest) GetId() string {
@@ -1870,7 +1966,7 @@ type AttachmentList struct {
 
 func (x *AttachmentList) Reset() {
 	*x = AttachmentList{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[19]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1882,7 +1978,7 @@ func (x *AttachmentList) String() string {
 func (*AttachmentList) ProtoMessage() {}
 
 func (x *AttachmentList) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[19]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1895,7 +1991,7 @@ func (x *AttachmentList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentList.ProtoReflect.Descriptor instead.
 func (*AttachmentList) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{19}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *AttachmentList) GetItems() []*Attachment {
@@ -1918,7 +2014,7 @@ type EnqueueResponse struct {
 
 func (x *EnqueueResponse) Reset() {
 	*x = EnqueueResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[20]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1930,7 +2026,7 @@ func (x *EnqueueResponse) String() string {
 func (*EnqueueResponse) ProtoMessage() {}
 
 func (x *EnqueueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[20]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1943,7 +2039,7 @@ func (x *EnqueueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnqueueResponse.ProtoReflect.Descriptor instead.
 func (*EnqueueResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{20}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *EnqueueResponse) GetId() string {
@@ -1985,7 +2081,7 @@ type StopRequest struct {
 
 func (x *StopRequest) Reset() {
 	*x = StopRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[21]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1997,7 +2093,7 @@ func (x *StopRequest) String() string {
 func (*StopRequest) ProtoMessage() {}
 
 func (x *StopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[21]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2010,7 +2106,7 @@ func (x *StopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopRequest.ProtoReflect.Descriptor instead.
 func (*StopRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{21}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *StopRequest) GetId() string {
@@ -2037,7 +2133,7 @@ type StopResponse struct {
 
 func (x *StopResponse) Reset() {
 	*x = StopResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[22]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2049,7 +2145,7 @@ func (x *StopResponse) String() string {
 func (*StopResponse) ProtoMessage() {}
 
 func (x *StopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[22]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2062,7 +2158,7 @@ func (x *StopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopResponse.ProtoReflect.Descriptor instead.
 func (*StopResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{22}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *StopResponse) GetId() string {
@@ -2088,7 +2184,7 @@ type ArchiveRequest struct {
 
 func (x *ArchiveRequest) Reset() {
 	*x = ArchiveRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[23]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2100,7 +2196,7 @@ func (x *ArchiveRequest) String() string {
 func (*ArchiveRequest) ProtoMessage() {}
 
 func (x *ArchiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[23]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2113,7 +2209,7 @@ func (x *ArchiveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveRequest.ProtoReflect.Descriptor instead.
 func (*ArchiveRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{23}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ArchiveRequest) GetId() string {
@@ -2132,7 +2228,7 @@ type ArchiveResponse struct {
 
 func (x *ArchiveResponse) Reset() {
 	*x = ArchiveResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[24]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2144,7 +2240,7 @@ func (x *ArchiveResponse) String() string {
 func (*ArchiveResponse) ProtoMessage() {}
 
 func (x *ArchiveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[24]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2157,7 +2253,7 @@ func (x *ArchiveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchiveResponse.ProtoReflect.Descriptor instead.
 func (*ArchiveResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{24}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ArchiveResponse) GetId() string {
@@ -2179,7 +2275,7 @@ type AnswerPermissionRequest struct {
 
 func (x *AnswerPermissionRequest) Reset() {
 	*x = AnswerPermissionRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[25]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2191,7 +2287,7 @@ func (x *AnswerPermissionRequest) String() string {
 func (*AnswerPermissionRequest) ProtoMessage() {}
 
 func (x *AnswerPermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[25]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2204,7 +2300,7 @@ func (x *AnswerPermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerPermissionRequest.ProtoReflect.Descriptor instead.
 func (*AnswerPermissionRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{25}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *AnswerPermissionRequest) GetId() string {
@@ -2246,7 +2342,7 @@ type AnswerPermissionResponse struct {
 
 func (x *AnswerPermissionResponse) Reset() {
 	*x = AnswerPermissionResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[26]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2258,7 +2354,7 @@ func (x *AnswerPermissionResponse) String() string {
 func (*AnswerPermissionResponse) ProtoMessage() {}
 
 func (x *AnswerPermissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[26]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2271,7 +2367,7 @@ func (x *AnswerPermissionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerPermissionResponse.ProtoReflect.Descriptor instead.
 func (*AnswerPermissionResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{26}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *AnswerPermissionResponse) GetId() string {
@@ -2298,7 +2394,7 @@ type ForkRequest struct {
 
 func (x *ForkRequest) Reset() {
 	*x = ForkRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[27]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2310,7 +2406,7 @@ func (x *ForkRequest) String() string {
 func (*ForkRequest) ProtoMessage() {}
 
 func (x *ForkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[27]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2323,7 +2419,7 @@ func (x *ForkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkRequest.ProtoReflect.Descriptor instead.
 func (*ForkRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{27}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ForkRequest) GetId() string {
@@ -2350,7 +2446,7 @@ type ForkResponse struct {
 
 func (x *ForkResponse) Reset() {
 	*x = ForkResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[28]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2362,7 +2458,7 @@ func (x *ForkResponse) String() string {
 func (*ForkResponse) ProtoMessage() {}
 
 func (x *ForkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[28]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2375,7 +2471,7 @@ func (x *ForkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkResponse.ProtoReflect.Descriptor instead.
 func (*ForkResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{28}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ForkResponse) GetId() string {
@@ -2405,7 +2501,7 @@ type RewindRequest struct {
 
 func (x *RewindRequest) Reset() {
 	*x = RewindRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[29]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2417,7 +2513,7 @@ func (x *RewindRequest) String() string {
 func (*RewindRequest) ProtoMessage() {}
 
 func (x *RewindRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[29]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2430,7 +2526,7 @@ func (x *RewindRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RewindRequest.ProtoReflect.Descriptor instead.
 func (*RewindRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{29}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RewindRequest) GetId() string {
@@ -2471,7 +2567,7 @@ type RewindResponse struct {
 
 func (x *RewindResponse) Reset() {
 	*x = RewindResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[30]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2483,7 +2579,7 @@ func (x *RewindResponse) String() string {
 func (*RewindResponse) ProtoMessage() {}
 
 func (x *RewindResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[30]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2496,7 +2592,7 @@ func (x *RewindResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RewindResponse.ProtoReflect.Descriptor instead.
 func (*RewindResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{30}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RewindResponse) GetId() string {
@@ -2524,7 +2620,7 @@ type UndoRewindRequest struct {
 
 func (x *UndoRewindRequest) Reset() {
 	*x = UndoRewindRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[31]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2536,7 +2632,7 @@ func (x *UndoRewindRequest) String() string {
 func (*UndoRewindRequest) ProtoMessage() {}
 
 func (x *UndoRewindRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[31]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2549,7 +2645,7 @@ func (x *UndoRewindRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoRewindRequest.ProtoReflect.Descriptor instead.
 func (*UndoRewindRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{31}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *UndoRewindRequest) GetId() string {
@@ -2576,7 +2672,7 @@ type UndoRewindResponse struct {
 
 func (x *UndoRewindResponse) Reset() {
 	*x = UndoRewindResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[32]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2588,7 +2684,7 @@ func (x *UndoRewindResponse) String() string {
 func (*UndoRewindResponse) ProtoMessage() {}
 
 func (x *UndoRewindResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[32]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2601,7 +2697,7 @@ func (x *UndoRewindResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoRewindResponse.ProtoReflect.Descriptor instead.
 func (*UndoRewindResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{32}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *UndoRewindResponse) GetId() string {
@@ -2628,7 +2724,7 @@ type RetryComputerUseRequest struct {
 
 func (x *RetryComputerUseRequest) Reset() {
 	*x = RetryComputerUseRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[33]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2640,7 +2736,7 @@ func (x *RetryComputerUseRequest) String() string {
 func (*RetryComputerUseRequest) ProtoMessage() {}
 
 func (x *RetryComputerUseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[33]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2653,7 +2749,7 @@ func (x *RetryComputerUseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryComputerUseRequest.ProtoReflect.Descriptor instead.
 func (*RetryComputerUseRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{33}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RetryComputerUseRequest) GetId() string {
@@ -2680,7 +2776,7 @@ type RetryComputerUseResponse struct {
 
 func (x *RetryComputerUseResponse) Reset() {
 	*x = RetryComputerUseResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[34]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2692,7 +2788,7 @@ func (x *RetryComputerUseResponse) String() string {
 func (*RetryComputerUseResponse) ProtoMessage() {}
 
 func (x *RetryComputerUseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[34]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2705,7 +2801,7 @@ func (x *RetryComputerUseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryComputerUseResponse.ProtoReflect.Descriptor instead.
 func (*RetryComputerUseResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{34}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RetryComputerUseResponse) GetId() string {
@@ -2732,7 +2828,7 @@ type ResumeInterruptedRequest struct {
 
 func (x *ResumeInterruptedRequest) Reset() {
 	*x = ResumeInterruptedRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[35]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2744,7 +2840,7 @@ func (x *ResumeInterruptedRequest) String() string {
 func (*ResumeInterruptedRequest) ProtoMessage() {}
 
 func (x *ResumeInterruptedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[35]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2757,7 +2853,7 @@ func (x *ResumeInterruptedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeInterruptedRequest.ProtoReflect.Descriptor instead.
 func (*ResumeInterruptedRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{35}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ResumeInterruptedRequest) GetId() string {
@@ -2784,7 +2880,7 @@ type ResumeInterruptedResponse struct {
 
 func (x *ResumeInterruptedResponse) Reset() {
 	*x = ResumeInterruptedResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[36]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2796,7 +2892,7 @@ func (x *ResumeInterruptedResponse) String() string {
 func (*ResumeInterruptedResponse) ProtoMessage() {}
 
 func (x *ResumeInterruptedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[36]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2809,7 +2905,7 @@ func (x *ResumeInterruptedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeInterruptedResponse.ProtoReflect.Descriptor instead.
 func (*ResumeInterruptedResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{36}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ResumeInterruptedResponse) GetId() string {
@@ -2835,7 +2931,7 @@ type DismissCrashRecoveryRequest struct {
 
 func (x *DismissCrashRecoveryRequest) Reset() {
 	*x = DismissCrashRecoveryRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[37]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2847,7 +2943,7 @@ func (x *DismissCrashRecoveryRequest) String() string {
 func (*DismissCrashRecoveryRequest) ProtoMessage() {}
 
 func (x *DismissCrashRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[37]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2860,7 +2956,7 @@ func (x *DismissCrashRecoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissCrashRecoveryRequest.ProtoReflect.Descriptor instead.
 func (*DismissCrashRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{37}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *DismissCrashRecoveryRequest) GetId() string {
@@ -2879,7 +2975,7 @@ type DismissCrashRecoveryResponse struct {
 
 func (x *DismissCrashRecoveryResponse) Reset() {
 	*x = DismissCrashRecoveryResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[38]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2891,7 +2987,7 @@ func (x *DismissCrashRecoveryResponse) String() string {
 func (*DismissCrashRecoveryResponse) ProtoMessage() {}
 
 func (x *DismissCrashRecoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[38]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2904,7 +3000,7 @@ func (x *DismissCrashRecoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissCrashRecoveryResponse.ProtoReflect.Descriptor instead.
 func (*DismissCrashRecoveryResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{38}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *DismissCrashRecoveryResponse) GetId() string {
@@ -2924,7 +3020,7 @@ type DequeueRequest struct {
 
 func (x *DequeueRequest) Reset() {
 	*x = DequeueRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[39]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2936,7 +3032,7 @@ func (x *DequeueRequest) String() string {
 func (*DequeueRequest) ProtoMessage() {}
 
 func (x *DequeueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[39]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2949,7 +3045,7 @@ func (x *DequeueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DequeueRequest.ProtoReflect.Descriptor instead.
 func (*DequeueRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{39}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *DequeueRequest) GetId() string {
@@ -2976,7 +3072,7 @@ type DequeueResponse struct {
 
 func (x *DequeueResponse) Reset() {
 	*x = DequeueResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[40]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2988,7 +3084,7 @@ func (x *DequeueResponse) String() string {
 func (*DequeueResponse) ProtoMessage() {}
 
 func (x *DequeueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[40]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3001,7 +3097,7 @@ func (x *DequeueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DequeueResponse.ProtoReflect.Descriptor instead.
 func (*DequeueResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{40}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *DequeueResponse) GetId() string {
@@ -3027,7 +3123,7 @@ type SendQueuedRequest struct {
 
 func (x *SendQueuedRequest) Reset() {
 	*x = SendQueuedRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[41]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3039,7 +3135,7 @@ func (x *SendQueuedRequest) String() string {
 func (*SendQueuedRequest) ProtoMessage() {}
 
 func (x *SendQueuedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[41]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3052,7 +3148,7 @@ func (x *SendQueuedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendQueuedRequest.ProtoReflect.Descriptor instead.
 func (*SendQueuedRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{41}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SendQueuedRequest) GetId() string {
@@ -3072,7 +3168,7 @@ type SendQueuedResponse struct {
 
 func (x *SendQueuedResponse) Reset() {
 	*x = SendQueuedResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[42]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3084,7 +3180,7 @@ func (x *SendQueuedResponse) String() string {
 func (*SendQueuedResponse) ProtoMessage() {}
 
 func (x *SendQueuedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[42]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3097,7 +3193,7 @@ func (x *SendQueuedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendQueuedResponse.ProtoReflect.Descriptor instead.
 func (*SendQueuedResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{42}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *SendQueuedResponse) GetId() string {
@@ -3124,7 +3220,7 @@ type SteerQueuedRequest struct {
 
 func (x *SteerQueuedRequest) Reset() {
 	*x = SteerQueuedRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[43]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3136,7 +3232,7 @@ func (x *SteerQueuedRequest) String() string {
 func (*SteerQueuedRequest) ProtoMessage() {}
 
 func (x *SteerQueuedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[43]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3149,7 +3245,7 @@ func (x *SteerQueuedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SteerQueuedRequest.ProtoReflect.Descriptor instead.
 func (*SteerQueuedRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{43}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *SteerQueuedRequest) GetId() string {
@@ -3177,7 +3273,7 @@ type SteerQueuedResponse struct {
 
 func (x *SteerQueuedResponse) Reset() {
 	*x = SteerQueuedResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[44]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3189,7 +3285,7 @@ func (x *SteerQueuedResponse) String() string {
 func (*SteerQueuedResponse) ProtoMessage() {}
 
 func (x *SteerQueuedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[44]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3202,7 +3298,7 @@ func (x *SteerQueuedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SteerQueuedResponse.ProtoReflect.Descriptor instead.
 func (*SteerQueuedResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{44}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *SteerQueuedResponse) GetId() string {
@@ -3244,7 +3340,7 @@ type HandoffRequest struct {
 
 func (x *HandoffRequest) Reset() {
 	*x = HandoffRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[45]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3256,7 +3352,7 @@ func (x *HandoffRequest) String() string {
 func (*HandoffRequest) ProtoMessage() {}
 
 func (x *HandoffRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[45]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3269,7 +3365,7 @@ func (x *HandoffRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandoffRequest.ProtoReflect.Descriptor instead.
 func (*HandoffRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{45}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *HandoffRequest) GetId() string {
@@ -3354,7 +3450,7 @@ type HandoffResponse struct {
 
 func (x *HandoffResponse) Reset() {
 	*x = HandoffResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[46]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3366,7 +3462,7 @@ func (x *HandoffResponse) String() string {
 func (*HandoffResponse) ProtoMessage() {}
 
 func (x *HandoffResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[46]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3379,7 +3475,7 @@ func (x *HandoffResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandoffResponse.ProtoReflect.Descriptor instead.
 func (*HandoffResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{46}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *HandoffResponse) GetId() string {
@@ -3420,7 +3516,7 @@ type SetPermissionModeRequest struct {
 
 func (x *SetPermissionModeRequest) Reset() {
 	*x = SetPermissionModeRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[47]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3432,7 +3528,7 @@ func (x *SetPermissionModeRequest) String() string {
 func (*SetPermissionModeRequest) ProtoMessage() {}
 
 func (x *SetPermissionModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[47]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3445,7 +3541,7 @@ func (x *SetPermissionModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPermissionModeRequest.ProtoReflect.Descriptor instead.
 func (*SetPermissionModeRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{47}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *SetPermissionModeRequest) GetId() string {
@@ -3471,7 +3567,7 @@ type SetPermissionModeResponse struct {
 
 func (x *SetPermissionModeResponse) Reset() {
 	*x = SetPermissionModeResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[48]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3483,7 +3579,7 @@ func (x *SetPermissionModeResponse) String() string {
 func (*SetPermissionModeResponse) ProtoMessage() {}
 
 func (x *SetPermissionModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[48]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3496,7 +3592,7 @@ func (x *SetPermissionModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPermissionModeResponse.ProtoReflect.Descriptor instead.
 func (*SetPermissionModeResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{48}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *SetPermissionModeResponse) GetId() string {
@@ -3516,7 +3612,7 @@ type SetTitleRequest struct {
 
 func (x *SetTitleRequest) Reset() {
 	*x = SetTitleRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[49]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3528,7 +3624,7 @@ func (x *SetTitleRequest) String() string {
 func (*SetTitleRequest) ProtoMessage() {}
 
 func (x *SetTitleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[49]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3541,7 +3637,7 @@ func (x *SetTitleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTitleRequest.ProtoReflect.Descriptor instead.
 func (*SetTitleRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{49}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *SetTitleRequest) GetId() string {
@@ -3567,7 +3663,7 @@ type SetTitleResponse struct {
 
 func (x *SetTitleResponse) Reset() {
 	*x = SetTitleResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[50]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3579,7 +3675,7 @@ func (x *SetTitleResponse) String() string {
 func (*SetTitleResponse) ProtoMessage() {}
 
 func (x *SetTitleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[50]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3592,7 +3688,7 @@ func (x *SetTitleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTitleResponse.ProtoReflect.Descriptor instead.
 func (*SetTitleResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{50}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *SetTitleResponse) GetId() string {
@@ -3611,7 +3707,7 @@ type UnarchiveRequest struct {
 
 func (x *UnarchiveRequest) Reset() {
 	*x = UnarchiveRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[51]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3623,7 +3719,7 @@ func (x *UnarchiveRequest) String() string {
 func (*UnarchiveRequest) ProtoMessage() {}
 
 func (x *UnarchiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[51]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3636,7 +3732,7 @@ func (x *UnarchiveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnarchiveRequest.ProtoReflect.Descriptor instead.
 func (*UnarchiveRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{51}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *UnarchiveRequest) GetId() string {
@@ -3655,7 +3751,7 @@ type UnarchiveResponse struct {
 
 func (x *UnarchiveResponse) Reset() {
 	*x = UnarchiveResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[52]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3667,7 +3763,7 @@ func (x *UnarchiveResponse) String() string {
 func (*UnarchiveResponse) ProtoMessage() {}
 
 func (x *UnarchiveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[52]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3680,7 +3776,7 @@ func (x *UnarchiveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnarchiveResponse.ProtoReflect.Descriptor instead.
 func (*UnarchiveResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{52}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *UnarchiveResponse) GetId() string {
@@ -3699,7 +3795,7 @@ type DeleteRequest struct {
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[53]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3711,7 +3807,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[53]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3724,7 +3820,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{53}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *DeleteRequest) GetId() string {
@@ -3743,7 +3839,7 @@ type DeleteResponse struct {
 
 func (x *DeleteResponse) Reset() {
 	*x = DeleteResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[54]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3755,7 +3851,7 @@ func (x *DeleteResponse) String() string {
 func (*DeleteResponse) ProtoMessage() {}
 
 func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[54]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3768,7 +3864,7 @@ func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResponse.ProtoReflect.Descriptor instead.
 func (*DeleteResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{54}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *DeleteResponse) GetId() string {
@@ -3827,7 +3923,7 @@ type ThreadSummary struct {
 
 func (x *ThreadSummary) Reset() {
 	*x = ThreadSummary{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[55]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3839,7 +3935,7 @@ func (x *ThreadSummary) String() string {
 func (*ThreadSummary) ProtoMessage() {}
 
 func (x *ThreadSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[55]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3852,7 +3948,7 @@ func (x *ThreadSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadSummary.ProtoReflect.Descriptor instead.
 func (*ThreadSummary) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{55}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ThreadSummary) GetId() string {
@@ -4157,7 +4253,7 @@ type Project struct {
 
 func (x *Project) Reset() {
 	*x = Project{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[56]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4169,7 +4265,7 @@ func (x *Project) String() string {
 func (*Project) ProtoMessage() {}
 
 func (x *Project) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[56]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4182,7 +4278,7 @@ func (x *Project) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Project.ProtoReflect.Descriptor instead.
 func (*Project) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{56}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *Project) GetId() string {
@@ -4244,7 +4340,7 @@ type ProjectRef struct {
 
 func (x *ProjectRef) Reset() {
 	*x = ProjectRef{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[57]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4256,7 +4352,7 @@ func (x *ProjectRef) String() string {
 func (*ProjectRef) ProtoMessage() {}
 
 func (x *ProjectRef) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[57]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4269,7 +4365,7 @@ func (x *ProjectRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectRef.ProtoReflect.Descriptor instead.
 func (*ProjectRef) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{57}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ProjectRef) GetId() string {
@@ -4296,7 +4392,7 @@ type AvailableCommand struct {
 
 func (x *AvailableCommand) Reset() {
 	*x = AvailableCommand{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[58]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4308,7 +4404,7 @@ func (x *AvailableCommand) String() string {
 func (*AvailableCommand) ProtoMessage() {}
 
 func (x *AvailableCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[58]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4321,7 +4417,7 @@ func (x *AvailableCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AvailableCommand.ProtoReflect.Descriptor instead.
 func (*AvailableCommand) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{58}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *AvailableCommand) GetName() string {
@@ -4351,7 +4447,7 @@ type SubagentLink struct {
 
 func (x *SubagentLink) Reset() {
 	*x = SubagentLink{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[59]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4363,7 +4459,7 @@ func (x *SubagentLink) String() string {
 func (*SubagentLink) ProtoMessage() {}
 
 func (x *SubagentLink) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[59]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4376,7 +4472,7 @@ func (x *SubagentLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubagentLink.ProtoReflect.Descriptor instead.
 func (*SubagentLink) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{59}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *SubagentLink) GetSessionId() string {
@@ -4431,7 +4527,7 @@ type CrashRecovery struct {
 
 func (x *CrashRecovery) Reset() {
 	*x = CrashRecovery{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[60]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4443,7 +4539,7 @@ func (x *CrashRecovery) String() string {
 func (*CrashRecovery) ProtoMessage() {}
 
 func (x *CrashRecovery) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[60]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4456,7 +4552,7 @@ func (x *CrashRecovery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CrashRecovery.ProtoReflect.Descriptor instead.
 func (*CrashRecovery) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{60}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *CrashRecovery) GetOriginTurnId() string {
@@ -4532,7 +4628,7 @@ type Attachment struct {
 
 func (x *Attachment) Reset() {
 	*x = Attachment{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[61]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4544,7 +4640,7 @@ func (x *Attachment) String() string {
 func (*Attachment) ProtoMessage() {}
 
 func (x *Attachment) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[61]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4557,7 +4653,7 @@ func (x *Attachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attachment.ProtoReflect.Descriptor instead.
 func (*Attachment) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{61}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *Attachment) GetText() string {
@@ -4584,7 +4680,7 @@ type MobileAttachment struct {
 
 func (x *MobileAttachment) Reset() {
 	*x = MobileAttachment{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[62]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4596,7 +4692,7 @@ func (x *MobileAttachment) String() string {
 func (*MobileAttachment) ProtoMessage() {}
 
 func (x *MobileAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[62]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4609,7 +4705,7 @@ func (x *MobileAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MobileAttachment.ProtoReflect.Descriptor instead.
 func (*MobileAttachment) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{62}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *MobileAttachment) GetType() string {
@@ -4642,7 +4738,7 @@ type Draft struct {
 
 func (x *Draft) Reset() {
 	*x = Draft{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[63]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4654,7 +4750,7 @@ func (x *Draft) String() string {
 func (*Draft) ProtoMessage() {}
 
 func (x *Draft) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[63]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4667,7 +4763,7 @@ func (x *Draft) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Draft.ProtoReflect.Descriptor instead.
 func (*Draft) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{63}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *Draft) GetPrompt() string {
@@ -4726,7 +4822,7 @@ type MobileDraft struct {
 
 func (x *MobileDraft) Reset() {
 	*x = MobileDraft{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[64]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4738,7 +4834,7 @@ func (x *MobileDraft) String() string {
 func (*MobileDraft) ProtoMessage() {}
 
 func (x *MobileDraft) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[64]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4751,7 +4847,7 @@ func (x *MobileDraft) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MobileDraft.ProtoReflect.Descriptor instead.
 func (*MobileDraft) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{64}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *MobileDraft) GetPrompt() string {
@@ -4809,7 +4905,7 @@ type QueuedMessage struct {
 
 func (x *QueuedMessage) Reset() {
 	*x = QueuedMessage{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[65]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4821,7 +4917,7 @@ func (x *QueuedMessage) String() string {
 func (*QueuedMessage) ProtoMessage() {}
 
 func (x *QueuedMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[65]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4834,7 +4930,7 @@ func (x *QueuedMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuedMessage.ProtoReflect.Descriptor instead.
 func (*QueuedMessage) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{65}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *QueuedMessage) GetId() string {
@@ -4884,7 +4980,7 @@ type MobileQueuedMessage struct {
 
 func (x *MobileQueuedMessage) Reset() {
 	*x = MobileQueuedMessage{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[66]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4896,7 +4992,7 @@ func (x *MobileQueuedMessage) String() string {
 func (*MobileQueuedMessage) ProtoMessage() {}
 
 func (x *MobileQueuedMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[66]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4909,7 +5005,7 @@ func (x *MobileQueuedMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MobileQueuedMessage.ProtoReflect.Descriptor instead.
 func (*MobileQueuedMessage) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{66}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *MobileQueuedMessage) GetId() string {
@@ -4950,7 +5046,7 @@ type Turn struct {
 
 func (x *Turn) Reset() {
 	*x = Turn{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[67]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4962,7 +5058,7 @@ func (x *Turn) String() string {
 func (*Turn) ProtoMessage() {}
 
 func (x *Turn) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[67]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4975,7 +5071,7 @@ func (x *Turn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Turn.ProtoReflect.Descriptor instead.
 func (*Turn) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{67}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *Turn) GetId() string {
@@ -5059,7 +5155,7 @@ type MobileTurn struct {
 
 func (x *MobileTurn) Reset() {
 	*x = MobileTurn{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[68]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5071,7 +5167,7 @@ func (x *MobileTurn) String() string {
 func (*MobileTurn) ProtoMessage() {}
 
 func (x *MobileTurn) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[68]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5084,7 +5180,7 @@ func (x *MobileTurn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MobileTurn.ProtoReflect.Descriptor instead.
 func (*MobileTurn) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{68}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *MobileTurn) GetId() string {
@@ -5168,7 +5264,7 @@ type PermissionOption struct {
 
 func (x *PermissionOption) Reset() {
 	*x = PermissionOption{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[69]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5180,7 +5276,7 @@ func (x *PermissionOption) String() string {
 func (*PermissionOption) ProtoMessage() {}
 
 func (x *PermissionOption) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[69]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5193,7 +5289,7 @@ func (x *PermissionOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionOption.ProtoReflect.Descriptor instead.
 func (*PermissionOption) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{69}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *PermissionOption) GetOptionId() string {
@@ -5231,7 +5327,7 @@ type EventPermissionOption struct {
 
 func (x *EventPermissionOption) Reset() {
 	*x = EventPermissionOption{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[70]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5243,7 +5339,7 @@ func (x *EventPermissionOption) String() string {
 func (*EventPermissionOption) ProtoMessage() {}
 
 func (x *EventPermissionOption) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[70]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5256,7 +5352,7 @@ func (x *EventPermissionOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventPermissionOption.ProtoReflect.Descriptor instead.
 func (*EventPermissionOption) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{70}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *EventPermissionOption) GetOptionId() string {
@@ -5308,7 +5404,7 @@ type RunningTool struct {
 
 func (x *RunningTool) Reset() {
 	*x = RunningTool{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[71]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5320,7 +5416,7 @@ func (x *RunningTool) String() string {
 func (*RunningTool) ProtoMessage() {}
 
 func (x *RunningTool) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[71]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5333,7 +5429,7 @@ func (x *RunningTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunningTool.ProtoReflect.Descriptor instead.
 func (*RunningTool) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{71}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *RunningTool) GetType() string {
@@ -5436,7 +5532,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[72]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5448,7 +5544,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[72]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5461,7 +5557,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{72}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *Event) GetType() string {
@@ -5851,7 +5947,7 @@ type ApprovalContext struct {
 
 func (x *ApprovalContext) Reset() {
 	*x = ApprovalContext{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[73]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5863,7 +5959,7 @@ func (x *ApprovalContext) String() string {
 func (*ApprovalContext) ProtoMessage() {}
 
 func (x *ApprovalContext) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[73]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5876,7 +5972,7 @@ func (x *ApprovalContext) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApprovalContext.ProtoReflect.Descriptor instead.
 func (*ApprovalContext) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{73}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ApprovalContext) GetJustification() string {
@@ -5968,7 +6064,7 @@ type MobileEvent struct {
 
 func (x *MobileEvent) Reset() {
 	*x = MobileEvent{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[74]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5980,7 +6076,7 @@ func (x *MobileEvent) String() string {
 func (*MobileEvent) ProtoMessage() {}
 
 func (x *MobileEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[74]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5993,7 +6089,7 @@ func (x *MobileEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MobileEvent.ProtoReflect.Descriptor instead.
 func (*MobileEvent) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{74}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *MobileEvent) GetType() string {
@@ -6232,7 +6328,7 @@ type ProjectedInput struct {
 
 func (x *ProjectedInput) Reset() {
 	*x = ProjectedInput{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[75]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6244,7 +6340,7 @@ func (x *ProjectedInput) String() string {
 func (*ProjectedInput) ProtoMessage() {}
 
 func (x *ProjectedInput) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[75]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6257,7 +6353,7 @@ func (x *ProjectedInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectedInput.ProtoReflect.Descriptor instead.
 func (*ProjectedInput) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{75}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ProjectedInput) GetValue() isProjectedInput_Value {
@@ -6361,7 +6457,7 @@ type ProjectedScalar struct {
 
 func (x *ProjectedScalar) Reset() {
 	*x = ProjectedScalar{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[76]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6373,7 +6469,7 @@ func (x *ProjectedScalar) String() string {
 func (*ProjectedScalar) ProtoMessage() {}
 
 func (x *ProjectedScalar) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[76]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6386,7 +6482,7 @@ func (x *ProjectedScalar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectedScalar.ProtoReflect.Descriptor instead.
 func (*ProjectedScalar) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{76}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ProjectedScalar) GetValue() isProjectedScalar_Value {
@@ -6467,7 +6563,7 @@ type ProjectedFields struct {
 
 func (x *ProjectedFields) Reset() {
 	*x = ProjectedFields{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[77]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6479,7 +6575,7 @@ func (x *ProjectedFields) String() string {
 func (*ProjectedFields) ProtoMessage() {}
 
 func (x *ProjectedFields) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[77]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6492,7 +6588,7 @@ func (x *ProjectedFields) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectedFields.ProtoReflect.Descriptor instead.
 func (*ProjectedFields) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{77}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *ProjectedFields) GetCommand() string {
@@ -6602,7 +6698,7 @@ type FileChanges struct {
 
 func (x *FileChanges) Reset() {
 	*x = FileChanges{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[78]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6614,7 +6710,7 @@ func (x *FileChanges) String() string {
 func (*FileChanges) ProtoMessage() {}
 
 func (x *FileChanges) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[78]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6627,7 +6723,7 @@ func (x *FileChanges) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChanges.ProtoReflect.Descriptor instead.
 func (*FileChanges) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{78}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *FileChanges) GetItems() []*FileChange {
@@ -6647,7 +6743,7 @@ type FileChange struct {
 
 func (x *FileChange) Reset() {
 	*x = FileChange{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[79]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6659,7 +6755,7 @@ func (x *FileChange) String() string {
 func (*FileChange) ProtoMessage() {}
 
 func (x *FileChange) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[79]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6672,7 +6768,7 @@ func (x *FileChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChange.ProtoReflect.Descriptor instead.
 func (*FileChange) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{79}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *FileChange) GetPath() string {
@@ -6703,7 +6799,7 @@ type FileChangeKind struct {
 
 func (x *FileChangeKind) Reset() {
 	*x = FileChangeKind{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[80]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6715,7 +6811,7 @@ func (x *FileChangeKind) String() string {
 func (*FileChangeKind) ProtoMessage() {}
 
 func (x *FileChangeKind) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[80]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6728,7 +6824,7 @@ func (x *FileChangeKind) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChangeKind.ProtoReflect.Descriptor instead.
 func (*FileChangeKind) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{80}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *FileChangeKind) GetValue() isFileChangeKind_Value {
@@ -6781,7 +6877,7 @@ type FileChangeKindObject struct {
 
 func (x *FileChangeKindObject) Reset() {
 	*x = FileChangeKindObject{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[81]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6793,7 +6889,7 @@ func (x *FileChangeKindObject) String() string {
 func (*FileChangeKindObject) ProtoMessage() {}
 
 func (x *FileChangeKindObject) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[81]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6806,7 +6902,7 @@ func (x *FileChangeKindObject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileChangeKindObject.ProtoReflect.Descriptor instead.
 func (*FileChangeKindObject) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{81}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *FileChangeKindObject) GetType() string {
@@ -6826,7 +6922,7 @@ type ThreadRef struct {
 
 func (x *ThreadRef) Reset() {
 	*x = ThreadRef{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[82]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6838,7 +6934,7 @@ func (x *ThreadRef) String() string {
 func (*ThreadRef) ProtoMessage() {}
 
 func (x *ThreadRef) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[82]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6851,7 +6947,7 @@ func (x *ThreadRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadRef.ProtoReflect.Descriptor instead.
 func (*ThreadRef) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{82}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ThreadRef) GetMachineId() string {
@@ -6879,7 +6975,7 @@ type HandoffLink struct {
 
 func (x *HandoffLink) Reset() {
 	*x = HandoffLink{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[83]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6891,7 +6987,7 @@ func (x *HandoffLink) String() string {
 func (*HandoffLink) ProtoMessage() {}
 
 func (x *HandoffLink) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[83]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6904,7 +7000,7 @@ func (x *HandoffLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandoffLink.ProtoReflect.Descriptor instead.
 func (*HandoffLink) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{83}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *HandoffLink) GetHandoffId() string {
@@ -6947,7 +7043,7 @@ type AcceptHandoffRequest struct {
 
 func (x *AcceptHandoffRequest) Reset() {
 	*x = AcceptHandoffRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[84]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6959,7 +7055,7 @@ func (x *AcceptHandoffRequest) String() string {
 func (*AcceptHandoffRequest) ProtoMessage() {}
 
 func (x *AcceptHandoffRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[84]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6972,7 +7068,7 @@ func (x *AcceptHandoffRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptHandoffRequest.ProtoReflect.Descriptor instead.
 func (*AcceptHandoffRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{84}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *AcceptHandoffRequest) GetHandoffId() string {
@@ -7065,7 +7161,7 @@ type AcceptHandoffResponse struct {
 
 func (x *AcceptHandoffResponse) Reset() {
 	*x = AcceptHandoffResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[85]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7077,7 +7173,7 @@ func (x *AcceptHandoffResponse) String() string {
 func (*AcceptHandoffResponse) ProtoMessage() {}
 
 func (x *AcceptHandoffResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[85]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7090,7 +7186,7 @@ func (x *AcceptHandoffResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptHandoffResponse.ProtoReflect.Descriptor instead.
 func (*AcceptHandoffResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{85}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *AcceptHandoffResponse) GetHandoffId() string {
@@ -7137,7 +7233,7 @@ type GetHandoffAcceptanceRequest struct {
 
 func (x *GetHandoffAcceptanceRequest) Reset() {
 	*x = GetHandoffAcceptanceRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[86]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7149,7 +7245,7 @@ func (x *GetHandoffAcceptanceRequest) String() string {
 func (*GetHandoffAcceptanceRequest) ProtoMessage() {}
 
 func (x *GetHandoffAcceptanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[86]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7162,7 +7258,7 @@ func (x *GetHandoffAcceptanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHandoffAcceptanceRequest.ProtoReflect.Descriptor instead.
 func (*GetHandoffAcceptanceRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{86}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *GetHandoffAcceptanceRequest) GetHandoffId() string {
@@ -7185,7 +7281,7 @@ type GetHandoffAcceptanceResponse struct {
 
 func (x *GetHandoffAcceptanceResponse) Reset() {
 	*x = GetHandoffAcceptanceResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[87]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7197,7 +7293,7 @@ func (x *GetHandoffAcceptanceResponse) String() string {
 func (*GetHandoffAcceptanceResponse) ProtoMessage() {}
 
 func (x *GetHandoffAcceptanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[87]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7210,7 +7306,7 @@ func (x *GetHandoffAcceptanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHandoffAcceptanceResponse.ProtoReflect.Descriptor instead.
 func (*GetHandoffAcceptanceResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{87}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *GetHandoffAcceptanceResponse) GetHandoffId() string {
@@ -7259,7 +7355,7 @@ type InspectHandoffProjectRequest struct {
 
 func (x *InspectHandoffProjectRequest) Reset() {
 	*x = InspectHandoffProjectRequest{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[88]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7271,7 +7367,7 @@ func (x *InspectHandoffProjectRequest) String() string {
 func (*InspectHandoffProjectRequest) ProtoMessage() {}
 
 func (x *InspectHandoffProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[88]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7284,7 +7380,7 @@ func (x *InspectHandoffProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectHandoffProjectRequest.ProtoReflect.Descriptor instead.
 func (*InspectHandoffProjectRequest) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{88}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *InspectHandoffProjectRequest) GetProjectId() string {
@@ -7321,7 +7417,7 @@ type InspectHandoffProjectResponse struct {
 
 func (x *InspectHandoffProjectResponse) Reset() {
 	*x = InspectHandoffProjectResponse{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[89]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7333,7 +7429,7 @@ func (x *InspectHandoffProjectResponse) String() string {
 func (*InspectHandoffProjectResponse) ProtoMessage() {}
 
 func (x *InspectHandoffProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[89]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7346,7 +7442,7 @@ func (x *InspectHandoffProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectHandoffProjectResponse.ProtoReflect.Descriptor instead.
 func (*InspectHandoffProjectResponse) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{89}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *InspectHandoffProjectResponse) GetCwd() string {
@@ -7397,7 +7493,7 @@ type LocalPresence struct {
 
 func (x *LocalPresence) Reset() {
 	*x = LocalPresence{}
-	mi := &file_shiori_session_v1_session_proto_msgTypes[90]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7409,7 +7505,7 @@ func (x *LocalPresence) String() string {
 func (*LocalPresence) ProtoMessage() {}
 
 func (x *LocalPresence) ProtoReflect() protoreflect.Message {
-	mi := &file_shiori_session_v1_session_proto_msgTypes[90]
+	mi := &file_shiori_session_v1_session_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7422,7 +7518,7 @@ func (x *LocalPresence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalPresence.ProtoReflect.Descriptor instead.
 func (*LocalPresence) Descriptor() ([]byte, []int) {
-	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{90}
+	return file_shiori_session_v1_session_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *LocalPresence) GetNullFields() []string {
@@ -7450,7 +7546,16 @@ var File_shiori_session_v1_session_proto protoreflect.FileDescriptor
 
 const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x1fshiori/session/v1/session.proto\x12\x11shiori.session.v1\"\x14\n" +
+	"\x1fshiori/session/v1/session.proto\x12\x11shiori.session.v1\"Z\n" +
+	"\x12SuggestNextRequest\x12\x13\n" +
+	"\x02id\x18\x01 \x01(\tH\x00R\x02id\x88\x01\x01\x12\x1c\n" +
+	"\aturn_id\x18\x02 \x01(\tH\x01R\x06turnId\x88\x01\x01B\x05\n" +
+	"\x03_idB\n" +
+	"\n" +
+	"\b_turn_id\"7\n" +
+	"\x13SuggestNextResponse\x12\x17\n" +
+	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x88\x01\x01B\a\n" +
+	"\x05_text\"\x14\n" +
 	"\x12ListThreadsRequest\"M\n" +
 	"\x13ListThreadsResponse\x126\n" +
 	"\x05items\x18\x01 \x03(\v2 .shiori.session.v1.ThreadSummaryR\x05items\"a\n" +
@@ -8606,9 +8711,10 @@ const file_shiori_session_v1_session_proto_rawDesc = "" +
 	"\vempty_lists\x18\x02 \x03(\tR\n" +
 	"emptyLists\x12/\n" +
 	"\x11draft_effort_null\x18\x03 \x01(\bH\x00R\x0fdraftEffortNull\x88\x01\x01B\x14\n" +
-	"\x12_draft_effort_null2\xa3\x16\n" +
+	"\x12_draft_effort_null2\x81\x17\n" +
 	"\x0eSessionService\x12\\\n" +
-	"\vListThreads\x12%.shiori.session.v1.ListThreadsRequest\x1a&.shiori.session.v1.ListThreadsResponse\x12V\n" +
+	"\vListThreads\x12%.shiori.session.v1.ListThreadsRequest\x1a&.shiori.session.v1.ListThreadsResponse\x12\\\n" +
+	"\vSuggestNext\x12%.shiori.session.v1.SuggestNextRequest\x1a&.shiori.session.v1.SuggestNextResponse\x12V\n" +
 	"\tGetThread\x12#.shiori.session.v1.GetThreadRequest\x1a$.shiori.session.v1.GetThreadResponse\x12_\n" +
 	"\fListProjects\x12&.shiori.session.v1.ListProjectsRequest\x1a'.shiori.session.v1.ListProjectsResponse\x12h\n" +
 	"\x0fGetMobileThread\x12).shiori.session.v1.GetMobileThreadRequest\x1a*.shiori.session.v1.GetMobileThreadResponse\x12e\n" +
@@ -8653,225 +8759,229 @@ func file_shiori_session_v1_session_proto_rawDescGZIP() []byte {
 	return file_shiori_session_v1_session_proto_rawDescData
 }
 
-var file_shiori_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 91)
+var file_shiori_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 93)
 var file_shiori_session_v1_session_proto_goTypes = []any{
-	(*ListThreadsRequest)(nil),            // 0: shiori.session.v1.ListThreadsRequest
-	(*ListThreadsResponse)(nil),           // 1: shiori.session.v1.ListThreadsResponse
-	(*GetThreadRequest)(nil),              // 2: shiori.session.v1.GetThreadRequest
-	(*GetThreadResponse)(nil),             // 3: shiori.session.v1.GetThreadResponse
-	(*ListProjectsRequest)(nil),           // 4: shiori.session.v1.ListProjectsRequest
-	(*ListProjectsResponse)(nil),          // 5: shiori.session.v1.ListProjectsResponse
-	(*GetMobileThreadRequest)(nil),        // 6: shiori.session.v1.GetMobileThreadRequest
-	(*GetMobileThreadResponse)(nil),       // 7: shiori.session.v1.GetMobileThreadResponse
-	(*GetMobileTurnsRequest)(nil),         // 8: shiori.session.v1.GetMobileTurnsRequest
-	(*GetMobileTurnsResponse)(nil),        // 9: shiori.session.v1.GetMobileTurnsResponse
-	(*CreateDraftRequest)(nil),            // 10: shiori.session.v1.CreateDraftRequest
-	(*CreateDraftResponse)(nil),           // 11: shiori.session.v1.CreateDraftResponse
-	(*SaveDraftRequest)(nil),              // 12: shiori.session.v1.SaveDraftRequest
-	(*SaveDraftResponse)(nil),             // 13: shiori.session.v1.SaveDraftResponse
-	(*SendRequest)(nil),                   // 14: shiori.session.v1.SendRequest
-	(*SendResponse)(nil),                  // 15: shiori.session.v1.SendResponse
-	(*ContinueThreadRequest)(nil),         // 16: shiori.session.v1.ContinueThreadRequest
-	(*ContinueThreadResponse)(nil),        // 17: shiori.session.v1.ContinueThreadResponse
-	(*EnqueueRequest)(nil),                // 18: shiori.session.v1.EnqueueRequest
-	(*AttachmentList)(nil),                // 19: shiori.session.v1.AttachmentList
-	(*EnqueueResponse)(nil),               // 20: shiori.session.v1.EnqueueResponse
-	(*StopRequest)(nil),                   // 21: shiori.session.v1.StopRequest
-	(*StopResponse)(nil),                  // 22: shiori.session.v1.StopResponse
-	(*ArchiveRequest)(nil),                // 23: shiori.session.v1.ArchiveRequest
-	(*ArchiveResponse)(nil),               // 24: shiori.session.v1.ArchiveResponse
-	(*AnswerPermissionRequest)(nil),       // 25: shiori.session.v1.AnswerPermissionRequest
-	(*AnswerPermissionResponse)(nil),      // 26: shiori.session.v1.AnswerPermissionResponse
-	(*ForkRequest)(nil),                   // 27: shiori.session.v1.ForkRequest
-	(*ForkResponse)(nil),                  // 28: shiori.session.v1.ForkResponse
-	(*RewindRequest)(nil),                 // 29: shiori.session.v1.RewindRequest
-	(*RewindResponse)(nil),                // 30: shiori.session.v1.RewindResponse
-	(*UndoRewindRequest)(nil),             // 31: shiori.session.v1.UndoRewindRequest
-	(*UndoRewindResponse)(nil),            // 32: shiori.session.v1.UndoRewindResponse
-	(*RetryComputerUseRequest)(nil),       // 33: shiori.session.v1.RetryComputerUseRequest
-	(*RetryComputerUseResponse)(nil),      // 34: shiori.session.v1.RetryComputerUseResponse
-	(*ResumeInterruptedRequest)(nil),      // 35: shiori.session.v1.ResumeInterruptedRequest
-	(*ResumeInterruptedResponse)(nil),     // 36: shiori.session.v1.ResumeInterruptedResponse
-	(*DismissCrashRecoveryRequest)(nil),   // 37: shiori.session.v1.DismissCrashRecoveryRequest
-	(*DismissCrashRecoveryResponse)(nil),  // 38: shiori.session.v1.DismissCrashRecoveryResponse
-	(*DequeueRequest)(nil),                // 39: shiori.session.v1.DequeueRequest
-	(*DequeueResponse)(nil),               // 40: shiori.session.v1.DequeueResponse
-	(*SendQueuedRequest)(nil),             // 41: shiori.session.v1.SendQueuedRequest
-	(*SendQueuedResponse)(nil),            // 42: shiori.session.v1.SendQueuedResponse
-	(*SteerQueuedRequest)(nil),            // 43: shiori.session.v1.SteerQueuedRequest
-	(*SteerQueuedResponse)(nil),           // 44: shiori.session.v1.SteerQueuedResponse
-	(*HandoffRequest)(nil),                // 45: shiori.session.v1.HandoffRequest
-	(*HandoffResponse)(nil),               // 46: shiori.session.v1.HandoffResponse
-	(*SetPermissionModeRequest)(nil),      // 47: shiori.session.v1.SetPermissionModeRequest
-	(*SetPermissionModeResponse)(nil),     // 48: shiori.session.v1.SetPermissionModeResponse
-	(*SetTitleRequest)(nil),               // 49: shiori.session.v1.SetTitleRequest
-	(*SetTitleResponse)(nil),              // 50: shiori.session.v1.SetTitleResponse
-	(*UnarchiveRequest)(nil),              // 51: shiori.session.v1.UnarchiveRequest
-	(*UnarchiveResponse)(nil),             // 52: shiori.session.v1.UnarchiveResponse
-	(*DeleteRequest)(nil),                 // 53: shiori.session.v1.DeleteRequest
-	(*DeleteResponse)(nil),                // 54: shiori.session.v1.DeleteResponse
-	(*ThreadSummary)(nil),                 // 55: shiori.session.v1.ThreadSummary
-	(*Project)(nil),                       // 56: shiori.session.v1.Project
-	(*ProjectRef)(nil),                    // 57: shiori.session.v1.ProjectRef
-	(*AvailableCommand)(nil),              // 58: shiori.session.v1.AvailableCommand
-	(*SubagentLink)(nil),                  // 59: shiori.session.v1.SubagentLink
-	(*CrashRecovery)(nil),                 // 60: shiori.session.v1.CrashRecovery
-	(*Attachment)(nil),                    // 61: shiori.session.v1.Attachment
-	(*MobileAttachment)(nil),              // 62: shiori.session.v1.MobileAttachment
-	(*Draft)(nil),                         // 63: shiori.session.v1.Draft
-	(*MobileDraft)(nil),                   // 64: shiori.session.v1.MobileDraft
-	(*QueuedMessage)(nil),                 // 65: shiori.session.v1.QueuedMessage
-	(*MobileQueuedMessage)(nil),           // 66: shiori.session.v1.MobileQueuedMessage
-	(*Turn)(nil),                          // 67: shiori.session.v1.Turn
-	(*MobileTurn)(nil),                    // 68: shiori.session.v1.MobileTurn
-	(*PermissionOption)(nil),              // 69: shiori.session.v1.PermissionOption
-	(*EventPermissionOption)(nil),         // 70: shiori.session.v1.EventPermissionOption
-	(*RunningTool)(nil),                   // 71: shiori.session.v1.RunningTool
-	(*Event)(nil),                         // 72: shiori.session.v1.Event
-	(*ApprovalContext)(nil),               // 73: shiori.session.v1.ApprovalContext
-	(*MobileEvent)(nil),                   // 74: shiori.session.v1.MobileEvent
-	(*ProjectedInput)(nil),                // 75: shiori.session.v1.ProjectedInput
-	(*ProjectedScalar)(nil),               // 76: shiori.session.v1.ProjectedScalar
-	(*ProjectedFields)(nil),               // 77: shiori.session.v1.ProjectedFields
-	(*FileChanges)(nil),                   // 78: shiori.session.v1.FileChanges
-	(*FileChange)(nil),                    // 79: shiori.session.v1.FileChange
-	(*FileChangeKind)(nil),                // 80: shiori.session.v1.FileChangeKind
-	(*FileChangeKindObject)(nil),          // 81: shiori.session.v1.FileChangeKindObject
-	(*ThreadRef)(nil),                     // 82: shiori.session.v1.ThreadRef
-	(*HandoffLink)(nil),                   // 83: shiori.session.v1.HandoffLink
-	(*AcceptHandoffRequest)(nil),          // 84: shiori.session.v1.AcceptHandoffRequest
-	(*AcceptHandoffResponse)(nil),         // 85: shiori.session.v1.AcceptHandoffResponse
-	(*GetHandoffAcceptanceRequest)(nil),   // 86: shiori.session.v1.GetHandoffAcceptanceRequest
-	(*GetHandoffAcceptanceResponse)(nil),  // 87: shiori.session.v1.GetHandoffAcceptanceResponse
-	(*InspectHandoffProjectRequest)(nil),  // 88: shiori.session.v1.InspectHandoffProjectRequest
-	(*InspectHandoffProjectResponse)(nil), // 89: shiori.session.v1.InspectHandoffProjectResponse
-	(*LocalPresence)(nil),                 // 90: shiori.session.v1.LocalPresence
+	(*SuggestNextRequest)(nil),            // 0: shiori.session.v1.SuggestNextRequest
+	(*SuggestNextResponse)(nil),           // 1: shiori.session.v1.SuggestNextResponse
+	(*ListThreadsRequest)(nil),            // 2: shiori.session.v1.ListThreadsRequest
+	(*ListThreadsResponse)(nil),           // 3: shiori.session.v1.ListThreadsResponse
+	(*GetThreadRequest)(nil),              // 4: shiori.session.v1.GetThreadRequest
+	(*GetThreadResponse)(nil),             // 5: shiori.session.v1.GetThreadResponse
+	(*ListProjectsRequest)(nil),           // 6: shiori.session.v1.ListProjectsRequest
+	(*ListProjectsResponse)(nil),          // 7: shiori.session.v1.ListProjectsResponse
+	(*GetMobileThreadRequest)(nil),        // 8: shiori.session.v1.GetMobileThreadRequest
+	(*GetMobileThreadResponse)(nil),       // 9: shiori.session.v1.GetMobileThreadResponse
+	(*GetMobileTurnsRequest)(nil),         // 10: shiori.session.v1.GetMobileTurnsRequest
+	(*GetMobileTurnsResponse)(nil),        // 11: shiori.session.v1.GetMobileTurnsResponse
+	(*CreateDraftRequest)(nil),            // 12: shiori.session.v1.CreateDraftRequest
+	(*CreateDraftResponse)(nil),           // 13: shiori.session.v1.CreateDraftResponse
+	(*SaveDraftRequest)(nil),              // 14: shiori.session.v1.SaveDraftRequest
+	(*SaveDraftResponse)(nil),             // 15: shiori.session.v1.SaveDraftResponse
+	(*SendRequest)(nil),                   // 16: shiori.session.v1.SendRequest
+	(*SendResponse)(nil),                  // 17: shiori.session.v1.SendResponse
+	(*ContinueThreadRequest)(nil),         // 18: shiori.session.v1.ContinueThreadRequest
+	(*ContinueThreadResponse)(nil),        // 19: shiori.session.v1.ContinueThreadResponse
+	(*EnqueueRequest)(nil),                // 20: shiori.session.v1.EnqueueRequest
+	(*AttachmentList)(nil),                // 21: shiori.session.v1.AttachmentList
+	(*EnqueueResponse)(nil),               // 22: shiori.session.v1.EnqueueResponse
+	(*StopRequest)(nil),                   // 23: shiori.session.v1.StopRequest
+	(*StopResponse)(nil),                  // 24: shiori.session.v1.StopResponse
+	(*ArchiveRequest)(nil),                // 25: shiori.session.v1.ArchiveRequest
+	(*ArchiveResponse)(nil),               // 26: shiori.session.v1.ArchiveResponse
+	(*AnswerPermissionRequest)(nil),       // 27: shiori.session.v1.AnswerPermissionRequest
+	(*AnswerPermissionResponse)(nil),      // 28: shiori.session.v1.AnswerPermissionResponse
+	(*ForkRequest)(nil),                   // 29: shiori.session.v1.ForkRequest
+	(*ForkResponse)(nil),                  // 30: shiori.session.v1.ForkResponse
+	(*RewindRequest)(nil),                 // 31: shiori.session.v1.RewindRequest
+	(*RewindResponse)(nil),                // 32: shiori.session.v1.RewindResponse
+	(*UndoRewindRequest)(nil),             // 33: shiori.session.v1.UndoRewindRequest
+	(*UndoRewindResponse)(nil),            // 34: shiori.session.v1.UndoRewindResponse
+	(*RetryComputerUseRequest)(nil),       // 35: shiori.session.v1.RetryComputerUseRequest
+	(*RetryComputerUseResponse)(nil),      // 36: shiori.session.v1.RetryComputerUseResponse
+	(*ResumeInterruptedRequest)(nil),      // 37: shiori.session.v1.ResumeInterruptedRequest
+	(*ResumeInterruptedResponse)(nil),     // 38: shiori.session.v1.ResumeInterruptedResponse
+	(*DismissCrashRecoveryRequest)(nil),   // 39: shiori.session.v1.DismissCrashRecoveryRequest
+	(*DismissCrashRecoveryResponse)(nil),  // 40: shiori.session.v1.DismissCrashRecoveryResponse
+	(*DequeueRequest)(nil),                // 41: shiori.session.v1.DequeueRequest
+	(*DequeueResponse)(nil),               // 42: shiori.session.v1.DequeueResponse
+	(*SendQueuedRequest)(nil),             // 43: shiori.session.v1.SendQueuedRequest
+	(*SendQueuedResponse)(nil),            // 44: shiori.session.v1.SendQueuedResponse
+	(*SteerQueuedRequest)(nil),            // 45: shiori.session.v1.SteerQueuedRequest
+	(*SteerQueuedResponse)(nil),           // 46: shiori.session.v1.SteerQueuedResponse
+	(*HandoffRequest)(nil),                // 47: shiori.session.v1.HandoffRequest
+	(*HandoffResponse)(nil),               // 48: shiori.session.v1.HandoffResponse
+	(*SetPermissionModeRequest)(nil),      // 49: shiori.session.v1.SetPermissionModeRequest
+	(*SetPermissionModeResponse)(nil),     // 50: shiori.session.v1.SetPermissionModeResponse
+	(*SetTitleRequest)(nil),               // 51: shiori.session.v1.SetTitleRequest
+	(*SetTitleResponse)(nil),              // 52: shiori.session.v1.SetTitleResponse
+	(*UnarchiveRequest)(nil),              // 53: shiori.session.v1.UnarchiveRequest
+	(*UnarchiveResponse)(nil),             // 54: shiori.session.v1.UnarchiveResponse
+	(*DeleteRequest)(nil),                 // 55: shiori.session.v1.DeleteRequest
+	(*DeleteResponse)(nil),                // 56: shiori.session.v1.DeleteResponse
+	(*ThreadSummary)(nil),                 // 57: shiori.session.v1.ThreadSummary
+	(*Project)(nil),                       // 58: shiori.session.v1.Project
+	(*ProjectRef)(nil),                    // 59: shiori.session.v1.ProjectRef
+	(*AvailableCommand)(nil),              // 60: shiori.session.v1.AvailableCommand
+	(*SubagentLink)(nil),                  // 61: shiori.session.v1.SubagentLink
+	(*CrashRecovery)(nil),                 // 62: shiori.session.v1.CrashRecovery
+	(*Attachment)(nil),                    // 63: shiori.session.v1.Attachment
+	(*MobileAttachment)(nil),              // 64: shiori.session.v1.MobileAttachment
+	(*Draft)(nil),                         // 65: shiori.session.v1.Draft
+	(*MobileDraft)(nil),                   // 66: shiori.session.v1.MobileDraft
+	(*QueuedMessage)(nil),                 // 67: shiori.session.v1.QueuedMessage
+	(*MobileQueuedMessage)(nil),           // 68: shiori.session.v1.MobileQueuedMessage
+	(*Turn)(nil),                          // 69: shiori.session.v1.Turn
+	(*MobileTurn)(nil),                    // 70: shiori.session.v1.MobileTurn
+	(*PermissionOption)(nil),              // 71: shiori.session.v1.PermissionOption
+	(*EventPermissionOption)(nil),         // 72: shiori.session.v1.EventPermissionOption
+	(*RunningTool)(nil),                   // 73: shiori.session.v1.RunningTool
+	(*Event)(nil),                         // 74: shiori.session.v1.Event
+	(*ApprovalContext)(nil),               // 75: shiori.session.v1.ApprovalContext
+	(*MobileEvent)(nil),                   // 76: shiori.session.v1.MobileEvent
+	(*ProjectedInput)(nil),                // 77: shiori.session.v1.ProjectedInput
+	(*ProjectedScalar)(nil),               // 78: shiori.session.v1.ProjectedScalar
+	(*ProjectedFields)(nil),               // 79: shiori.session.v1.ProjectedFields
+	(*FileChanges)(nil),                   // 80: shiori.session.v1.FileChanges
+	(*FileChange)(nil),                    // 81: shiori.session.v1.FileChange
+	(*FileChangeKind)(nil),                // 82: shiori.session.v1.FileChangeKind
+	(*FileChangeKindObject)(nil),          // 83: shiori.session.v1.FileChangeKindObject
+	(*ThreadRef)(nil),                     // 84: shiori.session.v1.ThreadRef
+	(*HandoffLink)(nil),                   // 85: shiori.session.v1.HandoffLink
+	(*AcceptHandoffRequest)(nil),          // 86: shiori.session.v1.AcceptHandoffRequest
+	(*AcceptHandoffResponse)(nil),         // 87: shiori.session.v1.AcceptHandoffResponse
+	(*GetHandoffAcceptanceRequest)(nil),   // 88: shiori.session.v1.GetHandoffAcceptanceRequest
+	(*GetHandoffAcceptanceResponse)(nil),  // 89: shiori.session.v1.GetHandoffAcceptanceResponse
+	(*InspectHandoffProjectRequest)(nil),  // 90: shiori.session.v1.InspectHandoffProjectRequest
+	(*InspectHandoffProjectResponse)(nil), // 91: shiori.session.v1.InspectHandoffProjectResponse
+	(*LocalPresence)(nil),                 // 92: shiori.session.v1.LocalPresence
 }
 var file_shiori_session_v1_session_proto_depIdxs = []int32{
-	55, // 0: shiori.session.v1.ListThreadsResponse.items:type_name -> shiori.session.v1.ThreadSummary
-	59, // 1: shiori.session.v1.GetThreadResponse.subagent_to:type_name -> shiori.session.v1.SubagentLink
-	60, // 2: shiori.session.v1.GetThreadResponse.crash_recovery:type_name -> shiori.session.v1.CrashRecovery
-	57, // 3: shiori.session.v1.GetThreadResponse.project:type_name -> shiori.session.v1.ProjectRef
-	58, // 4: shiori.session.v1.GetThreadResponse.available_commands:type_name -> shiori.session.v1.AvailableCommand
-	67, // 5: shiori.session.v1.GetThreadResponse.turns:type_name -> shiori.session.v1.Turn
-	63, // 6: shiori.session.v1.GetThreadResponse.draft:type_name -> shiori.session.v1.Draft
-	65, // 7: shiori.session.v1.GetThreadResponse.queued_messages:type_name -> shiori.session.v1.QueuedMessage
-	82, // 8: shiori.session.v1.GetThreadResponse.ref:type_name -> shiori.session.v1.ThreadRef
-	83, // 9: shiori.session.v1.GetThreadResponse.parent_handoff:type_name -> shiori.session.v1.HandoffLink
-	83, // 10: shiori.session.v1.GetThreadResponse.child_handoffs:type_name -> shiori.session.v1.HandoffLink
-	90, // 11: shiori.session.v1.GetThreadResponse.local_presence:type_name -> shiori.session.v1.LocalPresence
-	56, // 12: shiori.session.v1.ListProjectsResponse.items:type_name -> shiori.session.v1.Project
-	59, // 13: shiori.session.v1.GetMobileThreadResponse.subagent_to:type_name -> shiori.session.v1.SubagentLink
-	60, // 14: shiori.session.v1.GetMobileThreadResponse.crash_recovery:type_name -> shiori.session.v1.CrashRecovery
-	57, // 15: shiori.session.v1.GetMobileThreadResponse.project:type_name -> shiori.session.v1.ProjectRef
-	58, // 16: shiori.session.v1.GetMobileThreadResponse.available_commands:type_name -> shiori.session.v1.AvailableCommand
-	68, // 17: shiori.session.v1.GetMobileThreadResponse.turns:type_name -> shiori.session.v1.MobileTurn
-	64, // 18: shiori.session.v1.GetMobileThreadResponse.draft:type_name -> shiori.session.v1.MobileDraft
-	66, // 19: shiori.session.v1.GetMobileThreadResponse.queued_messages:type_name -> shiori.session.v1.MobileQueuedMessage
-	71, // 20: shiori.session.v1.GetMobileThreadResponse.running_tools:type_name -> shiori.session.v1.RunningTool
-	82, // 21: shiori.session.v1.GetMobileThreadResponse.ref:type_name -> shiori.session.v1.ThreadRef
-	83, // 22: shiori.session.v1.GetMobileThreadResponse.parent_handoff:type_name -> shiori.session.v1.HandoffLink
-	83, // 23: shiori.session.v1.GetMobileThreadResponse.child_handoffs:type_name -> shiori.session.v1.HandoffLink
-	68, // 24: shiori.session.v1.GetMobileTurnsResponse.turns:type_name -> shiori.session.v1.MobileTurn
-	63, // 25: shiori.session.v1.CreateDraftRequest.draft:type_name -> shiori.session.v1.Draft
-	63, // 26: shiori.session.v1.SaveDraftRequest.draft:type_name -> shiori.session.v1.Draft
-	19, // 27: shiori.session.v1.EnqueueRequest.attachments:type_name -> shiori.session.v1.AttachmentList
-	61, // 28: shiori.session.v1.AttachmentList.items:type_name -> shiori.session.v1.Attachment
-	65, // 29: shiori.session.v1.DequeueResponse.message:type_name -> shiori.session.v1.QueuedMessage
-	59, // 30: shiori.session.v1.ThreadSummary.subagent_to:type_name -> shiori.session.v1.SubagentLink
-	60, // 31: shiori.session.v1.ThreadSummary.crash_recovery:type_name -> shiori.session.v1.CrashRecovery
-	57, // 32: shiori.session.v1.ThreadSummary.project:type_name -> shiori.session.v1.ProjectRef
-	71, // 33: shiori.session.v1.ThreadSummary.running_tools:type_name -> shiori.session.v1.RunningTool
-	82, // 34: shiori.session.v1.ThreadSummary.ref:type_name -> shiori.session.v1.ThreadRef
-	83, // 35: shiori.session.v1.ThreadSummary.parent_handoff:type_name -> shiori.session.v1.HandoffLink
-	83, // 36: shiori.session.v1.ThreadSummary.child_handoffs:type_name -> shiori.session.v1.HandoffLink
-	61, // 37: shiori.session.v1.Draft.attachments:type_name -> shiori.session.v1.Attachment
-	62, // 38: shiori.session.v1.MobileDraft.attachments:type_name -> shiori.session.v1.MobileAttachment
-	61, // 39: shiori.session.v1.QueuedMessage.attachments:type_name -> shiori.session.v1.Attachment
-	61, // 40: shiori.session.v1.Turn.attachments:type_name -> shiori.session.v1.Attachment
-	72, // 41: shiori.session.v1.Turn.events:type_name -> shiori.session.v1.Event
-	62, // 42: shiori.session.v1.MobileTurn.attachments:type_name -> shiori.session.v1.MobileAttachment
-	74, // 43: shiori.session.v1.MobileTurn.events:type_name -> shiori.session.v1.MobileEvent
-	90, // 44: shiori.session.v1.EventPermissionOption.local_presence:type_name -> shiori.session.v1.LocalPresence
-	75, // 45: shiori.session.v1.RunningTool.input:type_name -> shiori.session.v1.ProjectedInput
-	70, // 46: shiori.session.v1.Event.options:type_name -> shiori.session.v1.EventPermissionOption
-	73, // 47: shiori.session.v1.Event.approval_context:type_name -> shiori.session.v1.ApprovalContext
-	90, // 48: shiori.session.v1.Event.local_presence:type_name -> shiori.session.v1.LocalPresence
-	90, // 49: shiori.session.v1.ApprovalContext.local_presence:type_name -> shiori.session.v1.LocalPresence
-	69, // 50: shiori.session.v1.MobileEvent.options:type_name -> shiori.session.v1.PermissionOption
-	75, // 51: shiori.session.v1.MobileEvent.input:type_name -> shiori.session.v1.ProjectedInput
-	76, // 52: shiori.session.v1.MobileEvent.output:type_name -> shiori.session.v1.ProjectedScalar
-	77, // 53: shiori.session.v1.ProjectedInput.fields:type_name -> shiori.session.v1.ProjectedFields
-	78, // 54: shiori.session.v1.ProjectedInput.changes:type_name -> shiori.session.v1.FileChanges
-	79, // 55: shiori.session.v1.ProjectedFields.changes:type_name -> shiori.session.v1.FileChange
-	79, // 56: shiori.session.v1.FileChanges.items:type_name -> shiori.session.v1.FileChange
-	80, // 57: shiori.session.v1.FileChange.kind:type_name -> shiori.session.v1.FileChangeKind
-	81, // 58: shiori.session.v1.FileChangeKind.object:type_name -> shiori.session.v1.FileChangeKindObject
-	82, // 59: shiori.session.v1.HandoffLink.parent:type_name -> shiori.session.v1.ThreadRef
-	82, // 60: shiori.session.v1.HandoffLink.child:type_name -> shiori.session.v1.ThreadRef
-	82, // 61: shiori.session.v1.AcceptHandoffRequest.parent:type_name -> shiori.session.v1.ThreadRef
-	0,  // 62: shiori.session.v1.SessionService.ListThreads:input_type -> shiori.session.v1.ListThreadsRequest
-	2,  // 63: shiori.session.v1.SessionService.GetThread:input_type -> shiori.session.v1.GetThreadRequest
-	4,  // 64: shiori.session.v1.SessionService.ListProjects:input_type -> shiori.session.v1.ListProjectsRequest
-	6,  // 65: shiori.session.v1.SessionService.GetMobileThread:input_type -> shiori.session.v1.GetMobileThreadRequest
-	8,  // 66: shiori.session.v1.SessionService.GetMobileTurns:input_type -> shiori.session.v1.GetMobileTurnsRequest
-	10, // 67: shiori.session.v1.SessionService.CreateDraft:input_type -> shiori.session.v1.CreateDraftRequest
-	12, // 68: shiori.session.v1.SessionService.SaveDraft:input_type -> shiori.session.v1.SaveDraftRequest
-	14, // 69: shiori.session.v1.SessionService.Send:input_type -> shiori.session.v1.SendRequest
-	16, // 70: shiori.session.v1.SessionService.ContinueThread:input_type -> shiori.session.v1.ContinueThreadRequest
-	18, // 71: shiori.session.v1.SessionService.Enqueue:input_type -> shiori.session.v1.EnqueueRequest
-	21, // 72: shiori.session.v1.SessionService.Stop:input_type -> shiori.session.v1.StopRequest
-	23, // 73: shiori.session.v1.SessionService.Archive:input_type -> shiori.session.v1.ArchiveRequest
-	25, // 74: shiori.session.v1.SessionService.AnswerPermission:input_type -> shiori.session.v1.AnswerPermissionRequest
-	27, // 75: shiori.session.v1.SessionService.Fork:input_type -> shiori.session.v1.ForkRequest
-	29, // 76: shiori.session.v1.SessionService.Rewind:input_type -> shiori.session.v1.RewindRequest
-	31, // 77: shiori.session.v1.SessionService.UndoRewind:input_type -> shiori.session.v1.UndoRewindRequest
-	33, // 78: shiori.session.v1.SessionService.RetryComputerUse:input_type -> shiori.session.v1.RetryComputerUseRequest
-	35, // 79: shiori.session.v1.SessionService.ResumeInterrupted:input_type -> shiori.session.v1.ResumeInterruptedRequest
-	37, // 80: shiori.session.v1.SessionService.DismissCrashRecovery:input_type -> shiori.session.v1.DismissCrashRecoveryRequest
-	39, // 81: shiori.session.v1.SessionService.Dequeue:input_type -> shiori.session.v1.DequeueRequest
-	41, // 82: shiori.session.v1.SessionService.SendQueued:input_type -> shiori.session.v1.SendQueuedRequest
-	43, // 83: shiori.session.v1.SessionService.SteerQueued:input_type -> shiori.session.v1.SteerQueuedRequest
-	45, // 84: shiori.session.v1.SessionService.Handoff:input_type -> shiori.session.v1.HandoffRequest
-	47, // 85: shiori.session.v1.SessionService.SetPermissionMode:input_type -> shiori.session.v1.SetPermissionModeRequest
-	49, // 86: shiori.session.v1.SessionService.SetTitle:input_type -> shiori.session.v1.SetTitleRequest
-	51, // 87: shiori.session.v1.SessionService.Unarchive:input_type -> shiori.session.v1.UnarchiveRequest
-	53, // 88: shiori.session.v1.SessionService.Delete:input_type -> shiori.session.v1.DeleteRequest
-	84, // 89: shiori.session.v1.SessionService.AcceptHandoff:input_type -> shiori.session.v1.AcceptHandoffRequest
-	86, // 90: shiori.session.v1.SessionService.GetHandoffAcceptance:input_type -> shiori.session.v1.GetHandoffAcceptanceRequest
-	88, // 91: shiori.session.v1.SessionService.InspectHandoffProject:input_type -> shiori.session.v1.InspectHandoffProjectRequest
-	1,  // 92: shiori.session.v1.SessionService.ListThreads:output_type -> shiori.session.v1.ListThreadsResponse
-	3,  // 93: shiori.session.v1.SessionService.GetThread:output_type -> shiori.session.v1.GetThreadResponse
-	5,  // 94: shiori.session.v1.SessionService.ListProjects:output_type -> shiori.session.v1.ListProjectsResponse
-	7,  // 95: shiori.session.v1.SessionService.GetMobileThread:output_type -> shiori.session.v1.GetMobileThreadResponse
-	9,  // 96: shiori.session.v1.SessionService.GetMobileTurns:output_type -> shiori.session.v1.GetMobileTurnsResponse
-	11, // 97: shiori.session.v1.SessionService.CreateDraft:output_type -> shiori.session.v1.CreateDraftResponse
-	13, // 98: shiori.session.v1.SessionService.SaveDraft:output_type -> shiori.session.v1.SaveDraftResponse
-	15, // 99: shiori.session.v1.SessionService.Send:output_type -> shiori.session.v1.SendResponse
-	17, // 100: shiori.session.v1.SessionService.ContinueThread:output_type -> shiori.session.v1.ContinueThreadResponse
-	20, // 101: shiori.session.v1.SessionService.Enqueue:output_type -> shiori.session.v1.EnqueueResponse
-	22, // 102: shiori.session.v1.SessionService.Stop:output_type -> shiori.session.v1.StopResponse
-	24, // 103: shiori.session.v1.SessionService.Archive:output_type -> shiori.session.v1.ArchiveResponse
-	26, // 104: shiori.session.v1.SessionService.AnswerPermission:output_type -> shiori.session.v1.AnswerPermissionResponse
-	28, // 105: shiori.session.v1.SessionService.Fork:output_type -> shiori.session.v1.ForkResponse
-	30, // 106: shiori.session.v1.SessionService.Rewind:output_type -> shiori.session.v1.RewindResponse
-	32, // 107: shiori.session.v1.SessionService.UndoRewind:output_type -> shiori.session.v1.UndoRewindResponse
-	34, // 108: shiori.session.v1.SessionService.RetryComputerUse:output_type -> shiori.session.v1.RetryComputerUseResponse
-	36, // 109: shiori.session.v1.SessionService.ResumeInterrupted:output_type -> shiori.session.v1.ResumeInterruptedResponse
-	38, // 110: shiori.session.v1.SessionService.DismissCrashRecovery:output_type -> shiori.session.v1.DismissCrashRecoveryResponse
-	40, // 111: shiori.session.v1.SessionService.Dequeue:output_type -> shiori.session.v1.DequeueResponse
-	42, // 112: shiori.session.v1.SessionService.SendQueued:output_type -> shiori.session.v1.SendQueuedResponse
-	44, // 113: shiori.session.v1.SessionService.SteerQueued:output_type -> shiori.session.v1.SteerQueuedResponse
-	46, // 114: shiori.session.v1.SessionService.Handoff:output_type -> shiori.session.v1.HandoffResponse
-	48, // 115: shiori.session.v1.SessionService.SetPermissionMode:output_type -> shiori.session.v1.SetPermissionModeResponse
-	50, // 116: shiori.session.v1.SessionService.SetTitle:output_type -> shiori.session.v1.SetTitleResponse
-	52, // 117: shiori.session.v1.SessionService.Unarchive:output_type -> shiori.session.v1.UnarchiveResponse
-	54, // 118: shiori.session.v1.SessionService.Delete:output_type -> shiori.session.v1.DeleteResponse
-	85, // 119: shiori.session.v1.SessionService.AcceptHandoff:output_type -> shiori.session.v1.AcceptHandoffResponse
-	87, // 120: shiori.session.v1.SessionService.GetHandoffAcceptance:output_type -> shiori.session.v1.GetHandoffAcceptanceResponse
-	89, // 121: shiori.session.v1.SessionService.InspectHandoffProject:output_type -> shiori.session.v1.InspectHandoffProjectResponse
-	92, // [92:122] is the sub-list for method output_type
-	62, // [62:92] is the sub-list for method input_type
+	57, // 0: shiori.session.v1.ListThreadsResponse.items:type_name -> shiori.session.v1.ThreadSummary
+	61, // 1: shiori.session.v1.GetThreadResponse.subagent_to:type_name -> shiori.session.v1.SubagentLink
+	62, // 2: shiori.session.v1.GetThreadResponse.crash_recovery:type_name -> shiori.session.v1.CrashRecovery
+	59, // 3: shiori.session.v1.GetThreadResponse.project:type_name -> shiori.session.v1.ProjectRef
+	60, // 4: shiori.session.v1.GetThreadResponse.available_commands:type_name -> shiori.session.v1.AvailableCommand
+	69, // 5: shiori.session.v1.GetThreadResponse.turns:type_name -> shiori.session.v1.Turn
+	65, // 6: shiori.session.v1.GetThreadResponse.draft:type_name -> shiori.session.v1.Draft
+	67, // 7: shiori.session.v1.GetThreadResponse.queued_messages:type_name -> shiori.session.v1.QueuedMessage
+	84, // 8: shiori.session.v1.GetThreadResponse.ref:type_name -> shiori.session.v1.ThreadRef
+	85, // 9: shiori.session.v1.GetThreadResponse.parent_handoff:type_name -> shiori.session.v1.HandoffLink
+	85, // 10: shiori.session.v1.GetThreadResponse.child_handoffs:type_name -> shiori.session.v1.HandoffLink
+	92, // 11: shiori.session.v1.GetThreadResponse.local_presence:type_name -> shiori.session.v1.LocalPresence
+	58, // 12: shiori.session.v1.ListProjectsResponse.items:type_name -> shiori.session.v1.Project
+	61, // 13: shiori.session.v1.GetMobileThreadResponse.subagent_to:type_name -> shiori.session.v1.SubagentLink
+	62, // 14: shiori.session.v1.GetMobileThreadResponse.crash_recovery:type_name -> shiori.session.v1.CrashRecovery
+	59, // 15: shiori.session.v1.GetMobileThreadResponse.project:type_name -> shiori.session.v1.ProjectRef
+	60, // 16: shiori.session.v1.GetMobileThreadResponse.available_commands:type_name -> shiori.session.v1.AvailableCommand
+	70, // 17: shiori.session.v1.GetMobileThreadResponse.turns:type_name -> shiori.session.v1.MobileTurn
+	66, // 18: shiori.session.v1.GetMobileThreadResponse.draft:type_name -> shiori.session.v1.MobileDraft
+	68, // 19: shiori.session.v1.GetMobileThreadResponse.queued_messages:type_name -> shiori.session.v1.MobileQueuedMessage
+	73, // 20: shiori.session.v1.GetMobileThreadResponse.running_tools:type_name -> shiori.session.v1.RunningTool
+	84, // 21: shiori.session.v1.GetMobileThreadResponse.ref:type_name -> shiori.session.v1.ThreadRef
+	85, // 22: shiori.session.v1.GetMobileThreadResponse.parent_handoff:type_name -> shiori.session.v1.HandoffLink
+	85, // 23: shiori.session.v1.GetMobileThreadResponse.child_handoffs:type_name -> shiori.session.v1.HandoffLink
+	70, // 24: shiori.session.v1.GetMobileTurnsResponse.turns:type_name -> shiori.session.v1.MobileTurn
+	65, // 25: shiori.session.v1.CreateDraftRequest.draft:type_name -> shiori.session.v1.Draft
+	65, // 26: shiori.session.v1.SaveDraftRequest.draft:type_name -> shiori.session.v1.Draft
+	21, // 27: shiori.session.v1.EnqueueRequest.attachments:type_name -> shiori.session.v1.AttachmentList
+	63, // 28: shiori.session.v1.AttachmentList.items:type_name -> shiori.session.v1.Attachment
+	67, // 29: shiori.session.v1.DequeueResponse.message:type_name -> shiori.session.v1.QueuedMessage
+	61, // 30: shiori.session.v1.ThreadSummary.subagent_to:type_name -> shiori.session.v1.SubagentLink
+	62, // 31: shiori.session.v1.ThreadSummary.crash_recovery:type_name -> shiori.session.v1.CrashRecovery
+	59, // 32: shiori.session.v1.ThreadSummary.project:type_name -> shiori.session.v1.ProjectRef
+	73, // 33: shiori.session.v1.ThreadSummary.running_tools:type_name -> shiori.session.v1.RunningTool
+	84, // 34: shiori.session.v1.ThreadSummary.ref:type_name -> shiori.session.v1.ThreadRef
+	85, // 35: shiori.session.v1.ThreadSummary.parent_handoff:type_name -> shiori.session.v1.HandoffLink
+	85, // 36: shiori.session.v1.ThreadSummary.child_handoffs:type_name -> shiori.session.v1.HandoffLink
+	63, // 37: shiori.session.v1.Draft.attachments:type_name -> shiori.session.v1.Attachment
+	64, // 38: shiori.session.v1.MobileDraft.attachments:type_name -> shiori.session.v1.MobileAttachment
+	63, // 39: shiori.session.v1.QueuedMessage.attachments:type_name -> shiori.session.v1.Attachment
+	63, // 40: shiori.session.v1.Turn.attachments:type_name -> shiori.session.v1.Attachment
+	74, // 41: shiori.session.v1.Turn.events:type_name -> shiori.session.v1.Event
+	64, // 42: shiori.session.v1.MobileTurn.attachments:type_name -> shiori.session.v1.MobileAttachment
+	76, // 43: shiori.session.v1.MobileTurn.events:type_name -> shiori.session.v1.MobileEvent
+	92, // 44: shiori.session.v1.EventPermissionOption.local_presence:type_name -> shiori.session.v1.LocalPresence
+	77, // 45: shiori.session.v1.RunningTool.input:type_name -> shiori.session.v1.ProjectedInput
+	72, // 46: shiori.session.v1.Event.options:type_name -> shiori.session.v1.EventPermissionOption
+	75, // 47: shiori.session.v1.Event.approval_context:type_name -> shiori.session.v1.ApprovalContext
+	92, // 48: shiori.session.v1.Event.local_presence:type_name -> shiori.session.v1.LocalPresence
+	92, // 49: shiori.session.v1.ApprovalContext.local_presence:type_name -> shiori.session.v1.LocalPresence
+	71, // 50: shiori.session.v1.MobileEvent.options:type_name -> shiori.session.v1.PermissionOption
+	77, // 51: shiori.session.v1.MobileEvent.input:type_name -> shiori.session.v1.ProjectedInput
+	78, // 52: shiori.session.v1.MobileEvent.output:type_name -> shiori.session.v1.ProjectedScalar
+	79, // 53: shiori.session.v1.ProjectedInput.fields:type_name -> shiori.session.v1.ProjectedFields
+	80, // 54: shiori.session.v1.ProjectedInput.changes:type_name -> shiori.session.v1.FileChanges
+	81, // 55: shiori.session.v1.ProjectedFields.changes:type_name -> shiori.session.v1.FileChange
+	81, // 56: shiori.session.v1.FileChanges.items:type_name -> shiori.session.v1.FileChange
+	82, // 57: shiori.session.v1.FileChange.kind:type_name -> shiori.session.v1.FileChangeKind
+	83, // 58: shiori.session.v1.FileChangeKind.object:type_name -> shiori.session.v1.FileChangeKindObject
+	84, // 59: shiori.session.v1.HandoffLink.parent:type_name -> shiori.session.v1.ThreadRef
+	84, // 60: shiori.session.v1.HandoffLink.child:type_name -> shiori.session.v1.ThreadRef
+	84, // 61: shiori.session.v1.AcceptHandoffRequest.parent:type_name -> shiori.session.v1.ThreadRef
+	2,  // 62: shiori.session.v1.SessionService.ListThreads:input_type -> shiori.session.v1.ListThreadsRequest
+	0,  // 63: shiori.session.v1.SessionService.SuggestNext:input_type -> shiori.session.v1.SuggestNextRequest
+	4,  // 64: shiori.session.v1.SessionService.GetThread:input_type -> shiori.session.v1.GetThreadRequest
+	6,  // 65: shiori.session.v1.SessionService.ListProjects:input_type -> shiori.session.v1.ListProjectsRequest
+	8,  // 66: shiori.session.v1.SessionService.GetMobileThread:input_type -> shiori.session.v1.GetMobileThreadRequest
+	10, // 67: shiori.session.v1.SessionService.GetMobileTurns:input_type -> shiori.session.v1.GetMobileTurnsRequest
+	12, // 68: shiori.session.v1.SessionService.CreateDraft:input_type -> shiori.session.v1.CreateDraftRequest
+	14, // 69: shiori.session.v1.SessionService.SaveDraft:input_type -> shiori.session.v1.SaveDraftRequest
+	16, // 70: shiori.session.v1.SessionService.Send:input_type -> shiori.session.v1.SendRequest
+	18, // 71: shiori.session.v1.SessionService.ContinueThread:input_type -> shiori.session.v1.ContinueThreadRequest
+	20, // 72: shiori.session.v1.SessionService.Enqueue:input_type -> shiori.session.v1.EnqueueRequest
+	23, // 73: shiori.session.v1.SessionService.Stop:input_type -> shiori.session.v1.StopRequest
+	25, // 74: shiori.session.v1.SessionService.Archive:input_type -> shiori.session.v1.ArchiveRequest
+	27, // 75: shiori.session.v1.SessionService.AnswerPermission:input_type -> shiori.session.v1.AnswerPermissionRequest
+	29, // 76: shiori.session.v1.SessionService.Fork:input_type -> shiori.session.v1.ForkRequest
+	31, // 77: shiori.session.v1.SessionService.Rewind:input_type -> shiori.session.v1.RewindRequest
+	33, // 78: shiori.session.v1.SessionService.UndoRewind:input_type -> shiori.session.v1.UndoRewindRequest
+	35, // 79: shiori.session.v1.SessionService.RetryComputerUse:input_type -> shiori.session.v1.RetryComputerUseRequest
+	37, // 80: shiori.session.v1.SessionService.ResumeInterrupted:input_type -> shiori.session.v1.ResumeInterruptedRequest
+	39, // 81: shiori.session.v1.SessionService.DismissCrashRecovery:input_type -> shiori.session.v1.DismissCrashRecoveryRequest
+	41, // 82: shiori.session.v1.SessionService.Dequeue:input_type -> shiori.session.v1.DequeueRequest
+	43, // 83: shiori.session.v1.SessionService.SendQueued:input_type -> shiori.session.v1.SendQueuedRequest
+	45, // 84: shiori.session.v1.SessionService.SteerQueued:input_type -> shiori.session.v1.SteerQueuedRequest
+	47, // 85: shiori.session.v1.SessionService.Handoff:input_type -> shiori.session.v1.HandoffRequest
+	49, // 86: shiori.session.v1.SessionService.SetPermissionMode:input_type -> shiori.session.v1.SetPermissionModeRequest
+	51, // 87: shiori.session.v1.SessionService.SetTitle:input_type -> shiori.session.v1.SetTitleRequest
+	53, // 88: shiori.session.v1.SessionService.Unarchive:input_type -> shiori.session.v1.UnarchiveRequest
+	55, // 89: shiori.session.v1.SessionService.Delete:input_type -> shiori.session.v1.DeleteRequest
+	86, // 90: shiori.session.v1.SessionService.AcceptHandoff:input_type -> shiori.session.v1.AcceptHandoffRequest
+	88, // 91: shiori.session.v1.SessionService.GetHandoffAcceptance:input_type -> shiori.session.v1.GetHandoffAcceptanceRequest
+	90, // 92: shiori.session.v1.SessionService.InspectHandoffProject:input_type -> shiori.session.v1.InspectHandoffProjectRequest
+	3,  // 93: shiori.session.v1.SessionService.ListThreads:output_type -> shiori.session.v1.ListThreadsResponse
+	1,  // 94: shiori.session.v1.SessionService.SuggestNext:output_type -> shiori.session.v1.SuggestNextResponse
+	5,  // 95: shiori.session.v1.SessionService.GetThread:output_type -> shiori.session.v1.GetThreadResponse
+	7,  // 96: shiori.session.v1.SessionService.ListProjects:output_type -> shiori.session.v1.ListProjectsResponse
+	9,  // 97: shiori.session.v1.SessionService.GetMobileThread:output_type -> shiori.session.v1.GetMobileThreadResponse
+	11, // 98: shiori.session.v1.SessionService.GetMobileTurns:output_type -> shiori.session.v1.GetMobileTurnsResponse
+	13, // 99: shiori.session.v1.SessionService.CreateDraft:output_type -> shiori.session.v1.CreateDraftResponse
+	15, // 100: shiori.session.v1.SessionService.SaveDraft:output_type -> shiori.session.v1.SaveDraftResponse
+	17, // 101: shiori.session.v1.SessionService.Send:output_type -> shiori.session.v1.SendResponse
+	19, // 102: shiori.session.v1.SessionService.ContinueThread:output_type -> shiori.session.v1.ContinueThreadResponse
+	22, // 103: shiori.session.v1.SessionService.Enqueue:output_type -> shiori.session.v1.EnqueueResponse
+	24, // 104: shiori.session.v1.SessionService.Stop:output_type -> shiori.session.v1.StopResponse
+	26, // 105: shiori.session.v1.SessionService.Archive:output_type -> shiori.session.v1.ArchiveResponse
+	28, // 106: shiori.session.v1.SessionService.AnswerPermission:output_type -> shiori.session.v1.AnswerPermissionResponse
+	30, // 107: shiori.session.v1.SessionService.Fork:output_type -> shiori.session.v1.ForkResponse
+	32, // 108: shiori.session.v1.SessionService.Rewind:output_type -> shiori.session.v1.RewindResponse
+	34, // 109: shiori.session.v1.SessionService.UndoRewind:output_type -> shiori.session.v1.UndoRewindResponse
+	36, // 110: shiori.session.v1.SessionService.RetryComputerUse:output_type -> shiori.session.v1.RetryComputerUseResponse
+	38, // 111: shiori.session.v1.SessionService.ResumeInterrupted:output_type -> shiori.session.v1.ResumeInterruptedResponse
+	40, // 112: shiori.session.v1.SessionService.DismissCrashRecovery:output_type -> shiori.session.v1.DismissCrashRecoveryResponse
+	42, // 113: shiori.session.v1.SessionService.Dequeue:output_type -> shiori.session.v1.DequeueResponse
+	44, // 114: shiori.session.v1.SessionService.SendQueued:output_type -> shiori.session.v1.SendQueuedResponse
+	46, // 115: shiori.session.v1.SessionService.SteerQueued:output_type -> shiori.session.v1.SteerQueuedResponse
+	48, // 116: shiori.session.v1.SessionService.Handoff:output_type -> shiori.session.v1.HandoffResponse
+	50, // 117: shiori.session.v1.SessionService.SetPermissionMode:output_type -> shiori.session.v1.SetPermissionModeResponse
+	52, // 118: shiori.session.v1.SessionService.SetTitle:output_type -> shiori.session.v1.SetTitleResponse
+	54, // 119: shiori.session.v1.SessionService.Unarchive:output_type -> shiori.session.v1.UnarchiveResponse
+	56, // 120: shiori.session.v1.SessionService.Delete:output_type -> shiori.session.v1.DeleteResponse
+	87, // 121: shiori.session.v1.SessionService.AcceptHandoff:output_type -> shiori.session.v1.AcceptHandoffResponse
+	89, // 122: shiori.session.v1.SessionService.GetHandoffAcceptance:output_type -> shiori.session.v1.GetHandoffAcceptanceResponse
+	91, // 123: shiori.session.v1.SessionService.InspectHandoffProject:output_type -> shiori.session.v1.InspectHandoffProjectResponse
+	93, // [93:124] is the sub-list for method output_type
+	62, // [62:93] is the sub-list for method input_type
 	62, // [62:62] is the sub-list for extension type_name
 	62, // [62:62] is the sub-list for extension extendee
 	0,  // [0:62] is the sub-list for field type_name
@@ -8882,10 +8992,10 @@ func file_shiori_session_v1_session_proto_init() {
 	if File_shiori_session_v1_session_proto != nil {
 		return
 	}
-	file_shiori_session_v1_session_proto_msgTypes[2].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[3].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[6].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[7].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[0].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[1].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[4].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[5].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[8].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[9].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[10].OneofWrappers = []any{}
@@ -8897,8 +9007,8 @@ func file_shiori_session_v1_session_proto_init() {
 	file_shiori_session_v1_session_proto_msgTypes[16].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[17].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[18].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[19].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[20].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[21].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[22].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[23].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[24].OneofWrappers = []any{}
@@ -8952,26 +9062,26 @@ func file_shiori_session_v1_session_proto_init() {
 	file_shiori_session_v1_session_proto_msgTypes[72].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[73].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[74].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[75].OneofWrappers = []any{
+	file_shiori_session_v1_session_proto_msgTypes[75].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[76].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[77].OneofWrappers = []any{
 		(*ProjectedInput_Text)(nil),
 		(*ProjectedInput_Fields)(nil),
 		(*ProjectedInput_Changes)(nil),
 		(*ProjectedInput_Number)(nil),
 		(*ProjectedInput_Flag)(nil),
 	}
-	file_shiori_session_v1_session_proto_msgTypes[76].OneofWrappers = []any{
+	file_shiori_session_v1_session_proto_msgTypes[78].OneofWrappers = []any{
 		(*ProjectedScalar_Text)(nil),
 		(*ProjectedScalar_Number)(nil),
 		(*ProjectedScalar_Flag)(nil),
 	}
-	file_shiori_session_v1_session_proto_msgTypes[77].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[79].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[80].OneofWrappers = []any{
+	file_shiori_session_v1_session_proto_msgTypes[81].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[82].OneofWrappers = []any{
 		(*FileChangeKind_Text)(nil),
 		(*FileChangeKind_Object)(nil),
 	}
-	file_shiori_session_v1_session_proto_msgTypes[81].OneofWrappers = []any{}
-	file_shiori_session_v1_session_proto_msgTypes[82].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[83].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[84].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[85].OneofWrappers = []any{}
@@ -8980,13 +9090,15 @@ func file_shiori_session_v1_session_proto_init() {
 	file_shiori_session_v1_session_proto_msgTypes[88].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[89].OneofWrappers = []any{}
 	file_shiori_session_v1_session_proto_msgTypes[90].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[91].OneofWrappers = []any{}
+	file_shiori_session_v1_session_proto_msgTypes[92].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_shiori_session_v1_session_proto_rawDesc), len(file_shiori_session_v1_session_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   91,
+			NumMessages:   93,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

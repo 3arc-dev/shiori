@@ -46,6 +46,7 @@ public final class ConnectAPI: Sendable {
         case "threads.createDraft": return try await unary(session.createDraft)
         case "threads.saveDraft": return try await unary(session.saveDraft)
         case "threads.continue": return try await unary(session.continueThread)
+        case "threads.suggestNext": return try await unary(session.suggestNext)
         case "threads.send": return try await unary(session.send)
         case "threads.enqueue": return try await unary(session.enqueue)
         case "threads.stop": return try await unary(session.stop)

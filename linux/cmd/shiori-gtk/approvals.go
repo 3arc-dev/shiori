@@ -36,21 +36,19 @@ type approvalEditor struct {
 	revision, initialProvider string
 	status                    *gtk.Label
 	setEdited                 func(bool)
+	assistant                 bool
+	other                     *approvalEditor
+	openAssistant             func()
 }
 
-func (w *window) approvalSettings(win *gtk.Window, b *gtk.Box) {
-	editor := &approvalEditor{w: w, win: win, panel: column(10), status: paragraph("")}
+func (w *window) approvalSettings(win *gtk.Window, b *gtk.Box, assistant bool, other *approvalEditor) *approvalEditor {
+	editor := &approvalEditor{w: w, win: win, panel: column(10), status: paragraph(""), assistant: assistant, other: other}
+	if other != nil {
+		other.other = editor
+	}
 	b.Append(editor.panel)
 	b.Append(editor.status)
-	var rules approvalRules
-	w.rpc("approvalSettings.get", nil, &rules, func(err error) {
-		if err != nil {
-			editor.status.SetText(errorText(err))
-			return
-		}
-		editor.previous = append([]string{}, rules.Patterns...)
-		editor.patterns = editor.previous
-		editor.exact = append([]string{}, rules.ExactCommands...)
+	load := func() {
 		var judge judgeResult
 		w.rpc("judgeSettings.get", nil, &judge, func(err error) {
 			if err != nil {
@@ -60,20 +58,28 @@ func (w *window) approvalSettings(win *gtk.Window, b *gtk.Box) {
 			editor.load(judge)
 			editor.draw()
 		})
+	}
+	if assistant {
+		load()
+		return editor
+	}
+	var rules approvalRules
+	w.rpc("approvalSettings.get", nil, &rules, func(err error) {
+		if err != nil {
+			editor.status.SetText(errorText(err))
+			return
+		}
+		editor.previous = append([]string{}, rules.Patterns...)
+		editor.patterns = editor.previous
+		editor.exact = append([]string{}, rules.ExactCommands...)
+		load()
 	})
+	return editor
 }
 
 func (a *approvalEditor) load(result judgeResult) {
 	a.revision = result.Revision
 	a.initialProvider = ""
-	if result.Settings.Preset == "session" && result.Settings.Provider == "" {
-		for _, p := range providers {
-			if state.JudgeSessionProviderSupported(p) && !domain.ProviderDisabled(p) {
-				a.initialProvider = p
-				break
-			}
-		}
-	}
 	a.saved = result.Settings
 	a.confirmed = a.saved
 	a.judge = result.Settings
@@ -101,6 +107,10 @@ func (a *approvalEditor) changed() {
 func (a *approvalEditor) draw() {
 	b := a.panel
 	clear(b)
+	if a.assistant {
+		a.drawAssistant()
+		return
+	}
 	save, edited := saveControl(tr("Save rules and reviewer"), a.status)
 	a.setEdited = edited
 	ids := []string{""}
@@ -170,61 +180,131 @@ func approvalTestHelp(project string) string {
 	return help
 }
 
-func (a *approvalEditor) globalJudge() {
+// HTTP reviewers own Model and the endpoint. A session reviewer shares
+// the assistant selection, including its effort, with prompt suggestions.
+func assistantFields(j *state.JudgeSettings) (provider, model, effort *string) {
+	if j.Preset == "session" {
+		return &j.Provider, &j.Model, &j.Effort
+	}
+	return &j.AssistantProvider, &j.AssistantModel, &j.AssistantEffort
+}
+
+func changeReviewer(j *state.JudgeSettings, preset string) {
+	if j.Preset == preset {
+		return
+	}
+	if j.Preset == "session" {
+		j.AssistantProvider, j.AssistantModel, j.AssistantEffort = j.Provider, j.Model, j.Effort
+	}
+	j.Preset = preset
+	j.BaseURL = map[string]string{"opencodeGo": state.JudgeOpenCodeGoURL, "openRouter": state.JudgeOpenRouterURL}[preset]
+	j.Provider, j.Model, j.Effort = "", "", ""
+	if preset == "session" {
+		j.Provider, j.Model, j.Effort = j.AssistantProvider, j.AssistantModel, j.AssistantEffort
+		j.AssistantProvider, j.AssistantModel, j.AssistantEffort = "", "", ""
+	}
+}
+
+func (a *approvalEditor) drawAssistant() {
 	j, b := &a.judge, a.panel
-	setModel := func(id string) {
-		j.Model = id
-		if j.Preset == "session" {
-			d := domain.Draft{Provider: j.Provider, Model: &j.Model}
-			j.Effort = textValue(domain.StringValue(a.w.modelEffort(d)))
+	save, edited := saveControl(tr("Save"), a.status)
+	a.setEdited = edited
+	b.Append(paragraph(tr("Prompt suggestions and session-based auto-approval use this model. HTTP reviewers have separate settings."), "dim-label"))
+	provider, model, effort := assistantFields(j)
+	available := []string{}
+	for _, p := range providers {
+		if state.JudgeSessionProviderSupported(p) && (!domain.ProviderDisabled(p) || p == *provider) {
+			available = append(available, p)
 		}
 	}
+	if *provider == "" && len(available) > 0 && j.Preset == "session" {
+		a.initialProvider = available[0]
+		*provider = a.initialProvider
+	}
+	if *provider == "" {
+		available = append([]string{""}, available...)
+	}
+	b.Append(namedField(tr("Provider"), dropdown(available, *provider, func(p string) string {
+		if p == "" {
+			return tr("Choose provider")
+		}
+		return providerName(p)
+	}, func(p string) {
+		*provider, *model, *effort = p, "", ""
+		glib.IdleAdd(a.draw)
+	})))
+	if *provider != "" {
+		draft := func() domain.Draft {
+			return domain.Draft{Provider: *provider, Model: model, Effort: effortValue(*effort)}
+		}
+		setModel := func(m string) {
+			*model = m
+			*effort = textValue(domain.StringValue(a.w.modelEffort(draft())))
+		}
+		options, _ := a.w.modelChoices(draft(), tr("Choose model"))
+		if len(options) > 1 {
+			b.Append(namedField(tr("Models"), dropdown(a.w.modelMenu(*provider, options), *model, func(id string) string {
+				if id == "" {
+					return tr("Choose model")
+				}
+				return id
+			}, func(m string) {
+				setModel(m)
+				glib.IdleAdd(a.draw)
+			})))
+		}
+		entry := field(*model, tr("Model ID"))
+		b.Append(namedField(tr("Model ID"), entry))
+		effortRow := row(4)
+		b.Append(effortRow)
+		drawEffort := func() {
+			clear(effortRow)
+			efforts := a.w.effortChoices(draft())
+			effortRow.SetVisible(len(efforts) > 1)
+			if len(efforts) > 1 {
+				effortRow.Append(namedField(tr("Effort"), dropdown(efforts, *effort, func(k string) string {
+					if k == "" {
+						return tr("Default")
+					}
+					return k
+				}, func(v string) { *effort = v; a.changed() })))
+			}
+		}
+		drawEffort()
+		entry.ConnectChanged(func() {
+			setModel(strings.TrimSpace(entry.Text()))
+			drawEffort()
+			a.changed()
+		})
+	}
+	on := check(tr("Suggest the next prompt"), j.SuggestNext)
+	on.ConnectToggled(func() { j.SuggestNext = on.Active(); a.changed() })
+	b.Append(on)
+	b.Append(paragraph(tr("Tab inserts a suggestion without sending it. Esc dismisses it. Individual sessions can override this default."), "dim-label"))
+	save.ConnectClicked(func() { a.apply("") })
+	b.Append(save)
+	a.changed()
+}
+
+func (a *approvalEditor) globalJudge() {
+	j, b := &a.judge, a.panel
 	on := check(tr("Enable model review for unmatched operations"), j.Enabled)
 	on.ConnectToggled(func() { j.Enabled = on.Active(); a.changed() })
 	b.Append(on)
 	presets := map[string]string{"session": tr("Session provider"), "opencodeGo": "OpenCode Go", "openRouter": "OpenRouter", "custom": tr("Custom HTTPS")}
 	picker := dropdown([]string{"session", "opencodeGo", "openRouter", "custom"}, j.Preset, func(id string) string { return presets[id] }, func(p string) {
-		if j.Preset == p {
-			return
-		}
-		j.Preset = p
-		j.BaseURL = map[string]string{"opencodeGo": state.JudgeOpenCodeGoURL, "openRouter": state.JudgeOpenRouterURL}[p]
-		j.Model = ""
-		j.Effort = ""
+		changeReviewer(j, p)
 		glib.IdleAdd(a.draw)
 	})
 	b.Append(namedField(tr("Reviewer"), picker))
 	if j.Preset == "session" {
-		available := []string{}
-		for _, p := range providers {
-			if state.JudgeSessionProviderSupported(p) && (!domain.ProviderDisabled(p) || p == j.Provider) {
-				available = append(available, p)
+		summary := tr("Assistant Model")
+		for _, value := range []string{providerName(j.Provider), j.Model, j.Effort} {
+			if value != "" {
+				summary += "  ·  " + value
 			}
 		}
-		if len(available) > 0 {
-			if j.Provider == "" {
-				j.Provider = available[0]
-			}
-			b.Append(namedField(tr("Provider"), dropdown(available, j.Provider, providerName, func(p string) {
-				j.Provider = p
-				j.Model = ""
-				j.Effort = ""
-				glib.IdleAdd(a.draw)
-			})))
-			options, _ := a.w.modelChoices(domain.Draft{Provider: j.Provider, Model: &j.Model}, tr("Choose model"))
-			options = a.w.modelMenu(j.Provider, options)
-			if len(options) > 1 {
-				b.Append(namedField(tr("Models"), dropdown(options, j.Model, func(id string) string {
-					if id == "" {
-						return tr("Choose model")
-					}
-					return id
-				}, func(m string) {
-					setModel(m)
-					glib.IdleAdd(a.draw)
-				})))
-			}
-		}
+		b.Append(button(summary, a.openAssistant))
 	} else {
 		url := field(j.BaseURL, "https://example.org/v1")
 		url.SetEditable(j.Preset == "custom")
@@ -235,36 +315,10 @@ func (a *approvalEditor) globalJudge() {
 		} else {
 			b.Append(paragraph(tr("Save the destination before storing a credential."), "dim-label"))
 		}
+		model := field(j.Model, tr("Model ID"))
+		b.Append(namedField(tr("Model ID"), model))
+		model.ConnectChanged(func() { j.Model = strings.TrimSpace(model.Text()); a.changed() })
 	}
-	model := field(j.Model, tr("Model ID"))
-	b.Append(namedField(tr("Model ID"), model))
-	effortRow := row(4)
-	drawEffort := func() {
-		clear(effortRow)
-		d := domain.Draft{Provider: j.Provider, Model: &j.Model, Effort: effortValue(j.Effort)}
-		efforts := a.w.effortChoices(d)
-		effortRow.SetVisible(len(efforts) > 1)
-		if len(efforts) < 2 {
-			return
-		}
-		effortRow.Append(namedField(tr("Effort"), dropdown(efforts, j.Effort, func(k string) string {
-			if k == "" {
-				return tr("Default")
-			}
-			return k
-		}, func(v string) { j.Effort = v; a.changed() })))
-	}
-	if j.Preset == "session" {
-		b.Append(effortRow)
-		drawEffort()
-	}
-	model.ConnectChanged(func() {
-		setModel(strings.TrimSpace(model.Text()))
-		if j.Preset == "session" {
-			drawEffort()
-		}
-		a.changed()
-	})
 	timeout := field(strconv.Itoa(j.TimeoutSeconds), tr("1 to 30"))
 	timeout.ConnectChanged(func() { j.TimeoutSeconds, _ = strconv.Atoi(timeout.Text()); a.changed() })
 	b.Append(namedField(tr("Timeout (s)"), timeout))
@@ -476,8 +530,23 @@ func (p approvalPreview) text() string {
 	return strings.Join(lines, "\n")
 }
 
+// Consent for sending conversation text is separate from reviewing commands.
+// Keep it when the default is off so an explicit session opt-in still works.
+func suggestionConsent(prev state.JudgeSettings, next *state.JudgeSettings) string {
+	provider, _, _ := assistantFields(next)
+	if !next.SuggestNext && prev.SuggestConsentProvider == "" {
+		return ""
+	}
+	next.SuggestConsentProvider = *provider
+	if next.SuggestNext && !prev.SuggestNext || prev.SuggestConsentProvider != *provider {
+		return *provider
+	}
+	return ""
+}
+
 func (a *approvalEditor) apply(command string) {
 	j := candidateJudge(a.judge)
+	suggestTo := suggestionConsent(a.confirmed, &j)
 	if j.TimeoutSeconds < 1 || j.TimeoutSeconds > 30 {
 		a.status.SetText(tr("Timeout must be 1–30 whole seconds."))
 		return
@@ -507,6 +576,12 @@ func (a *approvalEditor) apply(command string) {
 			return
 		}
 		a.save(judgeChanges(a.saved, j, a.initialProvider), a.revision, approvalRules{a.previous, a.exact}, a.patterns, true)
+	}
+	if suggestTo != "" {
+		afterConsent := run
+		run = func() {
+			confirm(a.win, tr("Allow prompt suggestions?"), fmt.Sprintf(tr("Shiori may send up to three recent prompt and reply pairs to %s to suggest your next prompt. This also applies to sessions that explicitly enable suggestions when the default is off."), providerName(suggestTo)), tr("Allow suggestions"), afterConsent)
+		}
 	}
 	if len(dests) > 0 {
 		confirm(a.win, tr("Allow external model review?"), fmt.Sprintf(tr("Eligible commands, tool names, arguments and policy notes may be sent to %s. Model approval can lift sandbox restrictions. Use only for trusted projects."), strings.Join(dests, ", ")), tr("Allow review"), run)
@@ -900,6 +975,11 @@ func judgeChanges(saved, edited state.JudgeSettings, initialProvider string) par
 	add("baseURL", saved.BaseURL, edited.BaseURL)
 	add("model", saved.Model, edited.Model)
 	add("effort", saved.Effort, edited.Effort)
+	add("assistantProvider", saved.AssistantProvider, edited.AssistantProvider)
+	add("assistantModel", saved.AssistantModel, edited.AssistantModel)
+	add("assistantEffort", saved.AssistantEffort, edited.AssistantEffort)
+	add("suggestNext", saved.SuggestNext, edited.SuggestNext)
+	add("suggestConsentProvider", saved.SuggestConsentProvider, edited.SuggestConsentProvider)
 	add("prompt", saved.Prompt, edited.Prompt)
 	add("consentProvider", saved.ConsentProvider, edited.ConsentProvider)
 	add("timeoutSeconds", saved.TimeoutSeconds, edited.TimeoutSeconds)
@@ -910,7 +990,7 @@ func judgeChanges(saved, edited state.JudgeSettings, initialProvider string) par
 	if len(saved.Projects)+len(edited.Projects) > 0 {
 		add("projects", saved.Projects, edited.Projects)
 	}
-	if initialProvider == "" || edited.Provider != initialProvider || saved.Model != edited.Model || saved.Effort != edited.Effort || saved.ConsentProvider != edited.ConsentProvider {
+	if initialProvider == "" || edited.Provider != initialProvider || saved.Model != edited.Model || saved.Effort != edited.Effort || saved.ConsentProvider != edited.ConsentProvider || saved.SuggestConsentProvider != edited.SuggestConsentProvider {
 		add("provider", saved.Provider, edited.Provider)
 	}
 	return patch
@@ -945,7 +1025,8 @@ func rebaseJudgePatch(patch params, saved, latest state.JudgeSettings) (params, 
 			}
 		}
 	}
-	if saved.Preset != latest.Preset || saved.BaseURL != latest.BaseURL || saved.Provider != latest.Provider || saved.Enabled != latest.Enabled {
+	if saved.Preset != latest.Preset || saved.BaseURL != latest.BaseURL || saved.Provider != latest.Provider || saved.Enabled != latest.Enabled ||
+		saved.AssistantProvider != latest.AssistantProvider || saved.SuggestNext != latest.SuggestNext || saved.SuggestConsentProvider != latest.SuggestConsentProvider {
 		return nil, errors.New(tr("Review destination changed. Reopen Settings and confirm the destination."))
 	}
 	next := maps.Clone(patch)
@@ -1053,12 +1134,46 @@ func (a *approvalEditor) save(patch params, revision string, baseline approvalRu
 			a.previous, a.patterns, a.exact = patterns, patterns, []string{}
 		}
 		if method != "approvalSettings.set" {
+			if other := a.other; other != nil && other.revision == revision && other.panel.Sensitive() {
+				other.syncSettings(result)
+			}
 			a.load(result)
+			if a.assistant {
+				a.w.dismissSuggestion()
+				clear(a.w.requestedTurns)
+			}
 		}
 		a.panel.SetSensitive(true)
 		a.draw()
-		a.status.SetText(tr("Rules and review settings saved."))
+		if a.assistant {
+			a.status.SetText(tr("Saved."))
+		} else {
+			a.status.SetText(tr("Rules and review settings saved."))
+		}
 	})
+}
+
+// The other panel saved against our revision. Preserve edits on this page
+// while moving the assistant selection to the fields used by the new preset.
+func (a *approvalEditor) syncSettings(result judgeResult) {
+	draft := a.judge
+	edited := len(judgeChanges(a.saved, draft, a.initialProvider)) > 0
+	a.load(result)
+	if !edited {
+		a.draw()
+		return
+	}
+	source := &draft
+	if !a.assistant {
+		a.judge = draft
+		source = &result.Settings
+	}
+	p, m, e := assistantFields(source)
+	provider, model, effort := assistantFields(&a.judge)
+	*provider, *model, *effort = *p, *m, *e
+	a.judge.SuggestNext = source.SuggestNext
+	a.judge.SuggestConsentProvider = source.SuggestConsentProvider
+	a.draw()
 }
 
 func (a *approvalEditor) reloadForSave(patch params, baseline approvalRules, patterns []string) {

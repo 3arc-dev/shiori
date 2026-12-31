@@ -265,6 +265,7 @@ func newWindow(app *gtk.Application) *window {
 	w.app.AddAction(quit)
 	w.win.NotifyProperty("is-active", func() {
 		if w.win.IsActive() {
+			w.refreshSuggestion()
 			w.refreshPeers()
 		} else {
 			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
@@ -346,6 +347,7 @@ func (w *window) disconnected(err error) {
 	if w.live != nil {
 		w.live.unavailable()
 	}
+	w.dismissSuggestion()
 	w.ready = false
 	if old != nil {
 		go old.Close()
@@ -643,6 +645,8 @@ func (w *window) choose(id string) {
 	w.focusWhenReady = false
 	w.dropLive()
 	w.location = nil
+	w.dismissSuggestion()
+	delete(w.requestedTurns, w.sel)
 	w.sel = id
 	w.detail = nil
 	if id == w.bannerID {

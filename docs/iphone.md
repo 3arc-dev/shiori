@@ -164,3 +164,7 @@ The sanitized event fields and outcome states are defined in the [auto-approval 
 Configure an ntfy endpoint under **Settings → Device Sharing → iPhone Notifications** on either desktop. From the CLI, pipe the endpoint to `shiori remote ntfy-endpoint` and use `shiori settings set mobileNotifications.enabled true`. Use `shiori settings set mobileNotifications.includeProject true` to include the project name. Changes take effect at the next daemon start. Approval, completion, and error events can open the corresponding session in the iPhone app. You can opt into including the project name in the notification.
 
 For the transport, access controls, and RPC contract, see the [current multi-machine design](multi-machine.md#transport-connectrpc).
+
+## Next prompt suggestions
+
+When the owner enables [prompt suggestions](configuration.md#assistant-model), tap the gray suggestion in an empty follow-up field to edit it before sending. This requires Execute or Full and project access.

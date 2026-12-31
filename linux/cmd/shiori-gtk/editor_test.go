@@ -196,3 +196,30 @@ func TestQuitBetweenSendAndRefresh(t *testing.T) {
 		t.Fatal("kept warning after the run ended")
 	}
 }
+
+func TestSuggestionRequiresLatestCompletedTurnAndBlankDraft(t *testing.T) {
+	s := session{Thread: domain.Thread{ID: "s", Turns: []domain.Turn{{ID: "t", Status: "completed"}}}}
+	e := editSession(s)
+	if got := e.suggestionTurn(&s); got != "t" {
+		t.Fatal(got)
+	}
+	for _, block := range []func(*session, *editor){
+		func(s *session, e *editor) { s.ID = "different" },
+		func(s *session, e *editor) { s.ReadOnly = true },
+		func(s *session, e *editor) { s.Turns = append(s.Turns, domain.Turn{ID: "later", Status: "failed"}) },
+		func(s *session, e *editor) { s.QueuedMessages = []domain.QueuedMessage{{ID: "q"}} },
+		func(s *session, e *editor) { s.QueuedCount = 1 },
+		func(s *session, e *editor) { e.awaiting = true },
+		func(s *session, e *editor) { e.value.Prompt = " "; e.saved = e.value },
+		func(s *session, e *editor) {
+			e.value.Attachments = []domain.Attachment{{Text: "file"}}
+			e.saved = e.value
+		},
+	} {
+		next, draft := s, *e
+		block(&next, &draft)
+		if draft.suggestionTurn(&next) != "" {
+			t.Fatalf("suggestion in ineligible session %+v, editor %+v", next, draft)
+		}
+	}
+}

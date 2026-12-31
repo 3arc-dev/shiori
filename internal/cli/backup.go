@@ -61,6 +61,8 @@ func (c *commandLine) configBackup(args []string) error {
 	b := backup{}
 	if len(args) > 0 {
 		switch args[0] {
+		case "assistant":
+			return c.assistantSettings(args[1:])
 		case "judge-key":
 			return c.judgeKey(args[1:])
 		case "test-approval":

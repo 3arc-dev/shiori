@@ -13,6 +13,7 @@ type DraftInput struct {
 	ID             string
 	Draft          domain.Draft
 	Fast           *bool
+	SuggestNext    *bool
 	Cwd            string
 	AdditionalDirs []string
 	PermissionMode string
@@ -25,6 +26,21 @@ func (tx *Tx) SaveDraft(input DraftInput, now time.Time) (domain.Thread, uint64,
 
 func (tx *Tx) SaveUIDraft(input DraftInput, now time.Time) (domain.Thread, uint64, error) {
 	return tx.saveDraft(input, now, true)
+}
+
+// SuggestNext returns the local session override, or nil to use the global setting.
+func (tx *Tx) SuggestNext(id string) (*bool, error) {
+	if !domain.ValidID(id) {
+		return nil, domain.Invalid("Invalid session ID")
+	}
+	if tx.history[id].deleted {
+		return nil, domain.ErrNotFound
+	}
+	local, err := tx.readLocal(id)
+	if err != nil || local == nil {
+		return nil, err
+	}
+	return local.SuggestNext, nil
 }
 
 // ThreadCanCreateDraft reports whether a local thread's permission mode allows
@@ -81,7 +97,7 @@ func (tx *Tx) ValidateActiveRunInstance(id, instance string) error {
 
 // SaveRunDraft creates a fresh draft using the settings of an active local run.
 // An ACP process can serve consecutive turns of the same thread.
-func (tx *Tx) SaveRunDraft(id, instance, prompt string, now time.Time) (domain.Thread, error) {
+func (tx *Tx) SaveRunDraft(id, instance, prompt string, suggestNext *bool, now time.Time) (domain.Thread, error) {
 	if !domain.ValidID(id) || !domain.ValidID(instance) || strings.TrimSpace(prompt) == "" {
 		return domain.Thread{}, domain.Invalid("Invalid caller or prompt")
 	}
@@ -103,8 +119,9 @@ func (tx *Tx) SaveRunDraft(id, instance, prompt string, now time.Time) (domain.T
 		return domain.Thread{}, domain.ErrReadOnly
 	}
 	draft, _, err := tx.SaveUIDraft(DraftInput{
-		Draft: domain.Draft{Provider: local.Metadata.Provider, Prompt: prompt, Model: local.Model, Effort: local.Effort},
-		Fast:  local.Fast, Cwd: local.Cwd, AdditionalDirs: local.AdditionalDirs,
+		Draft:       domain.Draft{Provider: local.Metadata.Provider, Prompt: prompt, Model: local.Model, Effort: local.Effort},
+		SuggestNext: suggestNext,
+		Fast:        local.Fast, Cwd: local.Cwd, AdditionalDirs: local.AdditionalDirs,
 		PermissionMode: local.PermissionMode, RepoKey: tx.ThreadRepoKey(id),
 	}, now)
 	return draft, err
@@ -234,6 +251,9 @@ func (tx *Tx) saveDraftWithNewID(input DraftInput, now time.Time, ui bool, newID
 	}
 	if input.Fast != nil && (*input.Fast || id == input.ID || ui) {
 		local.Fast = input.Fast
+	}
+	if input.SuggestNext != nil {
+		local.SuggestNext = input.SuggestNext
 	}
 	draft.Model, draft.Effort = local.Model, local.Effort
 	draft.Fast = local.Fast != nil && *local.Fast

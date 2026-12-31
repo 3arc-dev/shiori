@@ -90,12 +90,13 @@ func (tx *Tx) createSubagent(record SubagentRecord) error {
 }
 
 type SubagentRequest struct {
-	Prompt    string `json:"prompt"`
-	RequestID string `json:"request_id"`
-	Provider  string `json:"provider,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Effort    string `json:"effort,omitempty"`
-	Title     string `json:"title,omitempty"`
+	Prompt      string `json:"prompt"`
+	RequestID   string `json:"request_id"`
+	Provider    string `json:"provider,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Effort      string `json:"effort,omitempty"`
+	Title       string `json:"title,omitempty"`
+	SuggestNext *bool  `json:"suggest_next,omitempty"`
 }
 
 func (tx *Tx) CanSpawnSubagent(id string) (bool, error) {
@@ -245,7 +246,8 @@ func (tx *Tx) ReserveSubagent(parentID, instance string, request SubagentRequest
 		return SubagentRecord{}, 0, err
 	}
 	_, generation, err := tx.saveDraftWithNewID(DraftInput{
-		Draft: draft, Fast: fast, Cwd: parent.Cwd, AdditionalDirs: parent.AdditionalDirs,
+		SuggestNext: request.SuggestNext,
+		Draft:       draft, Fast: fast, Cwd: parent.Cwd, AdditionalDirs: parent.AdditionalDirs,
 		PermissionMode: domain.HandoffPermissionModeWithDefault(parent.PermissionMode, parent.Metadata.Provider, provider, tx.defaultPermissionMode(provider)), RepoKey: tx.ThreadRepoKey(parentID),
 	}, now, true, childID)
 	if err == nil && request.Title != "" {
