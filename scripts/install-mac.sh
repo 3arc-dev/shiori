@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
+source scripts/install-common.sh
 install_dir=/Applications
 app="$install_dir/shiori.app"
 
@@ -10,25 +11,7 @@ if [[ ! -w "$install_dir" ]]; then
   exit 1
 fi
 
-# Find the installed GUI process, excluding the CLI and the bundled Go core.
-pids=$(pgrep -u "$EUID" -if '^/Applications/shiori[.]app/Contents/MacOS/shiori( |$)' || [[ $? -eq 1 ]])
-while IFS= read -r pid; do
-  [[ -n "$pid" ]] || continue
-  if ! kill -TERM "$pid" 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
-    printf 'Cannot send the termination signal to shiori (PID %s).\n' "$pid" >&2
-    exit 1
-  fi
-  deadline=$((SECONDS + 10))
-  while kill -0 "$pid" 2>/dev/null; do
-    if (( SECONDS >= deadline )); then
-      printf 'Timed out waiting for shiori (PID %s) to exit.\n' "$pid" >&2
-      exit 1
-    fi
-    sleep 0.1
-  done
-done <<< "$pids"
-
-mise exec -- macos/build_app.sh
+mise exec -- macos/build_app.sh "$@"
 
 # Stage the new copy before stopping the daemon. Restore the prior copy if the move fails.
 stage=$(mktemp -d "$install_dir/.shiori-install.XXXXXX")
@@ -41,6 +24,27 @@ cleanup() {
 trap cleanup EXIT
 
 ditto macos/build/shiori.app "$stage/shiori.app"
+
+# Find the installed GUI process, excluding the CLI and the bundled Go core.
+pids=$(pgrep -u "$EUID" -if '^/Applications/shiori[.]app/Contents/MacOS/shiori( |$)' || [[ $? -eq 1 ]])
+while IFS= read -r pid; do
+  [[ -n "$pid" ]] || continue
+  if $frontend_only; then
+    check_frontend_update "$pid"
+    osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier($pid).terminate" >/dev/null
+  elif ! kill -TERM "$pid" 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
+    printf 'Cannot send the termination signal to shiori (PID %s).\n' "$pid" >&2
+    exit 1
+  fi
+  deadline=$((SECONDS + 10))
+  while kill -0 "$pid" 2>/dev/null; do
+    if (( SECONDS >= deadline )); then
+      printf 'Timed out waiting for shiori (PID %s) to exit.\n' "$pid" >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
+done <<< "$pids"
 
 # If a daemon is running, stop it before replacing the app and restart it afterward.
 # Also remove LaunchAgents from the previous com.u1tnk.shiori* label so an upgrade
@@ -57,15 +61,17 @@ bootout_if_loaded() {
     daemon_was_loaded=1
   fi
 }
-bootout_if_loaded "$daemon_service"
-if [[ -n "${HOME:-}" && -d "$agents_dir" ]]; then
-  shopt -s nullglob
-  for plist in "$agents_dir"/com.u1tnk.shiori*.plist; do
-    label="$(basename -- "$plist" .plist)"
-    bootout_if_loaded "$daemon_domain/$label"
-    rm -f -- "$plist"
-  done
-  shopt -u nullglob
+if ! $frontend_only; then
+  bootout_if_loaded "$daemon_service"
+  if [[ -n "${HOME:-}" && -d "$agents_dir" ]]; then
+    shopt -s nullglob
+    for plist in "$agents_dir"/com.u1tnk.shiori*.plist; do
+      label="$(basename -- "$plist" .plist)"
+      bootout_if_loaded "$daemon_domain/$label"
+      rm -f -- "$plist"
+    done
+    shopt -u nullglob
+  fi
 fi
 
 if [[ -e "$app" ]]; then

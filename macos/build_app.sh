@@ -7,6 +7,14 @@ app="$PWD/macos/build/shiori.app"
 contents="$app/Contents"
 resources="$contents/Resources"
 
+if [[ ${1:-} == --frontend-only ]]; then
+  core=/Applications/shiori.app/Contents/Resources/bin/shiori
+  if [[ ! -x "$core" || -n "${SHIORI_RELEASE_TAG:-}" ]]; then
+    echo "A frontend-only build requires an installed core and a development build." >&2
+    exit 1
+  fi
+fi
+
 swift build -c release --package-path macos
 if [[ ! -f "$release/shiori" ]]; then
   echo "Built binary not found: $release/shiori" >&2
@@ -18,22 +26,26 @@ mkdir -p "$contents/MacOS" "$resources/bin"
 cp -R "$release/Shiori_ApprovalPrompts.bundle" "$release/Shiori_ShioriShared.bundle" "$release/Shiori_ShioriApp.bundle" "$resources/"
 install -m 755 "$release/shiori" "$contents/MacOS/shiori"
 
-version=dev
-if commit=$(git rev-parse --short=12 HEAD); then
-  version="dev-$commit"
+if [[ ${1:-} == --frontend-only ]]; then
+  cp "$core" "$resources/bin/shiori"
+else
+  version=dev
+  if commit=$(git rev-parse --short=12 HEAD); then
+    version="dev-$commit"
+  fi
+  go_cmd=(go)
+  if command -v mise >/dev/null 2>&1; then
+    go_cmd=(mise exec -- go)
+  fi
+  flags="-X github.com/3arc-dev/shiori/internal/cli.buildVersion=$version"
+  if [[ -n "${SHIORI_RELEASE_TAG:-}" ]]; then
+    flags="${SHIORI_RELEASE_FLAGS:?}"
+  fi
+  GOTOOLCHAIN=local CGO_ENABLED=0 "${go_cmd[@]}" build -trimpath \
+    -ldflags "$flags" \
+    -o "$resources/bin/shiori" ./cmd/shiori
+  chmod 755 "$resources/bin/shiori"
 fi
-go_cmd=(go)
-if command -v mise >/dev/null 2>&1; then
-  go_cmd=(mise exec -- go)
-fi
-flags="-X github.com/3arc-dev/shiori/internal/cli.buildVersion=$version"
-if [[ -n "${SHIORI_RELEASE_TAG:-}" ]]; then
-  flags="${SHIORI_RELEASE_FLAGS:?}"
-fi
-GOTOOLCHAIN=local CGO_ENABLED=0 "${go_cmd[@]}" build -trimpath \
-  -ldflags "$flags" \
-  -o "$resources/bin/shiori" ./cmd/shiori
-chmod 755 "$resources/bin/shiori"
 
 if [[ -f macos/Resources/AppIcon.icns ]]; then
   cp macos/Resources/AppIcon.icns "$resources/"
