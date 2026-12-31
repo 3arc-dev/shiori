@@ -15,7 +15,11 @@ if [[ ${1:-} == --frontend-only ]]; then
   fi
 fi
 
-swift build -c release --package-path macos
+if [[ ${1:-} == --build-tests ]]; then
+  swift build -c release --package-path macos --build-tests -Xswiftc -enable-testing
+else
+  swift build -c release --package-path macos
+fi
 if [[ ! -f "$release/shiori" ]]; then
   echo "Built binary not found: $release/shiori" >&2
   exit 1

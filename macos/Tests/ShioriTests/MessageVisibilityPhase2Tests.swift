@@ -71,7 +71,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         return thread
     }
 
-    private func sendKey(_ window: NSWindow, _ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+    private func sendKey(_ window: NSWindow, _ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], settle: Bool = true) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -79,7 +79,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
                 charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
             NSApp.sendEvent(event)
         }
-        pumpRunLoop(seconds: 0.15)
+        if settle { pumpRunLoop(seconds: 0.15) }
     }
 
     func testSidebarAllProjects() throws {
@@ -292,10 +292,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
             sendKey(window, text, code, flags)
         }
+        // The second Escape must arrive within the 500 ms rewind window.
+        sendKey(window, "\u{1b}", 53, settle: false)
+        XCTAssertTrue(waitForLayout { window.firstResponder !== editor })
         key("\u{1b}", 53)
-        XCTAssertFalse(window.firstResponder === editor)
-        key("\u{1b}", 53)
-        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertTrue(waitForLayout { window.firstResponder === editor })
         key("\u{1b}", 53) // Dismiss the rewind picker.
         XCTAssertTrue(window.firstResponder === editor)
         key("\u{1b}", 53)
@@ -809,7 +810,9 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(ThemePreferences.load(from: defaults).fixed, "dayfox")
     }
 
-    func testSidebarClickKeepsRowUnderPointerWhenSelectionIsOffscreen() throws {
+    private func withOffscreenSidebarSelection(
+        _ check: (AppStore, NSWindow, NSScrollView, NSView, NSRect) throws -> Void
+    ) throws {
         let threads = (0..<30).map { index in
             ThreadItem(id: "t\(index)", title: "Session \(index)", provider: .codex, cwd: "/tmp",
                        createdAt: "", updatedAt: String(200 - index), status: .idle)
@@ -834,25 +837,31 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         pumpRunLoop()
         let visible = sidebar.documentVisibleRect
         XCTAssertGreaterThan(visible.minY, visible.height / 2)
-        store.searchFocusTrigger += 1
-        pumpRunLoop()
-        sendKey(window, "\t", 48)
-        XCTAssertTrue(waitForLayout { sidebar.documentVisibleRect.minY < visible.height / 2 })
+        try check(store, window, sidebar, document, visible)
+    }
 
-        monitor.run?(.messages)
-        pumpRunLoop()
-        document.scroll(visible.origin)
-        pumpRunLoop()
-        let point = document.convert(NSPoint(x: visible.midX, y: visible.midY), to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
-            pumpRunLoop()
-            XCTAssertEqual(sidebar.documentVisibleRect.minY, visible.minY, accuracy: 1)
+    func testTabRevealsOffscreenSidebarSelection() throws {
+        try withOffscreenSidebarSelection { store, window, sidebar, _, visible in
+            store.searchFocusTrigger += 1
+            XCTAssertTrue(waitForLayout { (window.firstResponder as? NSTextView)?.isFieldEditor == true })
+            sendKey(window, "\t", 48)
+            XCTAssertTrue(waitForLayout { sidebar.documentVisibleRect.minY < visible.height / 2 })
         }
-        let selected = try XCTUnwrap(store.selectedThreadId)
-        XCTAssertNotEqual(selected, threads[0].id)
+    }
+
+    func testSidebarClickKeepsRowUnderPointerWhenSelectionIsOffscreen() throws {
+        try withOffscreenSidebarSelection { store, window, sidebar, document, visible in
+            let original = try XCTUnwrap(store.selectedThreadId)
+            let point = document.convert(NSPoint(x: visible.midX, y: visible.midY), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+                pumpRunLoop()
+                XCTAssertEqual(sidebar.documentVisibleRect.minY, visible.minY, accuracy: 1)
+            }
+            XCTAssertTrue(waitForLayout { store.selectedThreadId != nil && store.selectedThreadId != original })
+        }
     }
 
     func testSidebarFollowsSelectionAcrossCollapsedProjects() throws {
