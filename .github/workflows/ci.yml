@@ -109,10 +109,10 @@ jobs:
       - run: test -z "$(gofmt -l linux)"
       - run: make -C linux test smoke
 
-  macos:
+  rpc:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
-    runs-on: macos-latest
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rpc != 'false') }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,19 +122,54 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Check RPC compatibility and generated clients
-        if: needs.changes.outputs.rpc != 'false'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           scripts/generate-rpc "$BASE_SHA"
           test -z "$(git status --porcelain -- internal/gen macos/Sources/ShioriWire macos/Package.resolved)"
+
+  macos:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - run: scripts/test-install-ios.sh
-      # PRs reuse debug products for XCTest. Main also verifies the release bundle.
-      - if: github.event_name == 'pull_request'
-        run: macos/build_app.sh --debug
-      - if: github.event_name == 'push'
-        run: macos/build_app.sh
-      - run: swift test --disable-sandbox --package-path macos
+      - run: macos/build_app.sh --debug
+      - name: Run XCTest in two processes
+        run: |
+          # Two swift test commands serialize on the SwiftPM build lock.
+          # Run the keyboard and sidebar suite directly in its own AppKit process.
+          export SHIORI_TEST_CORE="$PWD/macos/build/shiori.app/Contents/Resources/bin/shiori"
+          ui=ShioriTests.MessageVisibilityPhase2Tests
+          # Keep per-case timings readable when the two runners flush output.
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          xcrun xctest -XCTest "$ui" macos/.build/debug/Shiori*Tests.xctest >"$log" 2>&1 &
+          pid=$!
+          result=0
+          swift test --disable-sandbox --package-path macos --skip-build --skip "$ui/" || result=1
+          wait "$pid" || result=1
+          cat "$log"
+          exit "$result"
+
+  macos-release:
+    needs: changes
+    if: ${{ github.event_name == 'push' && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: macos/build_app.sh
 
   iphone-verification:
     needs: changes

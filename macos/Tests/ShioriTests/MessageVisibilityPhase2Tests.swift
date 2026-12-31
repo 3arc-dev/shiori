@@ -79,7 +79,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
                 charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
             NSApp.sendEvent(event)
         }
-        pumpRunLoop(seconds: 0.15)
+        pumpRunLoop()
     }
 
     func testSidebarAllProjects() throws {
@@ -195,11 +195,11 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         sendKey(window, "\u{f703}", 124, [.function, .numericPad])
         let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
         sendKey(window, "\t", 48)
-        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertTrue(waitForLayout { window.firstResponder === editor })
         sendKey(window, "\t", 48)
-        XCTAssertFalse(window.firstResponder === editor)
+        XCTAssertTrue(waitForLayout { window.firstResponder !== editor })
         sendKey(window, "\u{19}", 48, .shift)
-        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertTrue(waitForLayout { window.firstResponder === editor })
     }
 
     func testSidebarSkipsDetailDuringHandoffLoad() throws {
@@ -275,7 +275,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         thread.status = .idle
         thread.queuedMessages = nil
         thread.turns[0].status = "completed"
-        thread.turns[0].events = [AgentEventItem(type: "text", text: (1...80).map { "Step \($0). Check the sample output." }.joined(separator: "\n\n"))]
+        thread.turns[0].events = [AgentEventItem(type: "text", text: (1...40).map { "Step \($0). Check the sample output." }.joined(separator: "\n\n"))]
         thread.turns.append(TurnItem(id: "t2", prompt: "Follow up", sentAt: "",
                                      events: [AgentEventItem(type: "text", text: "Done.")], status: "completed"))
         let store = makeTestStore(thread: thread)
@@ -1738,15 +1738,10 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
     // MARK: - 2A Condition 4: Redisplay after scrolling and reflow after resizing or font changes
 
     func testPhase2A_OffscreenReappearWidthResizeAndFontSizeChangeKeepHeightIntact() throws {
-        let previousFontSize = UserDefaults.standard.object(forKey: "fontSize")
-        UserDefaults.standard.set(13.0, forKey: "fontSize")
-        defer {
-            if let previousFontSize {
-                UserDefaults.standard.set(previousFontSize, forKey: "fontSize")
-            } else {
-                UserDefaults.standard.removeObject(forKey: "fontSize")
-            }
-        }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(13.0, forKey: "fontSize")
 
         let targetMarker = "\u{30BF}\u{30FC}\u{30B2}\u{30C3}\u{30C8}\u{672B}\u{5C3E}\u{30BF}\u{30FC}\u{30F3}\u{306E}\u{5168}\u{6587}\u{30C6}\u{30B9}\u{30C8}\u{6587}\u{5B57}\u{5217}"
         // Keep the Japanese paragraph to exercise CJK wrapping at each width.
@@ -1780,7 +1775,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         )
         let store = makeTestStore(thread: thread)
         let (window, hosting) = makeHostedWindow(
-            rootView: ContentView(store: store),
+            rootView: ContentView(store: store).defaultAppStorage(defaults),
             size: NSSize(width: 1180, height: 560)
         )
         defer { window.close() }
@@ -1833,7 +1828,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
 
         // 3. Increase the font size from 13 pt to 18 pt to grow the view without clipping.
         let baseHeight = restoredView.frame.height
-        UserDefaults.standard.set(18.0, forKey: "fontSize")
+        defaults.set(18.0, forKey: "fontSize")
         pumpRunLoop(seconds: 0.2)
         window.layoutIfNeeded()
         pumpRunLoop(seconds: 0.1)
@@ -1845,7 +1840,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertGreaterThanOrEqual(largeFontView.frame.height + 1, usedTextHeight(of: largeFontView))
 
         // 4. Check narrowing and widening in a standalone ScrollView with a LazyVStack and TurnCardView.
-        UserDefaults.standard.set(13.0, forKey: "fontSize")
+        defaults.set(13.0, forKey: "fontSize")
         let resizeRoot = ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 TurnCardView(turn: turns.last!, cwd: "/tmp/repo")
@@ -1853,7 +1848,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
             .padding(16)
         }
         let (resizeWindow, resizeHosting) = makeHostedWindow(
-            rootView: resizeRoot,
+            rootView: resizeRoot.defaultAppStorage(defaults),
             size: NSSize(width: 760, height: 520)
         )
         defer { resizeWindow.close() }
