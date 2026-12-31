@@ -10,7 +10,8 @@ fi
 # Both desktop clients launch a private core as a direct child in standalone mode.
 check_frontend_update() {
   local pid=$1
-  if pgrep -P "$pid" -f ' _serve-ui( |$)' >/dev/null; then
+  # -a includes ancestors on Darwin and only changes output on Linux.
+  if pgrep -a -P "$pid" -f ' _serve-ui( |$)' >/dev/null; then
     printf 'Shiori is running standalone. Finish its runs and quit it before updating the GUI.\n' >&2
     exit 1
   else
