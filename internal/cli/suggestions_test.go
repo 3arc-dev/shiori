@@ -20,7 +20,7 @@ func TestSuggestNext(t *testing.T) {
 	t.Setenv("SHIORI_STATE_DIR", root)
 	bin := filepath.Join(t.TempDir(), "pi")
 	t.Setenv("SHIORI_PI_BIN", bin)
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncat >> '"+root+"/input'\necho 'Run the tests'\n"), 0700); err != nil {
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncat >> '"+root+"/input'\nif [ \"$3\" != empty ]; then echo 'Run the tests'; fi\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	store, err := state.Open(root)
@@ -83,6 +83,16 @@ func TestSuggestNext(t *testing.T) {
 	input, err := os.ReadFile(filepath.Join(root, "input"))
 	if err != nil || strings.Count(string(input), "Fix the parser") != 1 || !strings.Contains(string(input), "Parser fixed") || strings.Contains(string(input), "hidden-log") {
 		t.Fatalf("unexpected model input %q: %v", input, err)
+	}
+	// A successful empty response means there is no useful follow-up.
+	if err = c.assistantSettings([]string{"--model", "empty", "--suggestions", "on", "--allow-suggestions", "pi"}); err != nil {
+		t.Fatal(err)
+	}
+	request(turn, "")
+	request(turn, "")
+	input, err = os.ReadFile(filepath.Join(root, "input"))
+	if err != nil || strings.Count(string(input), "Fix the parser") != 2 {
+		t.Fatalf("expected only one additional model call for the empty result: %q, %v", input, err)
 	}
 }
 

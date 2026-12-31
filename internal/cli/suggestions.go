@@ -101,6 +101,9 @@ func (c *suggestionCache) suggest(ctx context.Context, store *state.Store, id, t
 		timeout, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		out, err := judge.RunSession(timeout, key.provider, key.model, key.effort, prompt)
+		if errors.Is(err, judge.ErrEmptyOutput) {
+			return "", nil
+		}
 		if err != nil {
 			return "", errors.New("Could not generate a prompt suggestion")
 		}
