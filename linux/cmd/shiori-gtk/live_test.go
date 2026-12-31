@@ -94,8 +94,11 @@ func TestLiveModelAndRewindControls(t *testing.T) {
 	if s.allows(send) || s.allows(rewind) || s.allows(s.command("stop")) || s.promptCommand().Action != "send" {
 		t.Fatal("unexpected pending capability")
 	}
-	s.TurnID = ""
 	replacement := s.command("send")
+	if s.allows(replacement) || replacement.liveTarget == send.liveTarget || !s.canEditModel() {
+		t.Fatal("rewound input must be nonempty, independent and editable")
+	}
+	replacement.Model, replacement.Effort, replacement.Fast = &model, &effort, &fast
 	replacement.Prompt = "edited"
 	if !s.allows(replacement) || !s.allows(s.command("undoRewind")) {
 		t.Fatal("first-turn rewind")
@@ -103,6 +106,10 @@ func TestLiveModelAndRewindControls(t *testing.T) {
 	s.Scope = "execute"
 	if s.allows(replacement) || s.allows(s.command("undoRewind")) {
 		t.Fatal("execute changed pending rewind")
+	}
+	s.Scope, s.TurnID = "full", ""
+	if s.canCompose() || s.allows(s.command("undoRewind")) {
+		t.Fatal("missing pre-rewind tip")
 	}
 }
 

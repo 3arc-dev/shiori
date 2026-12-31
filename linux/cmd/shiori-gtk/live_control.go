@@ -26,8 +26,9 @@ type liveRef struct {
 
 type liveTarget struct {
 	liveRef
-	Name     string `json:"name"`
-	DeviceID string `json:"deviceId"`
+	Name         string `json:"name"`
+	DeviceID     string `json:"deviceId"`
+	RewindTurnID string `json:"rewindTurnId,omitempty"`
 }
 
 type liveTurn struct {
@@ -114,7 +115,7 @@ type liveQuery struct {
 
 type liveSession struct {
 	liveTarget
-	Model, Effort, RewindTurnID, RewindPrompt                    string
+	Model, Effort, RewindPrompt                                  string
 	Fast, CanRewind, CanUndoRewind, CanChangeModel, HasMoreTurns bool
 	Models                                                       *catalog
 	Online                                                       bool
@@ -202,17 +203,17 @@ func (s liveSession) merge(synced []domain.Turn) (turns []domain.Turn, gap int) 
 }
 
 func (s liveSession) canCompose() bool {
-	if !s.canExecute() {
+	if !s.canExecute() || s.TurnID == "" {
 		return false
 	}
 	if s.RewindTurnID != "" {
 		return s.Scope == "full" && s.CanSend
 	}
-	return s.TurnID != "" && (s.CanSend || s.CanEnqueue)
+	return s.CanSend || s.CanEnqueue
 }
 
 func (s liveSession) canEditModel() bool {
-	return s.canCompose() && s.CanChangeModel && s.CanSend && s.RewindTurnID == ""
+	return s.canCompose() && s.CanChangeModel && s.CanSend
 }
 
 func (s liveSession) rewindable() bool {
@@ -224,7 +225,7 @@ func (s liveSession) canExecute() bool {
 }
 
 func (s liveSession) allows(c liveControl) bool {
-	if !s.canExecute() {
+	if !s.canExecute() || s.TurnID == "" {
 		return false
 	}
 	base := c
@@ -238,7 +239,7 @@ func (s liveSession) allows(c liveControl) bool {
 	if c.Action == "rewind" {
 		base.TargetTurnID = ""
 	}
-	if base != s.command(c.Action) || s.TurnID == "" && s.RewindTurnID == "" {
+	if base != s.command(c.Action) {
 		return false
 	}
 	if s.RewindTurnID != "" && (s.Scope != "full" || c.Action != "send" && c.Action != "undoRewind") {
@@ -250,7 +251,7 @@ func (s liveSession) allows(c liveControl) bool {
 	case "undoRewind":
 		return s.Scope == "full" && s.RewindTurnID != "" && s.CanUndoRewind
 	case "send":
-		return s.CanSend && (s.RewindTurnID != "" || strings.TrimSpace(c.Prompt) != "")
+		return s.CanSend && strings.TrimSpace(c.Prompt) != ""
 	case "enqueue":
 		return s.CanEnqueue && s.TurnID != "" && strings.TrimSpace(c.Prompt) != ""
 	case "stop":
@@ -362,6 +363,8 @@ func (c liveControl) issue(ctx context.Context, root, method string, call func(c
 			result.Outcome = "accepted"
 		}
 	} else {
+		// The rewind ID distinguishes local drafts. The owner checks the tip and draft generation.
+		c.RewindTurnID = ""
 		result.rpcErr = call(ctx, method, c, &result)
 	}
 	var rpc *socketclient.RPCError

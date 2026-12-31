@@ -378,7 +378,7 @@ func (p *livePanel) render(note string) {
 		}
 		c := s.command(action)
 		send := button(liveAction(action), func() { p.submit(c) }, "suggested-action")
-		send.SetSensitive(s.RewindTurnID != "" || strings.TrimSpace(body(p.input)) != "")
+		send.SetSensitive(strings.TrimSpace(body(p.input)) != "")
 		p.actions.Append(send)
 	}
 }
@@ -409,6 +409,9 @@ func (p *livePanel) bindInput() {
 		p.input, p.inputScroll = nil, nil
 		p.preedit = false
 		return
+	}
+	if s.RewindTurnID == "" {
+		p.seeded = liveControl{}
 	}
 	if c := s.promptCommand(); s.RewindTurnID != "" && p.seeded != c && !p.state.locked() && !p.refreshing {
 		p.seeded = c
@@ -473,7 +476,7 @@ func (p *livePanel) submit(c liveControl) {
 		model, effort, fast := textValue(p.choice.Model), textValue(domain.StringValue(p.choice.Effort)), p.choice.Fast
 		c.Model, c.Effort, c.Fast = &model, &effort, &fast
 	}
-	if strings.TrimSpace(c.Prompt) == "" && p.session.RewindTurnID == "" {
+	if strings.TrimSpace(c.Prompt) == "" {
 		return
 	}
 	p.control(c)
