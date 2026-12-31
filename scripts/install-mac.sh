@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
+source scripts/install-common.sh
 install_dir=/Applications
 app="$install_dir/shiori.app"
 
@@ -10,11 +11,33 @@ if [[ ! -w "$install_dir" ]]; then
   exit 1
 fi
 
+mise exec -- macos/build_app.sh "$@"
+
+# Stage the new copy before stopping the daemon. Restore the prior copy if the move fails.
+stage=$(mktemp -d "$install_dir/.shiori-install.XXXXXX")
+cleanup() {
+  if [[ -e "$stage/previous.app" && ! -e "$app" ]]; then
+    mv -- "$stage/previous.app" "$app" || return
+  fi
+  rm -rf -- "$stage"
+}
+trap cleanup EXIT
+
+ditto macos/build/shiori.app "$stage/shiori.app"
+
 # Find the installed GUI process, excluding the CLI and the bundled Go core.
-pids=$(pgrep -u "$EUID" -if '^/Applications/shiori[.]app/Contents/MacOS/shiori( |$)' || [[ $? -eq 1 ]])
+# Darwin excludes ancestors by default, including a GUI hosting this installer.
+pgrep_flags=-if
+if $frontend_only; then
+  pgrep_flags=-aif
+fi
+pids=$(pgrep -u "$EUID" "$pgrep_flags" '^/Applications/shiori[.]app/Contents/MacOS/shiori( |$)' || [[ $? -eq 1 ]])
 while IFS= read -r pid; do
   [[ -n "$pid" ]] || continue
-  if ! kill -TERM "$pid" 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
+  if $frontend_only; then
+    check_frontend_update "$pid"
+    osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier($pid).terminate" >/dev/null
+  elif ! kill -TERM "$pid" 2>/dev/null && kill -0 "$pid" 2>/dev/null; then
     printf 'Cannot send the termination signal to shiori (PID %s).\n' "$pid" >&2
     exit 1
   fi
@@ -28,19 +51,18 @@ while IFS= read -r pid; do
   done
 done <<< "$pids"
 
-mise exec -- macos/build_app.sh
-
-# Stage the new copy before stopping the daemon. Restore the prior copy if the move fails.
-stage=$(mktemp -d "$install_dir/.shiori-install.XXXXXX")
-cleanup() {
-  if [[ -e "$stage/previous.app" && ! -e "$app" ]]; then
-    mv -- "$stage/previous.app" "$app" || return
-  fi
-  rm -rf -- "$stage"
-}
-trap cleanup EXIT
-
-ditto macos/build/shiori.app "$stage/shiori.app"
+if $frontend_only; then
+  # The live daemon can launch helpers from this path at any time.
+  swift -e '
+    import Darwin
+    if renamex_np(CommandLine.arguments[1], CommandLine.arguments[2], UInt32(RENAME_SWAP)) != 0 {
+      perror("Cannot exchange Shiori bundles")
+      exit(1)
+    }
+  ' "$stage/shiori.app" "$app"
+  open "$app"
+  exit 0
+fi
 
 # If a daemon is running, stop it before replacing the app and restart it afterward.
 # Also remove LaunchAgents from the previous com.u1tnk.shiori* label so an upgrade
