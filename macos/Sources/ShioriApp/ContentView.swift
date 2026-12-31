@@ -324,8 +324,8 @@ struct ContentView: View {
     @State private var sidebarScrollTarget: String?
     @State private var previewedFile: FilePreviewTarget?
     @State private var reviewing = false
-    @State private var reviews: [String: ReviewDraft] = [:]
-    private var hasRightPane: Bool { reviewing || previewedFile != nil }
+    @State private var reviews: [ReviewTarget: ReviewDraft] = [:]
+    private var hasRightPane: Bool { (reviewing && store.reviewTarget != nil) || previewedFile != nil }
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
     @State private var editorControlsHeight: CGFloat?
@@ -1558,18 +1558,18 @@ struct ContentView: View {
                             }
                         }
 
-                    if reviewing, let thread = store.selectedThread, thread.id == store.selectedThreadId {
+                    if reviewing, let target = store.reviewTarget {
                         let review = Binding(
-                            get: { reviews[thread.id] ?? ReviewDraft() },
-                            set: { reviews[thread.id] = $0 }
+                            get: { reviews[target] ?? ReviewDraft() },
+                            set: { reviews[target] = $0 }
                         )
                         ReviewPane(
-                            cwd: thread.cwd, file: previewedFile, draft: review, language: language,
-                            canSubmit: store.canTypePrompt && store.remoteDraft == nil,
-                            onSubmit: { store.appendReview($0, to: thread.id) },
+                            cwd: target.cwd, file: previewedFile, draft: review, language: language,
+                            canSubmit: store.canTypePrompt,
+                            onSubmit: { store.appendReview($0, to: target) },
                             onClose: { reviewing = false }
                         )
-                        .id(thread.id)
+                        .id(target)
                         .frame(width: previewWidth)
                     } else if let previewedFile {
                         FileLinkPreviewPane(target: previewedFile) { self.previewedFile = nil }

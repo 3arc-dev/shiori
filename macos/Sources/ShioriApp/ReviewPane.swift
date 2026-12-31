@@ -33,7 +33,7 @@ struct ReviewPane: View {
             if showComments {
                 ScrollView {
                     LazyVStack(spacing: 8) {
-                        ForEach($draft.comments) { comment in
+                        ForEach(draft.comments) { comment in
                             editor(comment)
                         }
                     }.padding(8)
@@ -133,8 +133,8 @@ struct ReviewPane: View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach($draft.comments) { comment in
-                        if comment.wrappedValue.path == path && comment.wrappedValue.start == nil {
+                    ForEach(draft.comments) { comment in
+                        if comment.path == path && comment.start == nil {
                             editor(comment)
                         }
                     }
@@ -146,9 +146,7 @@ struct ReviewPane: View {
                         VStack(spacing: 0) {
                             row(line)
                             ForEach(comments) { comment in
-                                if let i = draft.comments.firstIndex(where: { $0.id == comment.id }) {
-                                    editor($draft.comments[i])
-                                }
+                                editor(comment)
                             }
                         }
                         .id(line.id)
@@ -207,9 +205,8 @@ struct ReviewPane: View {
         }
     }
 
-    private func editor(_ comment: Binding<ReviewComment>) -> some View {
-        let note = comment.wrappedValue
-        return VStack(alignment: .leading, spacing: 4) {
+    private func editor(_ note: ReviewComment) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(verbatim: note.location).lineLimit(1).truncationMode(.middle)
                     .shioriFont(.caption, weight: .semibold)
@@ -221,7 +218,7 @@ struct ReviewPane: View {
                 .buttonStyle(.borderless)
                 .help(ja ? "コメントを削除" : "Delete comment")
             }
-            TextField(ja ? "コメント" : "Comment", text: comment.body, axis: .vertical)
+            TextField(ja ? "コメント" : "Comment", text: $draft[commentID: note.id], axis: .vertical)
                 .lineLimit(1...8).focused($focused, equals: note.id)
         }
         .padding(8).background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))

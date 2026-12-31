@@ -59,6 +59,14 @@ struct ReviewDraft {
     var summary = ""
     var comments: [ReviewComment] = []
 
+    subscript(commentID id: UUID) -> String {
+        get { comments.first { $0.id == id }?.body ?? "" }
+        set {
+            guard let index = comments.firstIndex(where: { $0.id == id }) else { return }
+            comments[index].body = newValue
+        }
+    }
+
     var feedback: String {
         let notes = comments.compactMap { comment -> String? in
             let body = comment.body.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,6 +88,7 @@ struct ReviewChanges: Sendable {
     enum Failure: Error { case unavailable, tooLarge }
 
     static func load(cwd: String, branch: Bool) throws -> Self {
+        guard !cwd.isEmpty else { throw Failure.unavailable }
         let root = try git(cwd, ["rev-parse", "--show-toplevel"]).dropLast()
         guard !root.isEmpty else { throw Failure.unavailable }
         let directory = String(root)
@@ -145,9 +154,20 @@ extension ReviewLine {
     }
 }
 
+struct ReviewTarget: Hashable {
+    let sessionID: String
+    let cwd: String
+}
+
 extension AppStore {
-    func appendReview(_ feedback: String, to sessionID: String) -> Bool {
-        guard selectedThreadId == sessionID, canTypePrompt, remoteDraft == nil, !feedback.isEmpty else { return false }
+    var reviewTarget: ReviewTarget? {
+        guard let thread = selectedThread, thread.id == selectedThreadId, !thread.readOnly, remoteDraft == nil else { return nil }
+        let cwd = thread.canChooseDraftMachine ? draftCwd.trimmingCharacters(in: .whitespacesAndNewlines) : thread.cwd
+        return ReviewTarget(sessionID: thread.id, cwd: cwd)
+    }
+
+    func appendReview(_ feedback: String, to target: ReviewTarget) -> Bool {
+        guard reviewTarget == target, canTypePrompt, !feedback.isEmpty else { return false }
         draftPrompt += (draftPrompt.isEmpty ? "" : "\n\n") + feedback
         scheduleDraftSave()
         focusPromptTrigger += 1

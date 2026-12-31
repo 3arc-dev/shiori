@@ -25,17 +25,34 @@ final class ReviewTests: XCTestCase {
         XCTAssertEqual(draft.feedback, "Review feedback:\n\nOverall\n\n- one:2-5: Range\n\n- one:2 (removed): Deletion\n\n- two: File")
     }
 
+    func testCommentEditsFollowIDsAfterDeletion() {
+        let first = ReviewComment(path: "one", start: 1, end: 1, deleted: false)
+        let second = ReviewComment(path: "two", start: 2, end: 2, deleted: false)
+        var draft = ReviewDraft(comments: [first, second])
+        draft.comments.removeFirst()
+        draft[commentID: second.id] = "Still editing"
+        draft[commentID: first.id] = "Late write"
+        XCTAssertEqual(draft[commentID: first.id], "")
+        XCTAssertEqual(draft.comments.map(\.body), ["Still editing"])
+    }
+
     @MainActor
-    func testFeedbackAppendsOnlyToTheReviewedSession() {
+    func testFeedbackAppendsOnlyToTheReviewedSessionAndDirectory() throws {
         let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
         defer { store.shutdown() }
         let thread = ThreadItem(id: "current", title: "Example", provider: .codex, cwd: "/tmp",
-                                createdAt: "", updatedAt: "", status: .idle)
+                                createdAt: "", updatedAt: "", status: .draft)
         store.selectedThread = thread
         store.selectedThreadId = thread.id
         store.draftPrompt = "Existing draft"
-        XCTAssertFalse(store.appendReview("Wrong session", to: "previous"))
-        XCTAssertTrue(store.appendReview("Feedback", to: thread.id))
+        store.draftCwd = thread.cwd
+        let initial = try XCTUnwrap(store.reviewTarget)
+        store.draftCwd = "/tmp/other"
+        let updated = try XCTUnwrap(store.reviewTarget)
+        XCTAssertEqual(updated.cwd, "/tmp/other")
+        XCTAssertFalse(store.appendReview("Wrong session", to: ReviewTarget(sessionID: "previous", cwd: updated.cwd)))
+        XCTAssertFalse(store.appendReview("Wrong directory", to: initial))
+        XCTAssertTrue(store.appendReview("Feedback", to: updated))
         XCTAssertEqual(store.draftPrompt, "Existing draft\n\nFeedback")
         XCTAssertFalse(store.isSending)
     }

@@ -77,7 +77,7 @@ Shiori uses a matching Codex checkpoint when available. Otherwise it starts a fr
 
 In a local session, choose **Review** (the speech bubble in the toolbar) to open the right pane. **Uncommitted** compares the working tree against HEAD. **Branch** compares it against the merge base with the default branch (origin's HEAD, then main or master). Both include untracked files unless Git ignores them. Select a file from the menu and refresh after edits. To review a text file from the conversation, open its link first and choose **Review → File**.
 
-Click a line number to comment, then Shift-click another line to select a range. Removed lines use the old line numbers. Use the bubble beside the filename for a file comment or the bottom field for overall feedback. The comment count opens all notes for editing. Notes stay with the session while the window is open. **Add to prompt** moves them into the existing draft for you to check and send. It does not post to a forge.
+Click a line number to comment, then Shift-click another line to select a range. Removed lines use the old line numbers. Use the bubble beside the filename for a file comment or the bottom field for overall feedback. The comment count opens all notes for editing. Notes stay with the session and working directory while the window is open. **Add to prompt** moves them into the existing draft for you to check and send. It does not post to a forge.
 
 ## Platforms
 
