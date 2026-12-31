@@ -15,6 +15,8 @@ import (
 type permissionID struct{ session, turn, request string }
 
 type requestCard struct {
+	remote                    *liveApproval
+	control                   liveControl
 	id                        permissionID
 	event                     domain.Event
 	title                     string
@@ -217,6 +219,12 @@ func (w *window) requestCards() []requestCard {
 			cards = append(cards, card)
 		}
 	}
+	if p := w.live; p != nil {
+		s := p.session
+		for _, a := range s.Approvals {
+			cards = append(cards, requestCard{remote: &a, control: s.command("answer"), canAnswer: s.CanAnswer && s.Scope == "full" && s.RewindTurnID == "", sending: p.state.locked() || p.refreshing})
+		}
+	}
 	return cards
 }
 
@@ -240,6 +248,15 @@ func (w *window) drawApprovals() {
 			w.approvalPopup.Append(approvalScroll(w.approvalCard(card), 230))
 		} else {
 			count++
+			if card.remote != nil {
+				_, warn := card.remote.score()
+				high = high || warn
+				if count == 1 && !card.canAnswer && w.live.session.Scope != "full" {
+					inline.Append(paragraph(tr("Only devices with Full access can answer an active request. Refresh the connection after changing access.")))
+				}
+				w.live.approval(inline, *card.remote, card.canAnswer && !card.sending)
+				continue
+			}
 			_, warn := approvalScore(card.event)
 			high = high || warn
 			inline.Append(w.approvalCard(card))
@@ -297,6 +314,14 @@ func permissionCard(score string, high bool) *gtk.Box {
 	return b
 }
 
+func permissionButton(text string, choose func()) *gtk.Button {
+	btn := button("", choose)
+	l := label(text)
+	l.SetWrap(true)
+	btn.SetChild(l)
+	return btn
+}
+
 func (w *window) approvalCard(card requestCard) *gtk.Box {
 	event := card.event
 	b := permissionCard(approvalScore(event))
@@ -327,10 +352,7 @@ func (w *window) approvalCard(card requestCard) *gtk.Box {
 	}
 	for _, choice := range permissionOptions(event, card.popup) {
 		id := str(choice, "optionId")
-		btn := button("", func() { w.answerRequest(card, id) })
-		l := label(permissionLabel(choice))
-		l.SetWrap(true)
-		btn.SetChild(l)
+		btn := permissionButton(permissionLabel(choice), func() { w.answerRequest(card, id) })
 		btn.SetSensitive(!card.sending)
 		b.Append(btn)
 	}

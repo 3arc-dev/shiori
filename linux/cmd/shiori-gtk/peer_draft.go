@@ -215,7 +215,7 @@ func (w *window) sessionLocation(s *session) *gtk.Box {
 			name = s.OwnerMachineID
 		}
 		for _, target := range w.peerTargets {
-			if target.MachineID == s.OwnerMachineID {
+			if target.MachineID == s.OwnerMachineID && (w.live == nil || target.DeviceID == w.live.session.DeviceID) {
 				name = target.label(w.peerTargets)
 				location = w.checkLocation(target)
 				break
@@ -230,7 +230,26 @@ func (w *window) sessionLocation(s *session) *gtk.Box {
 			}
 		}
 	}
-	if len(actions) > 0 {
+	if p := w.live; p != nil && s != nil && s.ReadOnly {
+		owner := p.session
+		connection := tr("Disconnected")
+		if owner.Online {
+			connection = tr("Online")
+		}
+		l := line(name+"  ·  "+connection, "small")
+		l.SetMaxWidthChars(32)
+		l.SetHExpand(false)
+		detail := button("", func() {
+			if location != nil {
+				p.page().checkTarget(location.target)
+				return
+			}
+			p.w.notice(name + tr("\nMachine ID: ") + p.ref.MachineID + "\n" + liveProblem(owner.Problem))
+		}, "flat")
+		detail.SetChild(l)
+		detail.SetTooltipText(tr("Computer details") + "  ·  " + peerScopeName(owner.Scope))
+		b.Append(detail)
+	} else if len(actions) > 0 {
 		m := locationMenu(name, "computer-symbolic", actions)
 		m.SetSensitive(e == nil || e.sending == nil && !e.awaiting)
 		b.Append(m)

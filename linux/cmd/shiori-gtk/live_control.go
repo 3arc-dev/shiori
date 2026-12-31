@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,11 +31,14 @@ type liveTarget struct {
 }
 
 type liveTurn struct {
-	ID, Prompt, Output, Status, Error string
-	Truncated                         bool
+	ID, Prompt, Output, Status, Error, SentAt string
+	Events                                    []domain.Event
+	Truncated                                 bool
 }
 
 type liveApproval struct {
+	Masked                                                     bool
+	ApprovalSource                                             string
 	RequestID, Title, Command, ApprovalSummary, ApprovalReason string
 	ApprovalDanger, ApprovalDangerThreshold                    *int
 	Options                                                    []liveOption
@@ -41,7 +46,14 @@ type liveApproval struct {
 
 type liveOption struct{ OptionID, Name, Kind string }
 
+func (a liveApproval) permits(option liveOption) bool {
+	return !(a.Masked || a.ApprovalSource == "secret") || option.Kind == "reject_once"
+}
+
 func (a liveApproval) score() (string, bool) {
+	if a.ApprovalSource == "secret" || a.Masked && a.ApprovalSource != "model" {
+		return "", false
+	}
 	return pendingDanger(a.ApprovalDanger, a.ApprovalDangerThreshold)
 }
 
@@ -67,16 +79,8 @@ func (a liveApproval) description() string {
 }
 
 func (a liveApproval) body() string {
-	text := approvalTitle(a.Title) + tr("\nRequest ID: ") + a.RequestID
-	for _, value := range []string{a.ApprovalSummary, a.ApprovalReason} {
-		if value != "" {
-			text += "\n" + approvalMessage(value)
-		}
-	}
-	if a.Command != "" {
-		text += tr("\nCommand:\n") + a.Command
-	}
-	return text
+	event := domain.Event{"title": a.Title, "command": a.Command, "approvalSource": a.ApprovalSource, "masked": a.Masked, "approvalSummary": a.ApprovalSummary, "approvalReason": a.ApprovalReason}
+	return approvalBody(event) + tr("\nRequest ID: ") + a.RequestID
 }
 
 func (o liveOption) label() string {
@@ -102,29 +106,42 @@ func (o liveOption) label() string {
 	return name + " (" + o.OptionID + ")"
 }
 
+type liveQuery struct {
+	liveRef
+	KnownTurnID   string `json:"knownTurnId,omitempty"`
+	IncludeModels bool   `json:"includeModels,omitempty"`
+}
+
 type liveSession struct {
 	liveTarget
-	Online                                                   bool
-	Scope, Status, Provider, PermissionMode, TurnID, Problem string
-	DraftGeneration                                          uint64
-	QueuedCount                                              *int64
-	CanSend, CanEnqueue, CanStop, CanAnswer                  bool
-	Turns                                                    []liveTurn
-	Approvals                                                []liveApproval
+	Model, Effort, RewindTurnID, RewindPrompt                    string
+	Fast, CanRewind, CanUndoRewind, CanChangeModel, HasMoreTurns bool
+	Models                                                       *catalog
+	Online                                                       bool
+	Scope, Status, Provider, PermissionMode, TurnID, Problem     string
+	DraftGeneration                                              uint64
+	QueuedCount                                                  *int64
+	CanSend, CanEnqueue, CanStop, CanAnswer                      bool
+	Turns                                                        []liveTurn
+	Approvals                                                    []liveApproval
 }
 
 // Keep the exact displayed preconditions, including generation zero. Never
 // reconstruct a command from a later poll or replay a saved request.
 type liveControl struct {
 	liveTarget
-	Action          string `json:"action"`
-	TurnID          string `json:"turnId"`
-	Provider        string `json:"provider"`
-	PermissionMode  string `json:"permissionMode"`
-	DraftGeneration uint64 `json:"draftGeneration"`
-	Prompt          string `json:"prompt,omitempty"`
-	RequestID       string `json:"requestId,omitempty"`
-	OptionID        string `json:"optionId,omitempty"`
+	Action          string  `json:"action"`
+	TurnID          string  `json:"turnId"`
+	Provider        string  `json:"provider"`
+	PermissionMode  string  `json:"permissionMode"`
+	DraftGeneration uint64  `json:"draftGeneration"`
+	Prompt          string  `json:"prompt,omitempty"`
+	RequestID       string  `json:"requestId,omitempty"`
+	OptionID        string  `json:"optionId,omitempty"`
+	TargetTurnID    string  `json:"targetTurnId,omitempty"`
+	Model           *string `json:"model,omitempty"`
+	Effort          *string `json:"effort,omitempty"`
+	Fast            *bool   `json:"fast,omitempty"`
 }
 
 func (s liveSession) command(action string) liveControl {
@@ -132,31 +149,74 @@ func (s liveSession) command(action string) liveControl {
 		Provider: s.Provider, PermissionMode: s.PermissionMode, DraftGeneration: s.DraftGeneration}
 }
 
-// The detail can be paged. Stop at the newest shared turn, including
-// only the unseen suffix of a turn still running in the replica.
-func (s liveSession) updates(synced []domain.Turn) []liveTurn {
-	known := make(map[string]domain.Turn, len(synced))
-	for _, t := range synced {
-		known[t.ID] = t
+// Treat the owner's window as a suffix, not a second transcript. Retain
+// complete synced events and attachments where the mobile view is lossy.
+func (s liveSession) merge(synced []domain.Turn) (turns []domain.Turn, gap int) {
+	if !s.Online {
+		return synced, -1
 	}
-	var updates []liveTurn
-	for i := len(s.Turns) - 1; i >= 0; i-- {
-		t := s.Turns[i]
-		if prior, ok := known[t.ID]; ok {
-			if prior.Status == "running" {
-				t.Prompt = ""
-				suffix, ok := strings.CutPrefix(t.Output, domain.TurnText(prior))
-				t.Output = ""
-				if ok {
-					t.Output = suffix
-				}
-				updates = append(updates, t)
+	if len(s.Turns) == 0 {
+		if s.RewindTurnID != "" {
+			return nil, -1
+		}
+		return synced, -1
+	}
+	byID := make(map[string]int, len(s.Turns))
+	for i, t := range s.Turns {
+		byID[t.ID] = i
+	}
+	start, prefix := 0, 0
+	gap = -1
+	// A complete owner history can supersede the entire replica after a
+	// rewind. A partial window with no common turn leaves a visible gap.
+	if s.HasMoreTurns {
+		prefix = len(synced)
+		gap = prefix
+	}
+	for i, t := range slices.Backward(synced) {
+		if j, ok := byID[t.ID]; ok {
+			prefix, start, gap = i, j, -1
+			if t.Status != "running" {
+				prefix++
+				start++
 			}
 			break
 		}
-		updates = append(updates, t)
 	}
-	return updates
+	turns = slices.Clone(synced[:prefix])
+	for _, t := range s.Turns[start:] {
+		next := domain.Turn{ID: t.ID, Prompt: t.Prompt, SentAt: t.SentAt, Status: t.Status, Error: t.Error, Events: t.Events}
+		if len(turns) < len(synced) && synced[len(turns)].ID == t.ID {
+			prev := synced[len(turns)]
+			next.Attachments = prev.Attachments
+			if next.Prompt == "" {
+				next.Prompt = prev.Prompt
+			}
+		}
+		if t.Output != "" && domain.TurnText(next) == "" {
+			next.Events = append(slices.Clip(next.Events), domain.Event{"type": "text", "text": t.Output})
+		}
+		turns = append(turns, next)
+	}
+	return turns, gap
+}
+
+func (s liveSession) canCompose() bool {
+	if !s.canExecute() {
+		return false
+	}
+	if s.RewindTurnID != "" {
+		return s.Scope == "full" && s.CanSend
+	}
+	return s.TurnID != "" && (s.CanSend || s.CanEnqueue)
+}
+
+func (s liveSession) canEditModel() bool {
+	return s.canCompose() && s.CanChangeModel && s.CanSend && s.RewindTurnID == ""
+}
+
+func (s liveSession) rewindable() bool {
+	return s.canExecute() && s.Scope == "full" && s.CanRewind && s.RewindTurnID == "" && s.TurnID != ""
 }
 
 func (s liveSession) canExecute() bool {
@@ -169,12 +229,28 @@ func (s liveSession) allows(c liveControl) bool {
 	}
 	base := c
 	base.Prompt, base.RequestID, base.OptionID = "", "", ""
-	if base != s.command(c.Action) {
+	if c.Model != nil || c.Effort != nil || c.Fast != nil {
+		if c.Action != "send" || !s.canEditModel() || c.Model == nil || c.Effort == nil || c.Fast == nil {
+			return false
+		}
+		base.Model, base.Effort, base.Fast = nil, nil, nil
+	}
+	if c.Action == "rewind" {
+		base.TargetTurnID = ""
+	}
+	if base != s.command(c.Action) || s.TurnID == "" && s.RewindTurnID == "" {
+		return false
+	}
+	if s.RewindTurnID != "" && (s.Scope != "full" || c.Action != "send" && c.Action != "undoRewind") {
 		return false
 	}
 	switch c.Action {
+	case "rewind":
+		return s.rewindable() && c.TargetTurnID != ""
+	case "undoRewind":
+		return s.Scope == "full" && s.RewindTurnID != "" && s.CanUndoRewind
 	case "send":
-		return s.CanSend && s.TurnID != "" && strings.TrimSpace(c.Prompt) != ""
+		return s.CanSend && (s.RewindTurnID != "" || strings.TrimSpace(c.Prompt) != "")
 	case "enqueue":
 		return s.CanEnqueue && s.TurnID != "" && strings.TrimSpace(c.Prompt) != ""
 	case "stop":
@@ -186,7 +262,7 @@ func (s liveSession) allows(c liveControl) bool {
 		for _, a := range s.Approvals {
 			if a.RequestID == c.RequestID {
 				for _, o := range a.Options {
-					if o.OptionID == c.OptionID {
+					if o.OptionID == c.OptionID && a.permits(o) {
 						return true
 					}
 				}
@@ -258,7 +334,7 @@ func (c liveControl) remove(root string) error {
 	if err != nil {
 		return err
 	}
-	if saved == nil || *saved != c {
+	if saved == nil || !reflect.DeepEqual(*saved, c) {
 		return errors.New("pending control changed")
 	}
 	path := c.path(root)
@@ -352,7 +428,7 @@ func (s *liveState) needsReview(c liveControl) bool {
 }
 
 func (s liveSession) promptCommand() liveControl {
-	if s.CanEnqueue {
+	if s.CanEnqueue && s.RewindTurnID == "" {
 		return s.command("enqueue")
 	}
 	return s.command("send")
@@ -372,7 +448,7 @@ func (s *liveState) restore(root string, r liveRef) {
 			s.storageErr = err
 			return
 		}
-		if saved != nil && *saved == *s.pending {
+		if saved != nil && reflect.DeepEqual(*saved, *s.pending) {
 			s.clearPending(root, *s.pending)
 			if s.storageErr != nil {
 				return
@@ -407,7 +483,9 @@ func (s *liveState) restore(root string, r liveRef) {
 	}
 	s.pending, s.storageErr = r.restore(root)
 	if c := s.pending; c != nil && c.Prompt != "" && s.text[c.liveTarget] == "" {
-		s.edit(*c, c.Prompt)
+		base := *c
+		base.Model, base.Effort, base.Fast = nil, nil, nil
+		s.edit(base, c.Prompt)
 	}
 }
 
@@ -416,7 +494,9 @@ func (s *liveState) finish(root string, c liveControl, outcome string, err error
 	if err != nil || (outcome != "accepted" && outcome != "rejected") {
 		return
 	}
-	if outcome == "accepted" && c.Prompt != "" && s.text[c.liveTarget] == c.Prompt {
+	draft := s.contexts[c.liveTarget]
+	undo := c.Action == "undoRewind" && draft.TurnID == c.TurnID && draft.DraftGeneration == c.DraftGeneration
+	if outcome == "accepted" && (undo || c.Prompt != "" && s.text[c.liveTarget] == c.Prompt) {
 		s.accepted = true
 		delete(s.text, c.liveTarget)
 		delete(s.contexts, c.liveTarget)
@@ -438,6 +518,10 @@ func (s *liveState) clearPending(root string, c liveControl) {
 
 func liveAction(action string) string {
 	switch action {
+	case "rewind":
+		return tr("Rewind")
+	case "undoRewind":
+		return tr("Undo rewind")
 	case "send":
 		return tr("Send")
 	case "enqueue":

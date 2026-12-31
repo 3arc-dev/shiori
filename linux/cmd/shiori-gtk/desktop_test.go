@@ -828,22 +828,22 @@ func TestModelDefaultEffortAndOptions(t *testing.T) {
 	w := window{models: catalog{Codex: []modelOption{{ID: "chosen", Efforts: []string{"low", "high"}, DefaultEffort: "high"}}}}
 	id := "chosen"
 	d := domain.Draft{Provider: "codex", Model: &id}
-	if textValue(domain.StringValue(w.modelEffort(d))) != "high" || !slices.Equal(w.effortChoices(d), []string{"", "low", "high"}) {
+	if textValue(domain.StringValue(w.models.modelEffort(d))) != "high" || !slices.Equal(w.models.effortChoices(d), []string{"", "low", "high"}) {
 		t.Fatal("lost model capabilities")
 	}
 	d.Effort = effortValue("medium")
-	if !slices.Contains(w.effortChoices(d), "medium") {
+	if !slices.Contains(w.models.effortChoices(d), "medium") {
 		t.Fatal("lost a saved effort")
 	}
 	w.models.Codex[0].DefaultEffort = "max"
-	if w.modelEffort(d) != nil {
+	if w.models.modelEffort(d) != nil {
 		t.Fatal("selected an unavailable default")
 	}
 	id = "claude-pinned-id"
 	d.Provider, d.Effort = "claude", nil
 	w.models.Claude = []modelOption{{ID: "sonnet", ResolvedModel: id, Efforts: []string{"low", "high"}, DefaultEffort: "low"}}
-	selection, _ := w.modelSelection(d)
-	if selection.ID != id || textValue(domain.StringValue(w.modelEffort(d))) != "low" || !slices.Equal(w.effortChoices(d), []string{"", "low", "high"}) {
+	selection, _ := w.models.modelSelection(d)
+	if selection.ID != id || textValue(domain.StringValue(w.models.modelEffort(d))) != "low" || !slices.Equal(w.models.effortChoices(d), []string{"", "low", "high"}) {
 		t.Fatal("lost model pin or alias capabilities", selection)
 	}
 }
@@ -1008,7 +1008,7 @@ func TestNewSessionModelKeepsOnlyModelChoices(t *testing.T) {
 	if d := e.value; d.Provider != "codex" || textValue(d.Model) != "chosen" || !d.Fast || textValue(domain.StringValue(d.Effort)) != "high" || e.mode != "" || d.Prompt != "" || e.dirty() {
 		t.Fatal("did not prefer the model default", d)
 	}
-	ids, _ := w.modelChoices(e.value, "default")
+	ids, _ := w.models.modelChoices(e.value, "default")
 	if !slices.Equal(w.prefs.RecentModels["codex"], []string{"chosen", "first"}) || !slices.Equal(w.modelMenu("codex", ids), []string{"", "chosen", "first"}) || ids[1] != "first" {
 		t.Fatal("recent models must not reorder arrow navigation", ids, w.prefs.RecentModels)
 	}
@@ -1038,23 +1038,23 @@ func TestAntigravityModelChoicesUseReportedIDs(t *testing.T) {
 		w := window{models: catalog{Agy: groupAgyModels(options)}}
 		id := "gemini-pro-high"
 		d := domain.Draft{Provider: "agy", Model: &id}
-		ids, names := w.modelChoices(d, "default")
-		cmd, effort := w.modelSelection(d)
-		if len(ids) != 3 || cmd.ID != "gemini-pro-low" || names[cmd.ID] != "Gemini Pro" || effort != "high" || !slices.Equal(w.effortChoices(d), []string{"", "low", "high"}) {
+		ids, names := w.models.modelChoices(d, "default")
+		cmd, effort := w.models.modelSelection(d)
+		if len(ids) != 3 || cmd.ID != "gemini-pro-low" || names[cmd.ID] != "Gemini Pro" || effort != "high" || !slices.Equal(w.models.effortChoices(d), []string{"", "low", "high"}) {
 			t.Fatal("lost model family, default or effort", ids, names, cmd, effort)
 		}
-		w.setEffort(&d, "")
+		w.models.setEffort(&d, "")
 		if textValue(d.Model) != "gemini-pro" || d.Effort != nil {
 			t.Fatal("bare variant", d)
 		}
 		id = "gemini-pro-low-fast"
 		d.Model = &id
-		cmd, effort = w.modelSelection(d)
-		if cmd.ID != "gemini-pro-high-fast" || names[cmd.ID] != "Gemini Pro Fast" || effort != "low" || !slices.Equal(w.effortChoices(d), []string{"low", "high"}) {
+		cmd, effort = w.models.modelSelection(d)
+		if cmd.ID != "gemini-pro-high-fast" || names[cmd.ID] != "Gemini Pro Fast" || effort != "low" || !slices.Equal(w.models.effortChoices(d), []string{"low", "high"}) {
 			t.Fatal("fast family merged or offered a missing base", cmd, effort)
 		}
-		w.setEffort(&d, "high")
-		w.setEffort(&d, "max")
+		w.models.setEffort(&d, "high")
+		w.models.setEffort(&d, "max")
 		if textValue(d.Model) != "gemini-pro-high-fast" || d.Effort != nil {
 			t.Fatal("invented model", d)
 		}

@@ -176,7 +176,7 @@ func (a *approvalEditor) globalJudge() {
 		j.Model = id
 		if j.Preset == "session" {
 			d := domain.Draft{Provider: j.Provider, Model: &j.Model}
-			j.Effort = textValue(domain.StringValue(a.w.modelEffort(d)))
+			j.Effort = textValue(domain.StringValue(a.w.models.modelEffort(d)))
 		}
 	}
 	on := check(tr("Enable model review for unmatched operations"), j.Enabled)
@@ -211,7 +211,7 @@ func (a *approvalEditor) globalJudge() {
 				j.Effort = ""
 				glib.IdleAdd(a.draw)
 			})))
-			options, _ := a.w.modelChoices(domain.Draft{Provider: j.Provider, Model: &j.Model}, tr("Choose model"))
+			options, _ := a.w.models.modelChoices(domain.Draft{Provider: j.Provider, Model: &j.Model}, tr("Choose model"))
 			options = a.w.modelMenu(j.Provider, options)
 			if len(options) > 1 {
 				b.Append(namedField(tr("Models"), dropdown(options, j.Model, func(id string) string {
@@ -242,7 +242,7 @@ func (a *approvalEditor) globalJudge() {
 	drawEffort := func() {
 		clear(effortRow)
 		d := domain.Draft{Provider: j.Provider, Model: &j.Model, Effort: effortValue(j.Effort)}
-		efforts := a.w.effortChoices(d)
+		efforts := a.w.models.effortChoices(d)
 		effortRow.SetVisible(len(efforts) > 1)
 		if len(efforts) < 2 {
 			return
