@@ -23,16 +23,26 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 	if command == "targets" {
 		return c.remoteTargets(root, args)
 	}
-	opts, err := parse(args, "target project provider model effort permission-mode", "json")
+	values, flags := "target project provider model effort permission-mode", "json"
+	switch command {
+	case "continue":
+		values, flags = "target model effort", "fast no-fast"
+	case "rewind", "undo-rewind":
+		values, flags = "target", ""
+	}
+	opts, err := parse(args, values, flags)
 	if err != nil {
 		return err
 	}
 	if opts.help {
 		usage := map[string]string{
-			"projects": "shiori remote projects --target NAME [--json]",
-			"run":      "shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] \"prompt\"",
-			"show":     "shiori remote show --target NAME SESSION_ID",
-			"answer":   "shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID",
+			"projects":    "shiori remote projects --target NAME [--json]",
+			"run":         "shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] \"prompt\"",
+			"show":        "shiori remote show --target NAME SESSION_ID",
+			"continue":    "shiori remote continue --target NAME SESSION_ID [--model MODEL] [--effort EFFORT] [--fast | --no-fast] \"prompt\"",
+			"rewind":      "shiori remote rewind --target NAME SESSION_ID TURN_ID",
+			"undo-rewind": "shiori remote undo-rewind --target NAME SESSION_ID",
+			"answer":      "shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID",
 		}
 		_, err = fmt.Fprintf(c.out, "Usage: %s\n", usage[command])
 		return err
@@ -43,6 +53,10 @@ func (c *commandLine) remoteClientCommand(command string, args []string) error {
 	target, err := remote.LoadTarget(root, opts.get("target"))
 	if err != nil {
 		return err
+	}
+	switch command {
+	case "continue", "rewind", "undo-rewind":
+		return c.remoteContinuation(root, target, command, opts)
 	}
 	client := remote.NewClient(target)
 	defer client.Close()
@@ -358,4 +372,61 @@ func (c *commandLine) peerUpdate(args []string) error {
 		return errors.New("host is busy")
 	}
 	return nil
+}
+
+// Use the same preflight and generation checks as the desktop controls.
+func (c *commandLine) remoteContinuation(root string, target remote.Target, command string, opts options) error {
+	count := 2
+	if command == "undo-rewind" {
+		count = 1
+	}
+	if len(opts.args) != count || !domain.ValidID(opts.args[0]) {
+		return fmt.Errorf("invalid arguments; see shiori remote %s --help", command)
+	}
+	if opts.flag("fast") && opts.flag("no-fast") {
+		return errors.New("choose either --fast or --no-fast")
+	}
+	store, err := state.Open(root)
+	if err != nil {
+		return err
+	}
+	controller := liveController{store: store}
+	ref := liveRef{MachineID: target.MachineID, ID: opts.args[0]}
+	live, current := controller.read(c.ctx, liveRequest{liveRef: ref})
+	if controller.client != nil {
+		defer controller.client.Close()
+	}
+	if !live.Online || current != target {
+		return fmt.Errorf("cannot verify session owner (%s)", live.Problem)
+	}
+	op := targetControl{liveRef: ref, targetRef: targetRef{target.Name, target.DeviceID}, TurnID: live.TurnID,
+		DraftGeneration: &live.DraftGeneration, Provider: live.Provider, PermissionMode: live.PermissionMode}
+	switch command {
+	case "rewind":
+		op.Action, op.TargetTurnID = "rewind", opts.args[1]
+	case "undo-rewind":
+		op.Action = "undoRewind"
+	case "continue":
+		op.Action, op.Prompt = "send", opts.args[1]
+		if opts.has("model") {
+			model := opts.get("model")
+			op.Model = &model
+		}
+		if opts.has("effort") {
+			effort := opts.get("effort")
+			op.Effort = &effort
+		}
+		if opts.flag("fast") || opts.flag("no-fast") {
+			fast := opts.flag("fast")
+			op.Fast = &fast
+		}
+	}
+	result := controller.control(c.ctx, op)
+	if result.Outcome == "unknown" {
+		return errors.New("outcome unknown; check the session on the owner before retrying")
+	}
+	if result.Outcome != "accepted" {
+		return fmt.Errorf("operation rejected (%s)", result.Problem)
+	}
+	return json.NewEncoder(c.out).Encode(result)
 }

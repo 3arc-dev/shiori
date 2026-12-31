@@ -487,6 +487,11 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 		mobile.SupportsContinuationSettings = true
 		mobile.SupportsRewind = scope.Covers(domain.RemoteFull)
 		mobile.LatestTurnID = tip
+		// A clipped prompt cannot be used as the source of a replacement.
+		// Keep undo available so the owner draft can still be restored.
+		if detail.RewindTurnID != "" && detail.Draft != nil && len(detail.Draft.Prompt) > mobileTextLimit && block == "" {
+			mobile.ExecutionBlock = "rewind"
+		}
 		if detail.hiddenRewind && block == "" {
 			mobile.ExecutionBlock = "scope"
 		}

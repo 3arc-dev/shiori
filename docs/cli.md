@@ -183,12 +183,21 @@ Existing devices retain their original restrictions. For limited access, use the
 
 ### Control an existing session on its owner
 
-On Mac or Linux, open a synced session in the sidebar. The live panel below the saved conversation shows the computer that will run your instruction, its connection status, your access level and the current turn. While the session is selected, Shiori checks the owner about every two seconds. You can still browse the synced copy while the owner is offline.
+On Mac or Linux, open a synced session in the sidebar. The conversation, composer and approval cards use the same layout as local sessions. Check the computer in the header before sending. Select its name for connection details. While the session is selected, Shiori checks the owner about every two seconds. You can still browse the synced copy while the owner is offline.
 
 - Pair this desktop directly with the session owner, even if you downloaded history from a hub. Keep one registration for that owner. A reverse pairing is only needed if the other computer should connect back.
 - For project-limited devices, allow remote execution for the project on the owner and grant **Execute** or **Full**. Check the session's permission mode. Inherit uses the owner’s provider settings.
-- Enter text and choose **Send** to continue the session. This leaves the owner's draft and attachments intact. During a supported run, choose **Queue** to add a message or stop the current run. **Full** also lets you answer pending approval requests. Review the command, reason and scope before choosing an option.
+- Enter text and choose **Send** to continue the session. This leaves the owner's independent draft and attachments intact. On supported owners, choose a model, effort and Fast mode on an idle session with **Execute** or **Full** access. The available models come from the owner. During a supported run, choose **Queue** to add a message or stop the current run. **Full** also lets you answer pending approval requests. Review the command, reason and scope before choosing an option.
+- With **Full** access and an empty queue, choose **Rewind to here** on a previous prompt. Edit the restored text and send to replace the conversation from that prompt, or choose **Undo rewind** to restore the previous draft. The pending rewind is visible on the owner. If the prompt exceeds the mobile preview limit, finish editing on the owner or undo the rewind. Rewinding does not undo changes to files.
 - If the turn or execution settings change while you type, review the new state before using your text. After an interrupted operation, check the result on the owner before clearing the record. Shiori never automatically resends the operation.
+
+The CLI accepts full session and turn IDs from `shiori remote show`. A continuation during a pending rewind commits the replacement.
+
+```sh
+shiori remote continue --target NAME SESSION_ID --model MODEL --effort high --fast "Review the changes"
+shiori remote rewind --target NAME SESSION_ID TURN_ID
+shiori remote undo-rewind --target NAME SESSION_ID
+```
 
 The session continues on its original computer. To start a separate session elsewhere, use [handoff](#continue-on-another-computer).
 

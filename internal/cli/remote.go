@@ -471,7 +471,7 @@ func (c *commandLine) remoteCommand(args []string) error {
 			}
 		case "handoff":
 			return c.remoteHandoffCommand(args[1:])
-		case "targets", "projects", "run", "show", "answer":
+		case "targets", "projects", "run", "show", "answer", "continue", "rewind", "undo-rewind":
 			return c.remoteClientCommand(args[0], args[1:])
 		}
 	}

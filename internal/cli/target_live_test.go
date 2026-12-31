@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -380,10 +381,16 @@ func TestLiveHistoryAndRewind(t *testing.T) {
 	must(err)
 	t.Cleanup(ui.Close)
 	var id, first string
+	prompt := func(i int) string {
+		if i == 1 {
+			return strings.Repeat("x", mobileTextLimit+1)
+		}
+		return fmt.Sprint(i)
+	}
 	for i := range 15 {
 		must(to.Update(func(tx *state.Tx) error {
 			now := time.Now()
-			thread, gen, err := tx.SaveDraft(state.DraftInput{ID: id, Cwd: to.Root(), Draft: domain.Draft{Provider: "codex", Prompt: fmt.Sprint(i), Attachments: []domain.Attachment{{Text: "original"}}}}, now)
+			thread, gen, err := tx.SaveDraft(state.DraftInput{ID: id, Cwd: to.Root(), Draft: domain.Draft{Provider: "codex", Prompt: prompt(i), Attachments: []domain.Attachment{{Text: "original"}}}}, now)
 			if err != nil {
 				return err
 			}
@@ -417,7 +424,7 @@ func TestLiveHistoryAndRewind(t *testing.T) {
 		t.Fatal(all, all.Models)
 	}
 	for i, turn := range all.Turns {
-		if turn.Prompt != fmt.Sprint(i) || turn.Output != "reply" || turn.SentAt == "" || len(turn.Events) == 0 {
+		if turn.Prompt != mobileText(prompt(i), new(bool)) || turn.Output != "reply" || turn.SentAt == "" || len(turn.Events) == 0 {
 			t.Fatal(turn)
 		}
 	}
@@ -454,7 +461,18 @@ func TestLiveHistoryAndRewind(t *testing.T) {
 	if !restored.CanRewind || restored.DraftGeneration == l.DraftGeneration {
 		t.Fatal(restored)
 	}
-	controlLive(t, c, restored, "rewind", rewind, "accepted")
+	t.Setenv("SHIORI_STATE_DIR", from.Root())
+	run := func(action string, args ...string) {
+		t.Helper()
+		command := append([]string{"remote", action, "--target", target.Name, id}, args...)
+		must(Run(t.Context(), command, strings.NewReader(""), io.Discard, io.Discard))
+	}
+	run("rewind", all.Turns[1].ID)
+	if clipped := read(); clipped.CanSend || !clipped.CanUndoRewind || clipped.Problem != "rewind" {
+		t.Fatal("a clipped prompt must only allow undo")
+	}
+	run("undo-rewind")
+	run("rewind", first)
 	controlLive(t, c, pending, "send", map[string]any{"prompt": "stale"}, "rejected")
 	pending = read()
 	controlLive(t, c, pending, "send", map[string]any{"prompt": "edited", "model": "", "effort": "", "fast": false}, "accepted")
