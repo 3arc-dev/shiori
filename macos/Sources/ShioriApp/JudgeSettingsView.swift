@@ -26,8 +26,8 @@ struct JudgeDraft: Equatable {
         func validFields(_ fields: [String: JudgeJSON]) -> Bool {
             for (key, value) in fields {
                 switch key {
-                case "enabled": if case .bool = value {} else { return false }
-                case "preset", "baseURL", "model", "provider", "effort", "prompt", "consentProvider": if case .string = value {} else { return false }
+                case "enabled", "suggestNext": if case .bool = value {} else { return false }
+                case "preset", "baseURL", "model", "provider", "effort", "prompt", "consentProvider", "suggestConsentProvider", "assistantProvider", "assistantModel", "assistantEffort": if case .string = value {} else { return false }
                 case "timeoutSeconds": if case .number = value {} else { return false }
                 case "dangerThreshold":
                     guard Self.validThreshold(value) else { return false }
@@ -150,6 +150,11 @@ struct JudgeDraft: Equatable {
 
     var session: Bool { string("preset") == "session" }
 
+    var suggests: Bool { settings["suggestNext"] == .bool(true) }
+    var providerKey: String { session ? "provider" : "assistantProvider" }
+    var modelKey: String { session ? "model" : "assistantModel" }
+    var effortKey: String { session ? "effort" : "assistantEffort" }
+
     var scopes: Set<String> {
         guard case .object(let projects) = settings["projects"] else { return [""] }
         return Set(projects.keys).union([""])
@@ -257,6 +262,13 @@ final class AutoApprovalForm {
 
     private func mergedPatch(_ patch: [String: JudgeJSON], edited: JudgeDraft,
                              latest: JudgeDraft) throws -> [String: JudgeJSON] {
+        let assistantFields = ["suggestNext", "suggestConsentProvider", saved.providerKey, saved.modelKey, saved.effortKey]
+        if patch["preset"] != nil || assistantFields.contains(where: { patch[$0] != nil }) {
+            guard saved.session == latest.session,
+                  !assistantFields.contains(where: { saved.settings[$0] != latest.settings[$0] }) else {
+                throw APIError.invalidResponse("The assistant destination changed. Reopen settings and confirm the new selection.")
+            }
+        }
         var result = latest
         func items(_ value: JudgeJSON?) -> [JudgeJSON] {
             if case .array(let items) = value { return items }
@@ -315,12 +327,13 @@ final class AutoApprovalForm {
         var patch = edited.settings.filter { original[$0.key] != $0.value }
         // A UI default provider is absent from the diff until the selection is persisted.
         let selectionChanged = patch["model"] != nil || patch["effort"] != nil
-        if edited.session, patch["consentProvider"] != nil || (!hasStoredProvider && selectionChanged) {
+        if edited.session, patch["consentProvider"] != nil || patch["suggestConsentProvider"] != nil || (!hasStoredProvider && selectionChanged) {
             for key in ["provider", "model", "effort"] { patch[key] = edited.settings[key] }
         }
         var next = rules
         let rulesChanged = next.patterns != baseline.patterns
         let needsLatest = selectionChanged || !Set(patch.keys).isDisjoint(with: [
+            "suggestNext", "suggestConsentProvider", "assistantProvider", "assistantModel", "assistantEffort",
             "projects", "exclusions", "enabled", "consentProvider", "provider", "preset", "baseURL",
         ])
         for attempt in 0...1 {
@@ -362,6 +375,13 @@ final class AutoApprovalForm {
         }
     }
 
+    func togglingSuggestions(_ enabled: Bool) -> JudgeDraft {
+        var next = draft
+        next.settings["suggestNext"] = enabled == saved.suggests ? saved.settings["suggestNext"] : .bool(enabled)
+        if !enabled { next.settings["suggestConsentProvider"] = saved.settings["suggestConsentProvider"] }
+        return next
+    }
+
     func needsConsent(_ next: JudgeDraft) -> Bool {
         let destinations = next.destinations
         guard !destinations.isEmpty else { return false }
@@ -374,6 +394,8 @@ struct JudgeSettingsView: View {
     let store: AppStore
     let language: UILanguage
     @Bindable var form: AutoApprovalForm
+    var assistantOnly = false
+    var openAssistant: () -> Void = {}
     @State private var key = ""
     @State private var keySave = SettingsSaveState.idle
     @State private var pending: JudgeDraft?
@@ -386,7 +408,7 @@ struct JudgeSettingsView: View {
         [.codex, .claude, .pi].filter { !$0.isDisabled }
     }
     private var provider: ProviderKind {
-        let selected = ProviderKind(rawValue: draft.string("provider")) ?? ProviderKind.enabledDefault(store.draftProvider)
+        let selected = ProviderKind(rawValue: draft.string(draft.providerKey)) ?? ProviderKind.enabledDefault(store.draftProvider)
         if availableJudgeProviders.contains(selected) { return selected }
         return availableJudgeProviders.first ?? .codex
     }
@@ -394,10 +416,12 @@ struct JudgeSettingsView: View {
     var body: some View {
         Group {
             if form.savedRules != nil {
-                fixedRules
+                if !assistantOnly { fixedRules }
                 judgeControls
-                if !draft.session && project.isEmpty { credentialSection }
-                testSection
+                if !assistantOnly {
+                    if !draft.session && project.isEmpty { credentialSection }
+                    testSection
+                }
                 HStack {
                     SettingsSaveRow(language: language, state: $form.saveState, changed: form.changed) {
                         request(draft, action: .save)
@@ -421,7 +445,23 @@ struct JudgeSettingsView: View {
     }
 
     private var judgeControls: some View {
-        judgeSection
+        Group {
+            if assistantOnly {
+                Section { sessionPicker }
+                Section {
+                    Toggle(UIString.suggestNext.text(language), isOn: Binding(get: { draft.suggests }, set: { enabled in
+                        request(form.togglingSuggestions(enabled))
+                    }))
+                    .disabled(!draft.suggests && (draft.string(draft.modelKey).isEmpty || availableJudgeProviders.isEmpty))
+                    Text(UIString.suggestionHelp.text(language)).font(.caption).foregroundStyle(.secondary)
+                    if draft.session {
+                        LabeledContent(UIString.autoApproval.text(language)) {
+                            Image(systemName: draft.isEnabled("") ? "checkmark.circle" : "minus.circle")
+                        }
+                    }
+                }
+            } else { judgeSection }
+        }
         .onChange(of: form.rules) { form.result = nil }
         .onChange(of: form.draft) { form.result = nil }
         .onChange(of: project) { form.result = nil }
@@ -430,19 +470,47 @@ struct JudgeSettingsView: View {
             keySave = .idle
         }
         .onChange(of: form.testCommand) { form.result = nil }
-        .alert(UIString.judgeConfirmTitle.text(language),
+        .alert(pending.map { needsSuggestionsConsent($0) && !form.needsConsent($0) } == true ? UIString.suggestNext.text(language) : UIString.judgeConfirmTitle.text(language),
                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
                presenting: pending) { next in
             Button(UIString.judgeConfirm.text(language)) {
                 var accepted = next
-                accepted.confirm()
-                form.confirmed = accepted.destinations
+                if form.needsConsent(next) {
+                    accepted.confirm()
+                    form.confirmed = accepted.destinations
+                }
+                if needsSuggestionsConsent(next) {
+                    accepted.settings["suggestConsentProvider"] = .string(next.string(next.providerKey))
+                }
                 form.draft = accepted
                 if let action = afterConsent { perform(action) }
             }
             Button(UIString.cancel.text(language), role: .cancel) {}
         } message: { next in
-            Text(UIString.judgeConsent.text(language) + "\n\n" + next.destinations.sorted().joined(separator: "\n"))
+            Text(consentMessage(next))
+        }
+    }
+
+    private func needsSuggestionsConsent(_ next: JudgeDraft) -> Bool {
+        next.suggests && (!draft.suggests || next.string(next.providerKey) != next.string("suggestConsentProvider"))
+    }
+
+    private func consentMessage(_ next: JudgeDraft) -> String {
+        var messages: [String] = []
+        if form.needsConsent(next) {
+            messages.append(UIString.judgeConsent.text(language) + "\n" + next.destinations.sorted().joined(separator: "\n"))
+        }
+        if needsSuggestionsConsent(next) {
+            messages.append(UIString.suggestionConsent.text(language) + "\n" + next.string(next.providerKey))
+        }
+        return messages.joined(separator: "\n\n")
+    }
+
+    private var assistantSummary: some View {
+        LabeledContent(UIString.assistantModel.text(language)) {
+            Button(action: openAssistant) {
+                Text(provider.displayName + " / " + draft.string("model") + " ›")
+            }.buttonStyle(.link)
         }
     }
 
@@ -598,9 +666,14 @@ struct JudgeSettingsView: View {
             set: { preset in
                 var next = draft
                 next.selectPreset(preset, project: "")
-                if next.session {
+                if next.session && !draft.session && draft.string(draft.providerKey).isEmpty {
                     selectModel(&next, provider: provider, model: store.preferredModelId(for: provider))
-                } else if draft.session {
+                } else if next.session != draft.session {
+                    next.settings[next.providerKey] = .string(draft.string(draft.providerKey))
+                    next.settings[next.modelKey] = .string(draft.string(draft.modelKey))
+                    next.settings[next.effortKey] = .string(draft.string(draft.effortKey))
+                }
+                if !next.session && draft.session {
                     for field in ["provider", "model", "effort", "consentProvider"] {
                         next.settings[field] = .string("")
                     }
@@ -614,7 +687,7 @@ struct JudgeSettingsView: View {
             Text(UIString.judgeCustom.text(language)).tag("custom")
         }
         if draft.session {
-            sessionPicker
+            assistantSummary
         } else {
             TextField(UIString.judgeBaseURL.text(language), text: Binding(
                 get: { draft.string("baseURL") },
@@ -631,8 +704,8 @@ struct JudgeSettingsView: View {
 
     private var sessionPicker: some View {
         let selection = provider.embedsEffortInModel
-            ? decomposeModelVariant(modelId: draft.string("model"), options: store.modelCatalog.options(for: provider))
-            : (baseId: draft.string("model"), effort: EffortLevel(rawValue: draft.string("effort")))
+            ? decomposeModelVariant(modelId: draft.string(draft.modelKey), options: store.modelCatalog.options(for: provider))
+            : (baseId: draft.string(draft.modelKey), effort: EffortLevel(rawValue: draft.string(draft.effortKey)))
         let caps = providerUICapabilities(for: provider, selectedModelOrBase: selection.baseId, catalog: store.modelCatalog)
         return Group {
             if availableJudgeProviders.isEmpty {
@@ -693,9 +766,9 @@ struct JudgeSettingsView: View {
 
     private func setModel(_ next: inout JudgeDraft, provider: ProviderKind, model: String, effort: EffortLevel?) {
         let wire = store.modelCatalog.wireSettings(for: provider, model: model, effort: effort)
-        next.settings["provider"] = .string(provider.rawValue)
-        next.settings["model"] = .string(wire.model ?? "")
-        next.settings["effort"] = .string(wire.effort?.rawValue ?? "")
+        next.settings[next.providerKey] = .string(provider.rawValue)
+        next.settings[next.modelKey] = .string(wire.model ?? "")
+        next.settings[next.effortKey] = .string(wire.effort?.rawValue ?? "")
         if !next.hasProviderConsent { next.settings["consentProvider"] = .string("") }
     }
 
@@ -754,9 +827,9 @@ struct JudgeSettingsView: View {
 
     private func request(_ next: JudgeDraft, action: Action? = nil) {
         // Wait for a custom URL and model before asking for consent.
-        if action == nil && !next.session && (next.string("baseURL").isEmpty || next.string("model").isEmpty) {
+        if action == nil && !needsSuggestionsConsent(next) && !next.session && (next.string("baseURL").isEmpty || next.string("model").isEmpty) {
             form.draft = next
-        } else if form.needsConsent(next) {
+        } else if form.needsConsent(next) || needsSuggestionsConsent(next) {
             afterConsent = action
             pending = next
         } else {
@@ -775,7 +848,14 @@ struct JudgeSettingsView: View {
             do {
                 switch action {
                 case .save:
+                    let previous = form.saved
                     try await form.save(using: store)
+                    if previous.suggests != form.saved.suggests ||
+                        previous.string(previous.providerKey) != form.saved.string(form.saved.providerKey) ||
+                        previous.string(previous.modelKey) != form.saved.string(form.saved.modelKey) ||
+                        previous.string(previous.effortKey) != form.saved.string(form.saved.effortKey) {
+                        store.suggestionSettingsRevision += 1
+                    }
                     form.saveState = .saved
                 case .test:
                     form.result = try await store.testAutoApproval(

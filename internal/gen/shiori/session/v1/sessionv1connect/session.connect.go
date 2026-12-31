@@ -26,6 +26,8 @@ const (
 const (
 	// SessionServiceListThreadsProcedure is the procedure name of the SessionService's ListThreads RPC.
 	SessionServiceListThreadsProcedure = "/shiori.session.v1.SessionService/ListThreads"
+	// SessionServiceSuggestNextProcedure is the procedure name of the SessionService's SuggestNext RPC.
+	SessionServiceSuggestNextProcedure = "/shiori.session.v1.SessionService/SuggestNext"
 	// SessionServiceGetThreadProcedure is the procedure name of the SessionService's GetThread RPC.
 	SessionServiceGetThreadProcedure = "/shiori.session.v1.SessionService/GetThread"
 	// SessionServiceListProjectsProcedure is the procedure name of the SessionService's ListProjects
@@ -104,6 +106,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_shiori_session_v1_session_proto.Services().ByName("SessionService").Methods().ByName("ListThreads"),
 			Procedure:  SessionServiceListThreadsProcedure,
+		}
+	})
+	sessionServiceSuggestNextSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_shiori_session_v1_session_proto.Services().ByName("SessionService").Methods().ByName("SuggestNext"),
+			Procedure:  SessionServiceSuggestNextProcedure,
 		}
 	})
 	sessionServiceGetThreadSpec = sync.OnceValue(func() connect.Spec {
@@ -314,6 +323,7 @@ var (
 // SessionServiceClient is a client for the shiori.session.v1.SessionService service.
 type SessionServiceClient interface {
 	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
+	SuggestNext(context.Context, *v1.SuggestNextRequest) (*v1.SuggestNextResponse, error)
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
 	GetMobileThread(context.Context, *v1.GetMobileThreadRequest) (*v1.GetMobileThreadResponse, error)
@@ -354,6 +364,7 @@ func NewSessionServiceClient(client *connect.Client) SessionServiceClient {
 // SessionServiceHandler is an implementation of the shiori.session.v1.SessionService service.
 type SessionServiceHandler interface {
 	ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error)
+	SuggestNext(context.Context, *v1.SuggestNextRequest) (*v1.SuggestNextResponse, error)
 	GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error)
 	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
 	GetMobileThread(context.Context, *v1.GetMobileThreadRequest) (*v1.GetMobileThreadResponse, error)
@@ -391,6 +402,7 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 	adapter := sessionServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: sessionServiceListThreadsSpec(), Handler: adapter.listThreads},
+		connect.Method{Spec: sessionServiceSuggestNextSpec(), Handler: adapter.suggestNext},
 		connect.Method{Spec: sessionServiceGetThreadSpec(), Handler: adapter.getThread},
 		connect.Method{Spec: sessionServiceListProjectsSpec(), Handler: adapter.listProjects},
 		connect.Method{Spec: sessionServiceGetMobileThreadSpec(), Handler: adapter.getMobileThread},
@@ -428,6 +440,10 @@ type UnimplementedSessionServiceHandler struct{}
 
 func (UnimplementedSessionServiceHandler) ListThreads(context.Context, *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.session.v1.SessionService.ListThreads is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) SuggestNext(context.Context, *v1.SuggestNextRequest) (*v1.SuggestNextResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "shiori.session.v1.SessionService.SuggestNext is not implemented")
 }
 
 func (UnimplementedSessionServiceHandler) GetThread(context.Context, *v1.GetThreadRequest) (*v1.GetThreadResponse, error) {
@@ -553,6 +569,14 @@ type sessionServiceClient struct {
 func (c *sessionServiceClient) ListThreads(ctx context.Context, req *v1.ListThreadsRequest) (*v1.ListThreadsResponse, error) {
 	var res v1.ListThreadsResponse
 	if err := c.client.CallUnary(ctx, sessionServiceListThreadsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) SuggestNext(ctx context.Context, req *v1.SuggestNextRequest) (*v1.SuggestNextResponse, error) {
+	var res v1.SuggestNextResponse
+	if err := c.client.CallUnary(ctx, sessionServiceSuggestNextSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -798,6 +822,18 @@ func (h sessionServiceHandler) listThreads(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	res, err := h.svc.ListThreads(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) suggestNext(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SuggestNextRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SuggestNext(ctx, &req)
 	if err != nil {
 		return err
 	}

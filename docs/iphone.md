@@ -165,6 +165,10 @@ Configure an ntfy endpoint under **Settings → Device Sharing → iPhone Notifi
 
 For the transport, access controls, and RPC contract, see the [current multi-machine design](multi-machine.md#transport-connectrpc).
 
+## Next prompt suggestions
+
+When the owner enables [prompt suggestions](configuration.md#assistant-model), tap the gray suggestion in an empty follow-up field to edit it before sending. This requires Execute or Full and project access.
+
 ## Desktop host updates
 
 In Settings, **Host updates** reports the selected computer's local update status.

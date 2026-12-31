@@ -400,3 +400,62 @@ func TestMatchHistorySplitsOversizedSnapshots(t *testing.T) {
 		}
 	}
 }
+
+func TestAssistantModelKeepsHTTPReviewerSeparate(t *testing.T) {
+	saved := state.DefaultJudgeSettings()
+	saved.Preset, saved.Provider, saved.Model, saved.Effort = "session", "codex", "example", "high"
+	http := saved
+	changeReviewer(&http, "openRouter")
+	http.Model = "reviewer"
+	edited := http
+	p, m, e := assistantFields(&edited)
+	if *p != "codex" || *m != "example" || *e != "high" {
+		t.Fatal(edited)
+	}
+	*p, *m, *e = "claude", "assistant", "low"
+	patch := judgeChanges(http, edited, "")
+	if len(patch) != 3 || patch["assistantProvider"] != "claude" || patch["assistantModel"] != "assistant" || patch["assistantEffort"] != "low" || edited.Model != "reviewer" {
+		t.Fatal(patch, edited)
+	}
+	changeReviewer(&edited, "session")
+	if edited.Provider != "claude" || edited.Model != "assistant" || edited.Effort != "low" || edited.BaseURL != "" {
+		t.Fatal(edited)
+	}
+}
+
+func TestPromptConsentIndependentOfReview(t *testing.T) {
+	saved := state.DefaultJudgeSettings()
+	saved.Preset, saved.Provider, saved.Model = "session", "codex", "example"
+	saved.Enabled, saved.ConsentProvider = true, "codex"
+	enabled := saved
+	enabled.SuggestNext = true
+	if suggestionConsent(saved, &enabled) != "codex" || enabled.SuggestConsentProvider != "codex" {
+		t.Fatal("review consent must not authorize prompt suggestions")
+	}
+	patch := judgeChanges(saved, enabled, "")
+	if len(patch) != 2 || patch["suggestNext"] != true || patch["suggestConsentProvider"] != "codex" {
+		t.Fatal(patch)
+	}
+	disabled := enabled
+	disabled.SuggestNext = false
+	if suggestionConsent(enabled, &disabled) != "" || disabled.SuggestConsentProvider != "codex" || suggestionConsent(disabled, &enabled) != "codex" {
+		t.Fatal("keep consent for overrides and reconfirm on global enable")
+	}
+	override := disabled
+	override.Provider = "claude"
+	if suggestionConsent(disabled, &override) != "claude" {
+		t.Fatal("session overrides require consent for the new provider")
+	}
+	changed := enabled
+	changed.Model = "another"
+	if suggestionConsent(enabled, &changed) != "" {
+		t.Fatal("model-only change")
+	}
+	changed.Provider = "claude"
+	changed = candidateJudge(changed)
+	target := suggestionConsent(enabled, &changed)
+	dests, err := needsConsent(enabled, changed)
+	if target != "claude" || err != nil || !slices.Equal(dests, []string{"Claude Code"}) {
+		t.Fatal("both consents required on provider change", dests, err)
+	}
+}

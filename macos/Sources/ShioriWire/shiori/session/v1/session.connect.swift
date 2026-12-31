@@ -15,6 +15,9 @@ public protocol Shiori_Session_V1_SessionServiceClientInterface: Sendable {
     func `listThreads`(request: Shiori_Session_V1_ListThreadsRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Session_V1_ListThreadsResponse>
 
     @available(iOS 13, *)
+    func `suggestNext`(request: Shiori_Session_V1_SuggestNextRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Session_V1_SuggestNextResponse>
+
+    @available(iOS 13, *)
     func `getThread`(request: Shiori_Session_V1_GetThreadRequest, headers: Connect.Headers) async -> ResponseMessage<Shiori_Session_V1_GetThreadResponse>
 
     @available(iOS 13, *)
@@ -113,6 +116,11 @@ public final class Shiori_Session_V1_SessionServiceClient: Shiori_Session_V1_Ses
     @available(iOS 13, *)
     public func `listThreads`(request: Shiori_Session_V1_ListThreadsRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Session_V1_ListThreadsResponse> {
         return await self.client.unary(path: "/shiori.session.v1.SessionService/ListThreads", idempotencyLevel: .unknown, request: request, headers: headers)
+    }
+
+    @available(iOS 13, *)
+    public func `suggestNext`(request: Shiori_Session_V1_SuggestNextRequest, headers: Connect.Headers = [:]) async -> ResponseMessage<Shiori_Session_V1_SuggestNextResponse> {
+        return await self.client.unary(path: "/shiori.session.v1.SessionService/SuggestNext", idempotencyLevel: .unknown, request: request, headers: headers)
     }
 
     @available(iOS 13, *)

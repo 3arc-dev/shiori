@@ -118,6 +118,18 @@ final class JudgeSettingsTests: XCTestCase {
         XCTAssertEqual(UIString.judgeCustom.text(.japanese), "カスタム")
     }
 
+    func testTurningOffSuggestionsRestoresOnlySavedConsent() {
+        let form = AutoApprovalForm()
+        form.draft.settings["suggestNext"] = .bool(true)
+        form.draft.settings["suggestConsentProvider"] = .string("pi")
+        XCTAssertEqual(form.togglingSuggestions(false).settings, form.saved.settings)
+        form.saved.settings["suggestConsentProvider"] = .string("codex")
+        form.saved.settings["suggestNext"] = .bool(true)
+        let disabled = form.togglingSuggestions(false)
+        XCTAssertFalse(disabled.suggests)
+        XCTAssertEqual(disabled.string("suggestConsentProvider"), "codex")
+    }
+
     func testPresetSwitchesAndConsentForGlobalAndProject() {
         var draft = JudgeDraft(settings: ["preset": .string("custom"), "baseURL": .string("https://example.com/v1")])
         draft.settings["enabled"] = .bool(true)
@@ -286,6 +298,25 @@ final class JudgeSettingsTests: XCTestCase {
         }
         let calls = await transport.captured()
         XCTAssertEqual(calls.map(\.method), ["judgeSettings.get", "judgeSettings.set", "judgeSettings.get"])
+    }
+
+    @MainActor
+    func testAssistantModelEditRejectsConcurrentProviderChange() async throws {
+        let transport = JudgeTransport()
+        let form = AutoApprovalForm()
+        form.loadRules(ApprovalSettings(mcp: [], commands: [], patterns: []))
+        let data = Data(#"{"keyConfigured":false,"settings":{"preset":"openRouter","assistantProvider":"pi","assistantModel":"old"}}"#.utf8)
+        form.apply(try JSONDecoder().decode(JudgeSettingsResponse.self, from: data))
+        form.draft.settings["assistantModel"] = .string("new")
+        await transport.prepare([.object(["preset": .string("openRouter"), "assistantProvider": .string("codex")])])
+        do {
+            try await form.save(using: AppStore(api: APIClient(transport: transport)))
+            XCTFail("Saved the model under a different provider")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("destination changed"))
+        }
+        let calls = await transport.captured()
+        XCTAssertEqual(calls.map(\.method), ["judgeSettings.get"])
     }
 
     @MainActor

@@ -448,7 +448,7 @@ func (c *commandLine) httpsMethods(ui *app.UI, methods socketapi.Methods) socket
 			return nil
 		}), nil
 	})
-	for _, name := range []string{"app.status", "judgeStatus.get", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges", "threads.previewFile"} {
+	for _, name := range []string{"app.status", "judgeStatus.get", "providers.diagnostics", "threads.list", "projects.list", "ui.waitChanges", "threads.suggestNext", "threads.previewFile"} {
 		remoteMethods[name] = methods[name]
 	}
 	remoteMethods["models.list"] = handle(func(ctx context.Context, _ struct{ Refresh bool }) (any, error) {
@@ -1053,6 +1053,14 @@ func (c *commandLine) draftMethod(ui *app.UI, existing bool, remoteOnly ...bool)
 
 func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods {
 	methods := c.desktopReadMethods(ui, warn, true)
+	suggestions := &suggestionCache{entries: make(map[string]*suggestionEntry)}
+	methods["threads.suggestNext"] = handle(func(ctx context.Context, p struct{ ID, TurnID string }) (any, error) {
+		if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
+			return nil, domain.Invalid("Invalid session or turn ID")
+		}
+		text, err := suggestions.suggest(ctx, c.store, p.ID, p.TurnID)
+		return map[string]string{"text": text}, err
+	})
 	methods["threads.previewFile"] = c.mobileFilePreviewMethod()
 	judgeStatus := handle(func(_ context.Context, _ struct{}) (any, error) {
 		settings, err := readJudgeSettings(c.store)

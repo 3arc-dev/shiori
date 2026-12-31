@@ -90,6 +90,8 @@ func validateJudgeJSON(raw []byte) error {
 }
 
 var judgeFields = map[string]bool{
+	"suggestNext": true, "suggestConsentProvider": true, "assistantProvider": true, "assistantModel": true, "assistantEffort": true,
+
 	"enabled": true, "preset": true, "baseURL": true, "model": true, "timeoutSeconds": true,
 	"provider": true, "effort": true, "prompt": true, "consentProvider": true,
 	"dangerThreshold": true, "exclusions": true, "projects": true, "candidates": true, "evidence": true,
@@ -409,6 +411,17 @@ func (u *judgeUpdate) merge(config preferences, patch json.RawMessage, rules *ap
 	// Backup files cannot grant consent. Check the merged destinations under
 	// the same lock as the save, including inherited project destinations.
 	if !u.desktop {
+		// An HTTP review backup has no assistant selection. Keep the local one.
+		if prev.Preset == "session" && next.Preset != "session" && state.JudgeSessionProviderSupported(prev.Provider) {
+			next.AssistantProvider, next.AssistantModel, next.AssistantEffort = prev.Assistant()
+			delete(existing, "assistantModel")
+			delete(existing, "assistantEffort")
+		}
+		if next.Preset == "session" && !next.Enabled && next.Provider == "" && next.Model == "" {
+			next.Provider, next.Model, next.Effort = prev.Assistant()
+			delete(existing, "provider")
+			delete(existing, "effort")
+		}
 		if err := confirmReview(&next, u.allowed); err != nil {
 			return err
 		}
@@ -430,6 +443,15 @@ func (u *judgeUpdate) merge(config preferences, patch json.RawMessage, rules *ap
 		if sessionEnabled && domain.ProviderDisabled(next.Provider) {
 			return domain.Invalid("Selected provider is disabled")
 		}
+	}
+	provider, model, _ := next.Assistant()
+	if next.SuggestNext && (!state.JudgeSessionProviderSupported(provider) || model == "" || next.SuggestConsentProvider != provider || domain.ProviderDisabled(provider)) {
+		if u.desktop {
+			return domain.Invalid("Prompt suggestions require a supported assistant model and separate consent for this provider")
+		}
+		// Importing approval settings never grants suggestion consent.
+		next.SuggestNext = false
+		delete(existing, "suggestNext")
 	}
 	// Preserve sparse inheritance while storing any explicit preset in its
 	// effective normalized form (a changed project URL becomes custom).
