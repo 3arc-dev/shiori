@@ -515,18 +515,21 @@ func (tx *Tx) applyEventsExclusive(h *historyThread, item batch, c change) (bool
 			last.ThinkingSince = item.At
 		}
 	}
-	wasWaitingPermission := h.thread.Status == "waiting_permission"
-	h.thread.Status = "running"
-	for _, event := range last.Events {
-		if event["type"] == "permission" && event["decision"] == nil {
+	h.updatePermissionStatus(last, item.At)
+	return true, nil
+}
+
+func (h *historyThread) updatePermissionStatus(last *domain.Turn, at string) {
+	for i := range last.ApprovalTimes {
+		if last.Events[i]["decision"] == nil {
 			h.thread.Status = "waiting_permission"
-			break
+			return
 		}
 	}
-	if wasWaitingPermission && h.thread.Status == "running" {
-		last.ThinkingSince = item.At
+	if h.thread.Status == "waiting_permission" {
+		last.ThinkingSince = at
 	}
-	return true, nil
+	h.thread.Status = "running"
 }
 
 func (h *historyThread) applyChange(item batch, c change) error {
@@ -632,17 +635,7 @@ func (h *historyThread) applyChange(item batch, c change) error {
 			}
 		}
 		h.eventIndex = index
-		wasWaitingPermission := h.thread.Status == "waiting_permission"
-		h.thread.Status = "running"
-		for _, event := range last.Events {
-			if event["type"] == "permission" && event["decision"] == nil {
-				h.thread.Status = "waiting_permission"
-				break
-			}
-		}
-		if wasWaitingPermission && h.thread.Status == "running" {
-			last.ThinkingSince = item.At
-		}
+		h.updatePermissionStatus(last, item.At)
 	case "finish":
 		if c.Finish == nil || !h.thread.Running() || c.Finish.ExitCode < 0 {
 			return errInvalidHistory
