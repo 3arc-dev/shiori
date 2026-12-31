@@ -254,7 +254,12 @@ final class AppStore: ObservableObject, Identifiable {
                 return japanese ? "登録済みの接続先です。再登録するには先に解除してください。" : "Already paired. Unpair this computer before pairing again."
             }
             waitingForApproval = true
-            defer { waitingForApproval = false }
+            let idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
+            UIApplication.shared.isIdleTimerDisabled = true
+            defer {
+                UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
+                waitingForApproval = false
+            }
             let device = try await HTTPTransport.pair(offer, name: UIDevice.current.name)
             do {
                 guard !devices.contains(where: { $0.machineID.lowercased() == device.machineID.lowercased() }) else {
@@ -278,7 +283,7 @@ final class AppStore: ObservableObject, Identifiable {
         } catch APIError.rpc("denied", _), APIError.rpc("permission_denied", _), APIError.rpc("forbidden", _) {
             return language == .japanese ? "接続先がペアリングを拒否しました。新しいコードでやり直してください。" : "The receiving computer declined pairing. Request a new code to try again."
         } catch {
-            return language == .japanese ? "ペアリング結果を確認できません。接続先で端末一覧を確認し、登録済みなら失効してから再登録してください。" : "Pairing could not be confirmed. Check the device list on the receiving computer and revoke this request if it was approved before trying again."
+            return language == .japanese ? "接続を確認できませんでした。パソコンの共有設定にこのiPhoneがあれば登録を解除し、新しいQRコードでやり直してください。" : "Could not confirm the connection. If this iPhone appears in sharing settings on your computer, remove it. Then try again with a new QR code."
         }
     }
 

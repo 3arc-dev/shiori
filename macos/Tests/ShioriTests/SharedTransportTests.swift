@@ -1463,6 +1463,20 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertTrue(methods.isEmpty)
     }
 
+    @MainActor
+    func testPairingConfirmationEndsWhenSameNameReplacesRequest() throws {
+        let work = PeerWork()
+        let requests = try JSONDecoder().decode([PendingPairing].self, from: Data("""
+        [{"id":"original","name":"iPhone","expiresAt":"soon"},{"id":"new","name":"iPhone","expiresAt":"later"}]
+        """.utf8))
+        work.confirm("Allow", "iPhone", pairingID: "original") { XCTFail("Approved a stale request") }
+        work.updatePairingConfirmation(pending: [requests[0]], devices: [], language: .english)
+        XCTAssertNotNil(work.confirmation)
+        work.updatePairingConfirmation(pending: [requests[1]], devices: [], language: .english)
+        XCTAssertNil(work.confirmation)
+        XCTAssertEqual(work.error, UIString.peerRequestEnded.text(.english))
+    }
+
     func testSharingApprovesOnlyTheSelectedRequestWithoutChangingProjectFlags() async throws {
         let transport = StubTransport()
         let client = APIClient(transport: transport)
