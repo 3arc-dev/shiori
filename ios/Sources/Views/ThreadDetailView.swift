@@ -5,6 +5,7 @@ struct ThreadDetailView: View {
     let route: AppStore.SessionRoute
     @EnvironmentObject private var store: AppStore
     @State private var prompt = ""
+    @State private var draftSettings: SessionSettings?
     @State private var editGeneration: UInt64?
     @State private var editorThreadID: String?
     @State private var editorTurnID: String?
@@ -24,12 +25,14 @@ struct ThreadDetailView: View {
         Group {
             let previous = store.history.indices.contains(route.depth) ? store.history[route.depth] : nil
             if let detail = previous?.detail ?? store.details, detail.thread.id == route.id {
-                ThreadConversationView(detail: detail, previous: previous) { previewedFile = $0 }
+                ThreadConversationView(detail: detail, previous: previous,
+                                       allowRewind: !saving && !submitting && !attachmentState.isProcessing && !hasAttachmentEdits) { previewedFile = $0 }
                 .safeAreaInset(edge: .bottom) { bottom(detail) }
                 .navigationTitle(detail.thread.title.isEmpty ? UIString.thread.text(language) : detail.thread.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if store.ownerRef == nil, !detail.thread.readOnly, !detail.thread.isArchived, !detail.thread.status.isActive {
+                    if store.ownerRef == nil, detail.thread.rewindTurnId == nil, detail.executionBlock != "scope",
+                       !detail.thread.readOnly, !detail.thread.isArchived, !detail.thread.status.isActive {
                         Button(UIString.archive.text(language), systemImage: "archivebox") { confirmingArchive = true }
                             .disabled(edited || saving || submitting || store.busy || store.connection != .online)
                     }
@@ -52,6 +55,10 @@ struct ThreadDetailView: View {
                 }
                 .onAppear { if !edited || editorThreadID != detail.thread.id { restore(detail) } }
                 .onChange(of: detail.thread.id) { restore(detail) }
+                .onChange(of: detail.thread.rewindTurnId) {
+                    autosaveTask?.cancel()
+                    if !edited, !attachmentState.isProcessing, !hasAttachmentEdits { reset(detail) }
+                }
                 .onChange(of: detail.thread.draftGeneration) {
                     if !edited, !attachmentState.isProcessing, !hasAttachmentEdits,
                        detail.thread.draftGeneration == effectiveGeneration(detail) { reset(detail) }
@@ -100,7 +107,7 @@ struct ThreadDetailView: View {
         attachments.isProcessing = false
         let attachmentGeneration = store.localDrafts[id]?.attachmentGeneration
         store.localDrafts[id] = .init(prompt: prompt, generation: editGeneration, revision: editRevision, dirty: true,
-                                     tailTurnID: editorTurnID, attachments: attachments, attachmentGeneration: attachmentGeneration)
+                                     tailTurnID: editorTurnID, attachments: attachments, attachmentGeneration: attachmentGeneration, settings: draftSettings)
     }
     private func restore(_ detail: MobileThreadDetails) {
         if let local = store.localDrafts[detail.thread.id],
@@ -108,6 +115,7 @@ struct ThreadDetailView: View {
             editorThreadID = detail.thread.id
             editorTurnID = local.tailTurnID
             prompt = local.prompt
+            draftSettings = local.settings
             editGeneration = local.tailTurnID == detail.turns.last?.id ? local.generation : nil
             editRevision = local.revision
             edited = local.dirty
@@ -119,7 +127,8 @@ struct ThreadDetailView: View {
         editorThreadID = detail.thread.id
         editorTurnID = detail.turns.last?.id
         store.localDrafts[detail.thread.id] = nil
-        prompt = detail.draft?.prompt ?? ""
+        prompt = detail.thread.rewindTurnId == nil ? (detail.draft?.prompt ?? "") : ""
+        draftSettings = nil
         editGeneration = detail.thread.draftGeneration
         edited = false
         attachmentState.reset()
@@ -134,6 +143,12 @@ struct ThreadDetailView: View {
             }
             if submitting { ProgressView(language == .japanese ? "送信・保存中…" : "Sending and saving…") }
             if let message = store.message { Text(message).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
+            if detail.deviceScope == "full", detail.executionBlock != "project", !detail.thread.readOnly,
+               let edit = store.replacements[detail.thread.id], edit.session != store.ownerPrompt {
+                Text("Unsent replacement · The owner’s session changed.").font(.footnote)
+                Text(verbatim: edit.text).lineLimit(4).textSelection(.enabled)
+                Button("Discard unsent replacement", role: .destructive) { store.replacements[detail.thread.id] = nil }
+            }
             if detail.thread.readOnly {
                 if let target = store.devices.owner(of: detail.thread), let ref = detail.thread.ref,
                    ref.canOpen(in: store.threads) {
@@ -174,23 +189,37 @@ struct ThreadDetailView: View {
                     Text(language == .japanese ? "所有側の最新の承認状態を確認できません。" : "Could not verify the current approval on the owner.").font(.footnote)
                     Button(UIString.contentRefresh.text(language)) { Task { await store.refresh() } }.disabled(store.busy)
                 }
+            } else if detail.thread.rewindTurnId != nil {
+                ReplacementComposer(detail: detail)
+                    .disabled(store.busy || store.connection != .online)
             } else if store.ownerRef != nil {
                 OwnerComposer(detail: detail, prompt: $store.ownerText, editing: $ownerEditing)
-            } else if detail.thread.isArchived {
+            } else if detail.thread.isArchived || detail.executionBlock == "scope" {
                 Text(language == .japanese ? "読み取り専用" : "Read Only").font(.footnote).foregroundStyle(.secondary)
             } else if !detail.thread.status.isActive {
-                if detail.truncated == true && (detail.draft?.prompt.utf8.count ?? 0) >= 32765 {
+                if detail.draftIsTruncated {
                     Text(language == .japanese ? "全文を確認するには、パソコンでこの下書きを編集してください。" : "Edit this draft on your computer to see the full text.").font(.footnote)
                 } else {
                     let existing = detail.draft?.attachments ?? []
                     let editorLocked = submitting || store.busy || store.connection != .online
                         || editGeneration == nil || editGeneration != effectiveGeneration(detail) || awaitingAttachmentMetadata(detail)
                     let submittingDisabled = editorLocked || saving || store.autosavingIDs.contains(detail.thread.id)
+                    if store.canEditDraftSettings {
+                        SessionSettingsButton(provider: detail.draft?.provider ?? detail.thread.provider,
+                                              settings: Binding(get: { settings(detail) }, set: { value in
+                            draftSettings = value
+                            edited = true
+                            editRevision += 1
+                            rememberEdit()
+                            scheduleAutosave(detail)
+                        }))
+                        .disabled(submittingDisabled)
+                    }
                     ImageAttachmentComposerView(
                         state: $attachmentState,
                         prompt: prompt,
                         provider: detail.draft?.provider ?? detail.thread.provider,
-                        model: detail.draft?.model ?? detail.thread.model,
+                        model: settings(detail).model,
                         existingAttachments: existing,
                         disabled: submittingDisabled
                     ) {
@@ -257,6 +286,12 @@ struct ThreadDetailView: View {
         return (detail.thread.draftGeneration ?? 0) < expected
     }
 
+    private func settings(_ detail: MobileThreadDetails) -> SessionSettings {
+        draftSettings ?? SessionSettings(model: detail.draft?.model ?? detail.thread.model ?? "",
+                                         effort: detail.draft?.effort ?? detail.thread.effort,
+                                         fast: detail.draft?.fast ?? detail.thread.fast ?? false)
+    }
+
     private func scheduleAutosave(_ detail: MobileThreadDetails) {
         autosaveTask?.cancel()
         guard !saving, !hasAttachmentEdits, store.connection == .online, editGeneration != nil else { return }
@@ -271,10 +306,13 @@ struct ThreadDetailView: View {
     private func autosave(_ detail: MobileThreadDetails) async {
         guard !saving, !submitting, !hasAttachmentEdits, !attachmentState.isProcessing, edited, store.connection == .online,
               let generation = editGeneration, let latest = store.details, latest.thread.id == detail.thread.id,
+              latest.thread.rewindTurnId == nil, latest.executionBlock != "scope",
               editorTurnID == latest.turns.last?.id, generation == effectiveGeneration(latest), !awaitingAttachmentMetadata(latest),
               store.selectedID == detail.thread.id else { return }
         let revision = editRevision
-        let draft = DraftPayload(prompt: prompt, provider: detail.draft?.provider ?? detail.thread.provider, model: detail.draft?.model ?? detail.thread.model, effort: detail.draft?.effort ?? detail.thread.effort, fast: detail.draft?.fast ?? detail.thread.fast)
+        let choice = settings(detail)
+        let draft = DraftPayload(prompt: prompt, provider: detail.draft?.provider ?? detail.thread.provider,
+                                 model: choice.model.isEmpty ? nil : choice.model, effort: choice.effort, fast: choice.fast)
         saving = true
         let outcome = await store.autosave(id: detail.thread.id, draft: draft, generation: generation, revision: revision,
                                            preserveAttachments: latest.draft?.attachments?.isEmpty == false)
@@ -301,6 +339,7 @@ struct ThreadDetailView: View {
 
     private func clearSentDraft() {
         prompt = ""
+        draftSettings = nil
         attachmentState.reset()
         editGeneration = 0
         edited = false
@@ -310,7 +349,7 @@ struct ThreadDetailView: View {
         autosaveTask?.cancel()
         guard !submitting, !saving, !awaitingAttachmentMetadata(detail), let generation = editGeneration else { return }
         let draft = DraftPayload(prompt: prompt, provider: detail.draft?.provider ?? detail.thread.provider,
-                                 model: detail.draft?.model ?? detail.thread.model, effort: detail.draft?.effort ?? detail.thread.effort,
+                                 model: settings(detail).model, effort: detail.draft?.effort ?? detail.thread.effort,
                                  fast: detail.draft?.fast ?? detail.thread.fast, attachments: attachmentState.draftAttachmentsForSave())
         let preserveAttachments = attachmentState.preserveExisting && detail.draft?.attachments?.isEmpty == false
         let changedAttachments = hasAttachmentEdits
@@ -328,7 +367,7 @@ struct ThreadDetailView: View {
                     store.autosaveGenerations[detail.thread.id] = savedGeneration
                     store.localDrafts[detail.thread.id] = .init(prompt: prompt, generation: savedGeneration, revision: editRevision,
                                                                dirty: false, tailTurnID: editorTurnID,
-                                                               attachmentGeneration: changedAttachments ? savedGeneration : nil)
+                                                               attachmentGeneration: changedAttachments ? savedGeneration : nil, settings: draftSettings)
                 }
                 editGeneration = savedGeneration
                 edited = savedGeneration == nil
@@ -359,7 +398,7 @@ private struct OwnerSessionView: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(UIString.close.text(store.language)) {
-                                if store.ownerText.isEmpty { dismiss() }
+                                if store.ownerText.isEmpty && store.replacements.isEmpty { dismiss() }
                                 else { confirmDiscard = true }
                             }
                             .disabled(store.busy)
@@ -371,7 +410,7 @@ private struct OwnerSessionView: View {
                     }
             }
         }
-        .interactiveDismissDisabled(store.busy || !store.ownerText.isEmpty)
+        .interactiveDismissDisabled(store.busy || !store.ownerText.isEmpty || !store.replacements.isEmpty)
         .onChange(of: phase, initial: true) { store.setActive(phase == .active) }
         .onDisappear { store.closeOwner() }
     }
@@ -382,6 +421,7 @@ private struct OwnerComposer: View {
     @EnvironmentObject private var store: AppStore
     @Binding var prompt: String
     @Binding var editing: AppStore.OwnerPrompt?
+    @State private var choice: SessionSettings?
 
     private func summary(_ value: AppStore.OwnerPrompt) -> String {
         let action = value.queue ? (store.language == .japanese ? "キューに追加" : "Queue") : UIString.send.text(store.language)
@@ -396,19 +436,26 @@ private struct OwnerComposer: View {
             Text(store.connection.guidance(store.language)).font(.footnote)
         }
         if let current {
+            if current.canChangeModel {
+                SessionSettingsButton(provider: current.provider, settings: Binding(get: { choice ?? current.settings }, set: {
+                    if editing == nil { editing = current }
+                    choice = $0
+                }))
+                .disabled(store.busy || store.connection != .online)
+            }
             TextField(japanese ? "追加の指示" : "Follow-up prompt", text: Binding(get: { prompt }, set: {
-                if prompt.isEmpty { editing = current }
+                if prompt.isEmpty && choice == nil { editing = current }
                 prompt = $0
             }), axis: .vertical)
             .textFieldStyle(.roundedBorder)
             .lineLimit(2...5)
             .disabled(store.busy)
-            if !prompt.isEmpty, let editing, editing != current {
+            if !prompt.isEmpty || choice != nil, let editing, editing != current {
                 Text(summary(editing) + " → " + summary(current)).font(.footnote)
                 if editing.turnID != current.turnID || editing.generation != current.generation {
                     Text(japanese ? "所有側のターンまたは下書きが変わりました。" : "The owner’s turn or draft changed.").font(.footnote)
                 }
-                Button(japanese ? "変更を確認して入力を引き継ぐ" : "Review Changes and Keep Input") { self.editing = current }
+                Button(japanese ? "変更を確認して入力を引き継ぐ" : "Review Changes and Keep Input") { self.editing = current; choice = nil }
             } else {
                 HStack {
                     Text(japanese ? "所有側の下書きは保持されます。" : "The owner’s draft is preserved.")
@@ -416,7 +463,11 @@ private struct OwnerComposer: View {
                     Spacer()
                     Button(current.queue ? (japanese ? "キューに追加" : "Queue") : UIString.send.text(store.language)) {
                         Task {
-                            if await store.submitOwnerPrompt(current, text: prompt) { prompt = ""; editing = nil }
+                            if await store.submitOwnerPrompt(current, text: prompt, settings: choice) {
+                                prompt = ""
+                                editing = nil
+                                choice = nil
+                            }
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -428,6 +479,54 @@ private struct OwnerComposer: View {
                 ? (japanese ? "所有マシンでプロジェクトの実行を許可してください。" : "Allow this project on the owner to send messages.")
                 : (japanese ? "読み取り専用" : "Read Only")
             Text(reason).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct ReplacementComposer: View {
+    let detail: MobileThreadDetails
+    @EnvironmentObject private var store: AppStore
+    @State private var undo: AppStore.OwnerPrompt?
+
+    var body: some View {
+        let id = detail.thread.id
+        let language = store.language
+        if let action = store.rewindAction, action.ref.threadId == id, action.rewindID != nil {
+            Button(UIString.undoRewind.text(language), systemImage: "arrow.uturn.forward") { undo = action }
+                .confirmationDialog(UIString.undoRewind.text(language),
+                                    isPresented: Binding(get: { undo != nil }, set: { if !$0 { undo = nil } }),
+                                    presenting: undo) { expected in
+                    Button(UIString.undoRewind.text(language), role: .destructive) {
+                        Task { await store.changeRewind(expected, target: nil) }
+                    }
+                } message: { _ in
+                    Text("Discard the replacement and restore the original session and draft?")
+                }
+            if detail.draftIsTruncated {
+                Text("Edit this long replacement on the owner to see the full text.").font(.footnote)
+            } else if let current = store.ownerPrompt, current == action, let draft = detail.draft,
+                      store.replacements[id] == nil || store.replacements[id]?.session == current {
+                let edit = Binding(get: {
+                    store.replacements[id] ?? AppStore.ReplacementEdit(session: current, text: draft.prompt, settings: current.settings)
+                }, set: { store.replacements[id] = $0 })
+                if current.canChangeModel {
+                    SessionSettingsButton(provider: current.provider, settings: edit.settings)
+                }
+                TurnAttachmentsSummaryView(attachments: draft.attachments)
+                TextField("Replacement prompt", text: edit.text, axis: .vertical)
+                    .textFieldStyle(.roundedBorder).lineLimit(2...5)
+                Button("Send replacement") {
+                    let value = edit.wrappedValue
+                    Task {
+                        _ = await store.submitOwnerPrompt(current, text: value.text,
+                                                          settings: current.canChangeModel ? value.settings : nil)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(edit.wrappedValue.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        } else {
+            Text("Read Only").font(.footnote)
         }
     }
 }

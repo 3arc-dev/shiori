@@ -302,11 +302,18 @@ private actor OwnerTransport: TestRPCTransport {
     var scope = "execute"
     var block = ""
     var owner = "owner"
+    var pending = false
+    var supported = true
+    var truncated = false
     var status = "idle"
     private(set) var actions: [String] = []
     private(set) var payload = Data()
 
-    func configure(scope: String = "execute", block: String = "", owner: String = "owner", status: String = "idle") {
+    func configure(scope: String = "execute", block: String = "", owner: String = "owner", status: String = "idle",
+                   pending: Bool = false, supported: Bool = true, truncated: Bool = false) {
+        self.pending = pending
+        self.supported = supported
+        self.truncated = truncated
         self.scope = scope
         self.block = block
         self.owner = owner
@@ -323,10 +330,17 @@ private actor OwnerTransport: TestRPCTransport {
         switch method {
         case "app.status":
             return Data(#"{"stateRoot":"","machineId":"owner","version":"","sessions":1,"ownSessions":1,"otherSessions":0,"archivedSessions":0,"activeSessions":0,"runningRecords":0,"completionLogRows":0,"webhookConfigured":false,"serveLockHeld":false}"#.utf8)
+        case "projects.list":
+            return Data("[]".utf8)
         case "threads.list":
             return try JSONSerialization.data(withJSONObject: [summary])
         case "threads.getMobile":
             var detail = summary
+            detail["supportsContinuationSettings"] = supported
+            detail["supportsRewind"] = supported
+            detail["model"] = "model"
+            detail["effort"] = "high"
+            detail["fast"] = true
             detail["ownerMachineId"] = owner
             detail["deviceScope"] = scope
             detail["executionBlock"] = block
@@ -334,19 +348,119 @@ private actor OwnerTransport: TestRPCTransport {
             detail["turns"] = [["id": "turn", "prompt": "Review", "sentAt": "now", "status": "running",
                 "events": [["type": "permission", "requestId": "manual",
                             "options": [["optionId": "deny", "name": "Deny", "kind": "reject_once"]]]]]] as [[String: Any]]
+            if pending {
+                detail["rewindTurnId"] = "first"
+                detail["latestTurnId"] = "turn"
+                detail["draftGeneration"] = 42
+                detail["turns"] = []
+                detail["truncated"] = truncated
+                detail["draft"] = ["prompt": truncated ? String(repeating: "a", count: 32768) : "Original",
+                                   "provider": "codex", "attachments": [["type": "image", "size": 100]]] as [String: Any]
+            }
             return try JSONSerialization.data(withJSONObject: detail)
         default:
             actions.append(method)
             payload = params
+            if method == "threads.rewind" || method == "threads.undoRewind" {
+                pending = method == "threads.rewind"
+                return Data(#"{"id":"t","turnId":"turn"}"#.utf8)
+            }
             return Data(#"{"id":"t","turnId":"new","messageId":"queued"}"#.utf8)
         }
     }
 }
 
 @MainActor final class AppStoreTests: XCTestCase {
+    func testOwnerSettingsRequireSupportAndSendExplicitDefaults() async throws {
+        let transport = OwnerTransport()
+        let store = AppStore(transport: transport, ownerRef: .init(machineId: "owner", threadId: "t"))
+        await store.refresh()
+        let session = try XCTUnwrap(store.ownerPrompt)
+        XCTAssertNil(store.rewindAction)
+        XCTAssertTrue(session.canChangeModel)
+        let defaults = SessionSettings(model: "", effort: nil, fast: false)
+        let sent = await store.submitOwnerPrompt(session, text: "Continue", settings: defaults)
+        XCTAssertTrue(sent)
+        let data = await transport.payload
+        let params = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(params["model"] as? String, "")
+        XCTAssertEqual(params["effort"] as? String, "")
+        XCTAssertEqual(params["fast"] as? Bool, false)
+        await transport.configure(scope: "full", supported: false)
+        await store.refresh()
+        XCTAssertNil(store.rewindAction)
+        let legacy = try XCTUnwrap(store.ownerPrompt)
+        let rejected = await store.submitOwnerPrompt(legacy, text: "Continue", settings: defaults)
+        XCTAssertFalse(rejected)
+    }
+
+    func testFullRewindAndUndoUseCommittedTipEvenWhenAllTurnsAreHidden() async throws {
+        let transport = OwnerTransport()
+        await transport.configure(scope: "full")
+        let store = AppStore(transport: transport)
+        await store.refresh()
+        await store.select("t")
+        XCTAssertTrue(store.canEditDraftSettings)
+        let action = try XCTUnwrap(store.rewindAction)
+        store.localDrafts["t"] = .init(prompt: "unsaved", generation: 0, revision: 1, dirty: true)
+        XCTAssertNil(store.rewindAction)
+        store.localDrafts["t"] = nil
+        await store.changeRewind(action, target: "turn")
+        let data = await transport.payload
+        let params = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(params["turnId"] as? String, "turn")
+        XCTAssertEqual(params["lastTurnId"] as? String, "turn")
+        XCTAssertEqual(params["expectedDraftGeneration"] as? Int, 0)
+        XCTAssertEqual(params["provider"] as? String, "codex")
+        XCTAssertEqual(params["permissionMode"] as? String, "inherit")
+        XCTAssertTrue(store.displayedTurns.isEmpty)
+        let undo = try XCTUnwrap(store.rewindAction)
+        XCTAssertEqual(undo, store.ownerPrompt)
+        await store.changeRewind(undo, target: nil)
+        let undoData = await transport.payload
+        let undoParams = try XCTUnwrap(JSONSerialization.jsonObject(with: undoData) as? [String: Any])
+        XCTAssertNil(undoParams["turnId"])
+        XCTAssertEqual(undoParams["lastTurnId"] as? String, "turn")
+        XCTAssertEqual(undoParams["expectedDraftGeneration"] as? Int, 42)
+        XCTAssertEqual(store.details?.draft?.prompt, "Keep")
+        let actions = await transport.actions
+        XCTAssertEqual(actions, ["threads.rewind", "threads.undoRewind"])
+    }
+
+    func testReplacementUsesOwnerAttachmentsAndRejectsStaleOrTruncatedDrafts() async throws {
+        let transport = OwnerTransport()
+        await transport.configure(scope: "full", pending: true)
+        let store = AppStore(transport: transport, ownerRef: .init(machineId: "owner", threadId: "t"))
+        await store.refresh()
+        let session = try XCTUnwrap(store.ownerPrompt)
+        XCTAssertEqual(store.details?.draft?.attachments?.imageCount, 1)
+        let sent = await store.submitOwnerPrompt(session, text: "Edited", settings: session.settings)
+        XCTAssertTrue(sent)
+        let data = await transport.payload
+        let params = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(params["turnId"] as? String, "turn")
+        XCTAssertEqual(params["rewindTurnId"] as? String, "first")
+        XCTAssertEqual(params["expectedDraftGeneration"] as? Int, 42)
+        XCTAssertEqual(params["prompt"] as? String, "Edited")
+        for key in ["attachments", "model", "effort", "fast"] { XCTAssertNil(params[key]) }
+        await transport.configure(scope: "full", pending: true, truncated: true)
+        await store.refresh()
+        XCTAssertNil(store.ownerPrompt)
+        XCTAssertNotNil(store.rewindAction)
+        await transport.configure(scope: "execute", pending: true)
+        await store.refresh()
+        XCTAssertNil(store.ownerPrompt)
+        XCTAssertNil(store.rewindAction)
+        let stale = await store.submitOwnerPrompt(session, text: "Stale")
+        XCTAssertFalse(stale)
+        await store.changeRewind(session, target: nil)
+        let actions = await transport.actions
+        XCTAssertEqual(actions, ["threads.continue"])
+    }
+
     func testOwnerContinuationQueueAndApprovalUseLiveGrants() async throws {
         let transport = OwnerTransport()
-        let store = AppStore(client: APIClient(transport: transport), ownerRef: .init(machineId: "owner", threadId: "t"))
+        let store = AppStore(transport: transport, ownerRef: .init(machineId: "owner", threadId: "t"))
         await store.refresh()
         let send = try XCTUnwrap(store.ownerPrompt)
         let sent = await store.submitOwnerPrompt(send, text: "Continue")
@@ -402,7 +516,7 @@ private actor OwnerTransport: TestRPCTransport {
     func testConflictingAnswerRefreshesOnceWithoutReplay() async throws {
         for status in ["idle", "waiting_permission"] {
             let transport = InboxTransport(finishedTurnCount: 1, status: status)
-            let store = AppStore(client: APIClient(transport: transport))
+            let store = AppStore(transport: transport)
             let detail = try pendingDetail()
             store.selectedID = "t"
             store.details = detail
@@ -419,7 +533,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testWatchReusingIdleDetailClearsSupersededPermissionConflict() async throws {
         let transport = InboxTransport(finishedTurnCount: 1, status: "idle")
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let detail = try pendingDetail()
         store.selectedID = "t"
         store.details = detail
@@ -459,7 +573,7 @@ private actor OwnerTransport: TestRPCTransport {
         for newerFirst in [true, false] {
             let transport = InboxTransport(finishedTurnCount: 1, status: "idle")
             await transport.pauseRefreshes()
-            let store = AppStore(client: APIClient(transport: transport))
+            let store = AppStore(transport: transport)
             let detail = try pendingDetail()
             store.selectedID = "t"
             store.details = detail
@@ -489,7 +603,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testOnlyCurrentManualOptionsReachPermissionRPC() async throws {
         let transport = FakeTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let detail = try pendingDetail()
         store.selectedID = "t"
         store.details = detail
@@ -526,7 +640,7 @@ private actor OwnerTransport: TestRPCTransport {
     }
 
     func testJudgeStatusFetchesSanitizedReadOnlyValue() async throws {
-        let store = AppStore(client: APIClient(transport: JudgeStatusTransport(enabled: true, available: false)), defaults: UserDefaults.standard)
+        let store = AppStore(transport: JudgeStatusTransport(enabled: true, available: false), defaults: UserDefaults.standard)
         await store.loadJudgeStatus()
         let expected = try JSONDecoder().decode(JudgeStatus.self, from: Data("{\"enabled\":true,\"available\":false}".utf8))
         XCTAssertEqual(store.judgeStatus, expected)
@@ -549,7 +663,7 @@ private actor OwnerTransport: TestRPCTransport {
     }
 
     func testJudgeStatusFailureStoresNoServerText() async throws {
-        let store = AppStore(client: APIClient(transport: JudgeStatusTransport(enabled: true, available: true, failWith: "internal: judge endpoint https://secret.example/v1 unreachable")), defaults: UserDefaults.standard)
+        let store = AppStore(transport: JudgeStatusTransport(enabled: true, available: true, failWith: "internal: judge endpoint https://secret.example/v1 unreachable"), defaults: UserDefaults.standard)
         await store.loadJudgeStatus()
         XCTAssertNil(store.judgeStatus)
         XCTAssertTrue(store.judgeStatusUnavailable)
@@ -559,7 +673,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testJudgeStatusClearsOnDisconnectAndUnpair() async throws {
         let transport = JudgeStatusTransport(enabled: true, available: true)
-        let store = AppStore(client: APIClient(transport: transport), defaults: UserDefaults.standard)
+        let store = AppStore(transport: transport, defaults: UserDefaults.standard)
         await store.loadJudgeStatus()
         XCTAssertNotNil(store.judgeStatus)
         // Disconnecting (offline or unauthorized) must not leave a cached
@@ -572,7 +686,7 @@ private actor OwnerTransport: TestRPCTransport {
     func testJudgeStatusRefreshReplacesStaleValue() async throws {
         let transport = JudgeStatusTransport(enabled: true, available: true)
         await transport.failAfterFirstCall(true)
-        let store = AppStore(client: APIClient(transport: transport), defaults: UserDefaults.standard)
+        let store = AppStore(transport: transport, defaults: UserDefaults.standard)
         await store.loadJudgeStatus()
         XCTAssertNotNil(store.judgeStatus)
         // A later fetch failing (e.g. after disconnect) clears the cached value.
@@ -585,8 +699,8 @@ private actor OwnerTransport: TestRPCTransport {
         let suite = "shiori.ios.tests.confirmedErrors.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let client = APIClient(transport: InboxTransport(finishedTurnCount: 6))
-        let store = AppStore(client: client, defaults: defaults)
+        let transport = InboxTransport(finishedTurnCount: 6)
+        let store = AppStore(transport: transport, defaults: defaults)
         var summary = ThreadItem(id: "t", title: "Thread", provider: .codex, cwd: "",
                                  createdAt: "", updatedAt: "next", status: .error)
         summary.finishedTurnCount = 7
@@ -597,7 +711,7 @@ private actor OwnerTransport: TestRPCTransport {
         summary.finishedTurnCount = 6
         XCTAssertTrue(store.isErrorConfirmed(summary))
 
-        let restored = AppStore(client: client, defaults: defaults)
+        let restored = AppStore(transport: transport, defaults: defaults)
         XCTAssertTrue(restored.isErrorConfirmed(summary))
         summary.finishedTurnCount = 7
         XCTAssertFalse(restored.isErrorConfirmed(summary))
@@ -607,8 +721,8 @@ private actor OwnerTransport: TestRPCTransport {
         let suite = "shiori.ios.tests.legacyConfirmedErrors.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let client = APIClient(transport: InboxTransport(finishedTurnCount: nil))
-        let store = AppStore(client: client, defaults: defaults)
+        let transport = InboxTransport(finishedTurnCount: nil)
+        let store = AppStore(transport: transport, defaults: defaults)
         var summary = ThreadItem(id: "t", title: "Thread", provider: .codex, cwd: "",
                                  createdAt: "", updatedAt: "next", status: .error)
         summary.finishedTurnCount = 7
@@ -627,8 +741,8 @@ private actor OwnerTransport: TestRPCTransport {
         let suite = "shiori.ios.tests.archive.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let client = APIClient(transport: InboxTransport(finishedTurnCount: 6))
-        let store = AppStore(client: client, defaults: defaults)
+        let transport = InboxTransport(finishedTurnCount: 6)
+        let store = AppStore(transport: transport, defaults: defaults)
 
         await store.select("t")
         await store.archive(id: "t")
@@ -643,8 +757,8 @@ private actor OwnerTransport: TestRPCTransport {
         let suite = "shiori.ios.tests.modelSelections.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let client = APIClient(transport: FakeTransport())
-        let store = AppStore(client: client, defaults: defaults)
+        let transport = FakeTransport()
+        let store = AppStore(transport: transport, defaults: defaults)
         XCTAssertEqual(store.lastModelProvider, .codex)
         XCTAssertEqual(store.lastModel(for: .codex), "")
 
@@ -653,7 +767,7 @@ private actor OwnerTransport: TestRPCTransport {
         store.recordModelSelection(provider: .codex, model: "first")
         store.recordModelSelection(provider: .claude, model: "sonnet")
 
-        let restored = AppStore(client: client, defaults: defaults)
+        let restored = AppStore(transport: transport, defaults: defaults)
         XCTAssertEqual(restored.lastModelProvider, .claude)
         XCTAssertEqual(restored.lastModel(for: .claude), "sonnet")
         XCTAssertEqual(restored.lastModel(for: .codex), "first")
@@ -661,7 +775,7 @@ private actor OwnerTransport: TestRPCTransport {
         XCTAssertEqual(restored.recentModels(for: .codex), ["first", "second"])
 
         restored.recordModelSelection(provider: .codex, model: "")
-        let withDefault = AppStore(client: client, defaults: defaults)
+        let withDefault = AppStore(transport: transport, defaults: defaults)
         XCTAssertEqual(withDefault.lastModelProvider, .codex)
         XCTAssertEqual(withDefault.lastModel(for: .codex), "")
         XCTAssertEqual(withDefault.recentModels(for: .codex), ["first", "second"])
@@ -669,7 +783,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testLostCreateResponseOffersRecoveryWithoutRetry() async {
         let transport = FakeTransport(loseCreate: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let draft = DraftPayload(prompt: "hello", provider: .codex, model: "model",
                                  attachments: [PromptAttachment(image: Data([1, 2, 3]))])
         let dismissed = await store.create(projectID: "p", draft: draft, send: true)
@@ -685,7 +799,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testCreateNotFoundKeepsComposerOpenWithoutRetry() async {
         let transport = NotFoundTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let result = await store.create(projectID: "missing", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), send: false)
         let methods = await transport.methods()
         XCTAssertFalse(result)
@@ -697,7 +811,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testRefreshClearsDisplayedDetailOnNotFound() async {
         let transport = NotFoundTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         await store.select("t")
         XCTAssertNotNil(store.details)
 
@@ -713,7 +827,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testAcceptedSendClearsOnlyTheSubmittedDraftAfterLeaving() async {
         let transport = FakeTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         store.selectedID = "t"
         await transport.onSend { await store.select(nil) }
         store.localDrafts["t"] = .init(prompt: "hello", generation: 7, revision: 2, dirty: true)
@@ -727,7 +841,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testAcceptedSendKeepsEditsMadeBeforeTheResponse() async {
         let transport = FakeTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         store.localDrafts["t"] = .init(prompt: "hello", generation: 7, revision: 2, dirty: true)
         await transport.onSend {
             store.localDrafts["t"]?.prompt += " again"
@@ -753,7 +867,7 @@ private actor OwnerTransport: TestRPCTransport {
     }
     func testConflictDoesNotSend() async {
         let transport = FakeTransport(conflict: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
         let methods = await transport.methods()
         XCTAssertEqual(result, .refreshRequired)
@@ -763,7 +877,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testAutosaveDoesNotRefreshOrReplaceExistingMessage() async {
         let transport = FakeTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         store.message = "Could not send the message"
         let result = await store.autosave(id: "t", draft: DraftPayload(prompt: "edit", provider: .codex, model: nil), generation: 7, revision: 1)
         let methods = await transport.methods()
@@ -776,7 +890,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testAutosaveConflictIsInlineAndDoesNotRetry() async {
         let transport = FakeTransport(conflict: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         store.selectedID = "t"
         let result = await store.autosave(id: "t", draft: DraftPayload(prompt: "local", provider: .codex, model: nil), generation: 7, revision: 1)
         let methods = await transport.methods()
@@ -788,7 +902,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testDraftSaveConflictRequiresRefreshWithoutSending() async {
         let transport = FakeTransport(conflict: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let result = await store.save(id: "t", draft: DraftPayload(prompt: "local edit", provider: .codex, model: nil), generation: 7, send: false)
         let methods = await transport.methods()
         XCTAssertEqual(result, .refreshRequired)
@@ -799,7 +913,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testSavedDraftRemainsSavedWhenRefreshFails() async {
         let transport = FakeTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: false)
         let methods = await transport.methods()
         XCTAssertEqual(result, .saved(8))
@@ -812,7 +926,7 @@ private actor OwnerTransport: TestRPCTransport {
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         language.save(in: defaults)
-        return AppStore(client: APIClient(transport: transport), defaults: defaults)
+        return AppStore(transport: transport, defaults: defaults)
     }
 
     func testJapaneseSendRejectionPreservesServerReason() async {
@@ -823,7 +937,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testSendRejectionKeepsSavedGenerationAndReason() async {
         let transport = FakeTransport(rejectSend: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let result = await store.save(id: "t", draft: DraftPayload(prompt: "hello", provider: .codex, model: nil), generation: 7, send: true)
         let generation = await transport.sentGeneration()
         XCTAssertEqual(result, .saved(8))
@@ -854,7 +968,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testOldDetailErrorDoesNotOverwriteReselectedThread() async {
         let transport = DelayedDetailTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let first = Task { await store.select("t") }
         await transport.waitForFirstRequest()
         await store.select("t")
@@ -871,7 +985,7 @@ private actor OwnerTransport: TestRPCTransport {
         let started = expectation(description: "creation started")
         let revoked = expectation(description: "device revoked")
         let transport = RevokedTransport(started)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let sub = store.$connection.sink { if $0 == .unauthorized { revoked.fulfill() } }
         defer { sub.cancel(); store.setActive(false) }
         let creating = Task {
@@ -897,7 +1011,7 @@ private actor OwnerTransport: TestRPCTransport {
             let started = expectation(description: "send started")
             let revoked = expectation(description: "device revoked")
             let transport = RevokedTransport(started, duringSend: true)
-            let store = AppStore(client: APIClient(transport: transport))
+            let store = AppStore(transport: transport)
             let sub = store.$connection.sink { if $0 == .unauthorized { revoked.fulfill() } }
             defer { sub.cancel(); store.setActive(false) }
             let creating = Task {
@@ -916,7 +1030,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testUnchangedIdleDetailIsReusedOnlyForObserverUpdates() async {
         let transport = InboxTransport(finishedTurnCount: nil, status: "idle")
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         store.selectedID = "t"
         let loaded = expectation(description: "first detail")
         let first = store.$details.sink { if $0 != nil { loaded.fulfill() } }
@@ -940,7 +1054,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testWatchReloadsSharedChildrenWithoutTimestampChange() async {
         let transport = InboxTransport(finishedTurnCount: nil)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         store.selectedID = "t"
         let loaded = expectation(description: "first detail")
         let arrived = expectation(description: "updated session detail")
@@ -960,7 +1074,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testSharedSelectionRecoversWhenOwnerIsUniqueAgain() async {
         let transport = InboxTransport(finishedTurnCount: nil)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         await transport.addChild()
         _ = await store.refresh()
         let expected = ThreadRef(machineId: "mac", threadId: "t")
@@ -980,7 +1094,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testSharedSelectionRejectsChangedOwner() async {
         let transport = InboxTransport(finishedTurnCount: nil)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         let expected = ThreadRef(machineId: "peer", threadId: "t")
         await store.select("t", expectedRef: expected)
         XCTAssertNil(store.selectedID)
@@ -995,7 +1109,7 @@ private actor OwnerTransport: TestRPCTransport {
     func testWatchCapacityRetriesWithoutMarkingConnectionOffline() async {
         let retried = expectation(description: "watch retried")
         let transport = NotFoundTransport(watchRetried: retried)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         var connections: [AppStore.Connection] = []
         let subscription = store.$connection.sink { connections.append($0) }
         defer { subscription.cancel(); store.setActive(false) }
@@ -1009,7 +1123,7 @@ private actor OwnerTransport: TestRPCTransport {
         let firstStarted = expectation(description: "first status request")
         let secondStarted = expectation(description: "second status request")
         let transport = NotFoundTransport(statusStarted: [firstStarted, secondStarted])
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         await store.select("t")
         XCTAssertNotNil(store.details)
         store.connection = .offline
@@ -1031,7 +1145,7 @@ private actor OwnerTransport: TestRPCTransport {
     }
 
     func testQueueInputCanBeAppendedOnceWithoutReplacingAnotherDraft() async {
-        let store = AppStore(client: APIClient(transport: HistoryTransport()))
+        let store = AppStore(transport: HistoryTransport())
         await store.select("t1")
         store.queueDrafts["t1"] = "next"
         await store.select("t2")
@@ -1045,7 +1159,7 @@ private actor OwnerTransport: TestRPCTransport {
     }
 
     func testBackRestoresLoadedHistoryAndPagination() async {
-        let store = AppStore(client: APIClient(transport: HistoryTransport()))
+        let store = AppStore(transport: HistoryTransport())
         await store.select("t1")
         await store.loadOlderTurns(limit: 2)
         await store.select("t2")
@@ -1063,7 +1177,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testLoadOlderTurnsPagesDeduplicatesAndPreservesActiveStateAndDraft() async {
         let transport = HistoryTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         await store.select("t1")
 
         XCTAssertEqual(store.displayedTurns.map(\.id), ["turn5", "turn6", "turn7"])
@@ -1086,7 +1200,7 @@ private actor OwnerTransport: TestRPCTransport {
 
     func testLoadOlderTurnsIgnoresMismatchedThreadAndClearsOnSwitch() async {
         let transport = HistoryTransport(mismatchThreadID: true)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         await store.select("t1")
         XCTAssertEqual(store.displayedTurns.map(\.id), ["turn5", "turn6", "turn7"])
 
@@ -1102,7 +1216,7 @@ private actor OwnerTransport: TestRPCTransport {
     func testLoadOlderTurnsKeepsTurnThatLeavesLatestWindowDuringRequest() async {
         let pageRequested = expectation(description: "older page requested")
         let transport = HistoryTransport(pageRequested: pageRequested)
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         await store.select("t1")
         let page = Task { await store.loadOlderTurns(limit: 2) }
         await fulfillment(of: [pageRequested], timeout: 2)
@@ -1267,14 +1381,14 @@ private actor LinkTransport: TestRPCTransport {
 
     func testResolutionAndErrors() async {
         let transport = LinkTransport()
-        let store = AppStore(client: APIClient(transport: transport))
+        let store = AppStore(transport: transport)
         await store.openSessionLink("abc")
         XCTAssertEqual(store.selectedID, "abc123")
         XCTAssertEqual(store.details?.thread.id, "abc123")
         let reads = await transport.reads
         XCTAssertEqual(reads, 1)
         for reason in ["session not found", "Multiple sessions match"] {
-            let failed = AppStore(client: APIClient(transport: LinkTransport(error: reason)))
+            let failed = AppStore(transport: LinkTransport(error: reason))
             await failed.openSessionLink("abc")
             XCTAssertNil(failed.selectedID)
             XCTAssertEqual(failed.message, reason)
