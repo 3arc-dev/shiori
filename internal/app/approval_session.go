@@ -99,7 +99,7 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 			return judge.Result{Summary: "The command may reference confidential data.", Reason: "Not sent to the review provider."}
 		}
 	}
-	if shell.manualReason != "" && shell.temporaryCleanup(r, s) {
+	if shell.manualReason != "" && shell.sessionException(r, s) {
 		return judge.Result{}
 	}
 	return judge.Result{Reason: shell.manualReason}
@@ -109,12 +109,20 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 // shell remains session-only, even with a catch-all static rule.
 var tempCleanup = regexp.MustCompile(`^(rmdir|git worktree remove) ((?:/private)?/tmp/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)?)$`)
 
-func (shell approvalShell) temporaryCleanup(r GuardRequest, s state.JudgeSettings) bool {
+var localMainMerge = regexp.MustCompile(`^git merge (--ff-only |--no-edit |--no-commit )?(origin/)?main$`)
+
+func (shell approvalShell) sessionException(r GuardRequest, s state.JudgeSettings) bool {
 	if !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) || r.ProjectID == "" {
 		return false
 	}
+	if !shell.valid || len(shell.calls) != 1 || shell.calls[0].raw != shell.display {
+		return false
+	}
+	if localMainMerge.MatchString(shell.display) {
+		return true
+	}
 	m := tempCleanup.FindStringSubmatch(shell.display)
-	if m == nil || !shell.valid || len(shell.calls) != 1 || shell.calls[0].raw != shell.display {
+	if m == nil {
 		return false
 	}
 	target := m[2]
@@ -515,7 +523,7 @@ func sessionOperation(r GuardRequest, s state.JudgeSettings) judge.SessionOperat
 			op.ShellBody = shell.display
 		}
 		if strings.HasPrefix(shell.display, "git worktree remove ") {
-			op.TemporaryWorktree = shell.temporaryCleanup(r, s)
+			op.TemporaryWorktree = shell.sessionException(r, s)
 		}
 	}
 	if r.ProjectID == "" || r.Cwd == "" {
