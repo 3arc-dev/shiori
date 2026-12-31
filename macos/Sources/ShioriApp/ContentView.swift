@@ -323,6 +323,9 @@ struct ContentView: View {
     @State private var previousFieldTrigger = 0
     @State private var sidebarScrollTarget: String?
     @State private var previewedFile: FilePreviewTarget?
+    @State private var reviewing = false
+    @State private var reviews: [String: ReviewDraft] = [:]
+    private var hasRightPane: Bool { reviewing || previewedFile != nil }
     @State private var previewPaneWidth: CGFloat?
     @State private var isCompactForFilePreview = false
     @State private var editorControlsHeight: CGFloat?
@@ -362,8 +365,8 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 NavigationSplitView(columnVisibility: Binding(
-                    get: { previewedFile != nil && isCompactForFilePreview ? .detailOnly : sidebarVisibility },
-                    set: { if previewedFile == nil || !isCompactForFilePreview { sidebarVisibility = $0 } }
+                    get: { hasRightPane && isCompactForFilePreview ? .detailOnly : sidebarVisibility },
+                    set: { if !hasRightPane || !isCompactForFilePreview { sidebarVisibility = $0 } }
                 )) {
                     sidebarView
                 } detail: {
@@ -478,6 +481,7 @@ struct ContentView: View {
         }
         .onChange(of: store.selectedThreadId) { _, newId in
             previewedFile = nil
+            reviewing = false
             sidebarScrollTarget = newId
             guard let newId else { return }
             if isSidebarSearching && !sidebarRowIds.contains(newId) {
@@ -533,7 +537,7 @@ struct ContentView: View {
     private func canRun(_ shortcut: SessionShortcut) -> Bool {
         guard canRunSessionShortcuts else { return false }
         switch shortcut {
-        case .sidebar: return previewedFile == nil || !isCompactForFilePreview
+        case .sidebar: return !hasRightPane || !isCompactForFilePreview
         case .messages: return store.canFocusMessages
         case .search, .newProject: return true
         case .newSession: return !store.isSelectingThread && !store.isSending
@@ -1530,13 +1534,13 @@ struct ContentView: View {
 
             HStack(spacing: 0) {
                 detailView(compactEditor: geometry.size.height < 700)
-                    .frame(width: previewedFile == nil ? availableWidth : availableWidth - previewWidth - dividerWidth)
+                    .frame(width: !hasRightPane ? availableWidth : availableWidth - previewWidth - dividerWidth)
                     .clipped()
                     .overlay(alignment: .topTrailing) {
                         PermissionPopupOverlay(store: store)
                     }
 
-                if let previewedFile {
+                if hasRightPane {
                     Rectangle()
                         .fill(Color(nsColor: .separatorColor))
                         .frame(width: 1)
@@ -1554,11 +1558,26 @@ struct ContentView: View {
                             }
                         }
 
-                    FileLinkPreviewPane(target: previewedFile) { self.previewedFile = nil }
+                    if reviewing, let thread = store.selectedThread, thread.id == store.selectedThreadId {
+                        let review = Binding(
+                            get: { reviews[thread.id] ?? ReviewDraft() },
+                            set: { reviews[thread.id] = $0 }
+                        )
+                        ReviewPane(
+                            cwd: thread.cwd, file: previewedFile, draft: review, language: language,
+                            canSubmit: store.canTypePrompt && store.remoteDraft == nil,
+                            onSubmit: { store.appendReview($0, to: thread.id) },
+                            onClose: { reviewing = false }
+                        )
+                        .id(thread.id)
                         .frame(width: previewWidth)
+                    } else if let previewedFile {
+                        FileLinkPreviewPane(target: previewedFile) { self.previewedFile = nil }
+                            .frame(width: previewWidth)
+                    }
                 }
             }
-            .environment(\.openFileLinkPreview, { previewedFile = $0 })
+            .environment(\.openFileLinkPreview, { reviewing = false; previewedFile = $0 })
             .coordinateSpace(name: "file-preview-split")
         }
     }
@@ -1803,6 +1822,14 @@ struct ContentView: View {
             ToolbarItemGroup(placement: .navigation) {
                 sessionNavigationButton(.back, systemImage: "chevron.backward")
                 sessionNavigationButton(.forward, systemImage: "chevron.forward")
+            }
+            ToolbarItem(placement: .automatic) {
+                let title = language.resolved() == .japanese ? "レビュー" : "Review"
+                Button { reviewing.toggle() } label: {
+                    Label(title, systemImage: reviewing ? "text.bubble.fill" : "text.bubble")
+                }
+                .help(title)
+                .disabled(!reviewing && (!store.canTypePrompt || store.remoteDraft != nil))
             }
             ToolbarItem(placement: .automatic) {
                 Button {
@@ -3080,6 +3107,9 @@ private struct PromptComposer<ModelControl: View>: View {
             RoundedRectangle(cornerRadius: 11)
                 .strokeBorder(.quaternary)
                 .allowsHitTesting(false)
+        }
+        .onChange(of: store.draftPrompt) {
+            if !store.draftPrompt.isEmpty { promptHistory = nil }
         }
         .overlay(alignment: .topLeading) {
             if let rewindSelection, thread.canRewind {
