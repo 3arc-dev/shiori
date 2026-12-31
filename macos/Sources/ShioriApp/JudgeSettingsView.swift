@@ -262,6 +262,13 @@ final class AutoApprovalForm {
 
     private func mergedPatch(_ patch: [String: JudgeJSON], edited: JudgeDraft,
                              latest: JudgeDraft) throws -> [String: JudgeJSON] {
+        let assistantFields = ["suggestNext", "suggestConsentProvider", saved.providerKey, saved.modelKey, saved.effortKey]
+        if patch["preset"] != nil || assistantFields.contains(where: { patch[$0] != nil }) {
+            guard saved.session == latest.session,
+                  !assistantFields.contains(where: { saved.settings[$0] != latest.settings[$0] }) else {
+                throw APIError.invalidResponse("The assistant destination changed. Reopen settings and confirm the new selection.")
+            }
+        }
         var result = latest
         func items(_ value: JudgeJSON?) -> [JudgeJSON] {
             if case .array(let items) = value { return items }
@@ -368,6 +375,13 @@ final class AutoApprovalForm {
         }
     }
 
+    func togglingSuggestions(_ enabled: Bool) -> JudgeDraft {
+        var next = draft
+        next.settings["suggestNext"] = enabled == saved.suggests ? saved.settings["suggestNext"] : .bool(enabled)
+        if !enabled { next.settings["suggestConsentProvider"] = saved.settings["suggestConsentProvider"] }
+        return next
+    }
+
     func needsConsent(_ next: JudgeDraft) -> Bool {
         let destinations = next.destinations
         guard !destinations.isEmpty else { return false }
@@ -436,9 +450,7 @@ struct JudgeSettingsView: View {
                 Section { sessionPicker }
                 Section {
                     Toggle(UIString.suggestNext.text(language), isOn: Binding(get: { draft.suggests }, set: { enabled in
-                        var next = draft
-                        next.settings["suggestNext"] = .bool(enabled)
-                        request(next)
+                        request(form.togglingSuggestions(enabled))
                     }))
                     .disabled(!draft.suggests && (draft.string(draft.modelKey).isEmpty || availableJudgeProviders.isEmpty))
                     Text(UIString.suggestionHelp.text(language)).font(.caption).foregroundStyle(.secondary)

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ type suggestionEntry struct {
 	key   suggestionKey
 	ready chan struct{}
 	text  string
+	err   error
 }
 
 type suggestionCache struct {
@@ -33,15 +35,16 @@ type suggestionCache struct {
 	entries map[string]*suggestionEntry
 }
 
-func suggestionInput(ctx context.Context, store *state.Store, id, turn string) (suggestionKey, []domain.Turn) {
+func suggestionInput(store *state.Store, device, id, turn string) (suggestionKey, []domain.Turn, error) {
 	saved, err := readJudgeSettings(store)
 	if err != nil {
-		return suggestionKey{}, nil
+		return suggestionKey{}, nil, err
 	}
 	s := saved.Settings
 	provider, model, effort := s.Assistant()
-	if !state.JudgeSessionProviderSupported(provider) || provider != s.SuggestConsentProvider || model == "" || domain.ProviderDisabled(provider) {
-		return suggestionKey{}, nil
+	authorized := state.JudgeSessionProviderSupported(provider) && provider == s.SuggestConsentProvider && model != "" && !domain.ProviderDisabled(provider)
+	if device == "" && !authorized {
+		return suggestionKey{}, nil, nil
 	}
 	var turns []domain.Turn
 	err = store.Read(func(tx *state.Tx) error {
@@ -52,17 +55,21 @@ func suggestionInput(ctx context.Context, store *state.Store, id, turn string) (
 		if override != nil {
 			s.SuggestNext = *override
 		}
-		if !s.SuggestNext {
+		if device == "" && !s.SuggestNext {
 			return nil
 		}
 		t, err := tx.Get(id, nil)
 		if err != nil {
 			return err
 		}
-		if device := remote.CallerID(ctx); device != "" {
+		// Remote denials must reach the audit log even when suggestions are off.
+		if device != "" {
 			if err := tx.ValidateRemoteExecution(t, device); err != nil {
 				return err
 			}
+		}
+		if !authorized || !s.SuggestNext {
+			return nil
 		}
 		if t.Status != "idle" || t.ReadOnly || domain.StringValue(t.ArchivedAt) != nil || t.RewindTurnID != "" || t.CrashRecovery != nil || len(t.QueuedMessages) > 0 || len(t.Turns) == 0 || t.Draft != nil && (t.Draft.Prompt != "" || len(t.Draft.Attachments) > 0) {
 			return nil
@@ -74,58 +81,69 @@ func suggestionInput(ctx context.Context, store *state.Store, id, turn string) (
 		return nil
 	})
 	if err != nil || len(turns) == 0 {
-		return suggestionKey{}, nil
+		return suggestionKey{}, nil, err
 	}
-	return suggestionKey{turn, provider, model, effort}, turns
+	return suggestionKey{turn, provider, model, effort}, turns, nil
 }
 
-func (c *suggestionCache) suggest(ctx context.Context, store *state.Store, id, turn string) string {
-	key, turns := suggestionInput(ctx, store, id, turn)
-	if turns == nil {
-		return ""
+func (c *suggestionCache) suggest(ctx context.Context, store *state.Store, id, turn string) (string, error) {
+	device := remote.CallerID(ctx)
+	key, turns, err := suggestionInput(store, device, id, turn)
+	if err != nil || turns == nil {
+		return "", err
 	}
-	text := c.get(ctx, id, key, func() string {
+	text, err := c.get(ctx, id, key, func() (string, error) {
 		prompt := suggestionPrompt(turns)
 		if prompt == "" {
-			return ""
+			return "", nil
 		}
-		timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
+		// A shared generation outlives any one composer's request.
+		timeout, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		out, err := judge.RunSession(timeout, key.provider, key.model, key.effort, prompt)
 		if err != nil {
-			return ""
+			return "", errors.New("Could not generate a prompt suggestion")
 		}
 		out = strings.TrimSpace(out)
 		if utf8.RuneCountInString(out) > 200 || strings.IndexFunc(out, unicode.IsControl) >= 0 || app.ApprovalContainsSecret(out) {
-			return ""
+			return "", nil
 		}
-		return out
+		return out, nil
 	})
-	if text != "" {
-		if current, _ := suggestionInput(ctx, store, id, turn); current != key {
-			return ""
-		}
+	if err != nil || text == "" {
+		return "", err
 	}
-	return text
+	if current, _, err := suggestionInput(store, device, id, turn); err != nil || current != key {
+		return "", err
+	}
+	return text, nil
 }
 
-func (c *suggestionCache) get(ctx context.Context, id string, key suggestionKey, generate func() string) string {
+func (c *suggestionCache) get(ctx context.Context, id string, key suggestionKey, generate func() (string, error)) (string, error) {
 	c.mu.Lock()
-	if e := c.entries[id]; e != nil && e.key == key {
-		c.mu.Unlock()
-		select {
-		case <-e.ready:
-			return e.text
-		case <-ctx.Done():
-			return ""
-		}
+	e := c.entries[id]
+	if e == nil || e.key != key {
+		e = &suggestionEntry{key: key, ready: make(chan struct{})}
+		c.entries[id] = e
+		go func() {
+			defer close(e.ready)
+			e.text, e.err = generate()
+			if e.err != nil {
+				c.mu.Lock()
+				if c.entries[id] == e {
+					delete(c.entries, id)
+				}
+				c.mu.Unlock()
+			}
+		}()
 	}
-	e := &suggestionEntry{key: key, ready: make(chan struct{})}
-	c.entries[id] = e
 	c.mu.Unlock()
-	e.text = generate()
-	close(e.ready)
-	return e.text
+	select {
+	case <-e.ready:
+		return e.text, e.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 }
 
 func suggestionPrompt(turns []domain.Turn) string {

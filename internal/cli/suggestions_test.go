@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,9 @@ func TestSuggestNext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := suggestionInput(store, "unpaired", id, turn); !errors.Is(err, state.ErrRemoteForbidden) {
+		t.Fatalf("remote denial while suggestions disabled: %v", err)
+	}
 	c := commandLine{store: store}
 	method := c.uiMethods(nil, func(error) {})["threads.suggestNext"]
 	request := func(turnID, want string) {
@@ -79,5 +83,41 @@ func TestSuggestNext(t *testing.T) {
 	input, err := os.ReadFile(filepath.Join(root, "input"))
 	if err != nil || strings.Count(string(input), "Fix the parser") != 1 || !strings.Contains(string(input), "Parser fixed") || strings.Contains(string(input), "hidden-log") {
 		t.Fatalf("unexpected model input %q: %v", input, err)
+	}
+}
+
+func TestSuggestionCacheCancellationAndRetry(t *testing.T) {
+	cache := suggestionCache{entries: make(map[string]*suggestionEntry)}
+	key := suggestionKey{turn: "first"}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	started, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := cache.get(ctx, "s", key, func() (string, error) {
+			close(started)
+			<-release
+			return "shared", nil
+		})
+		done <- err
+	}()
+	<-started
+	cancel()
+	err := <-done
+	close(release)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	fail := func() (string, error) { return "", errors.New("unavailable") }
+	if got, err := cache.get(t.Context(), "s", key, fail); err != nil || got != "shared" {
+		t.Fatal(got, err)
+	}
+	key.turn = "second"
+	if _, err := cache.get(t.Context(), "s", key, fail); err == nil {
+		t.Fatal("expected generation error")
+	}
+	got, err := cache.get(t.Context(), "s", key, func() (string, error) { return "retry", nil })
+	if err != nil || got != "retry" {
+		t.Fatal(got, err)
 	}
 }

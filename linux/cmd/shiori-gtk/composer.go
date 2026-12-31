@@ -341,19 +341,23 @@ func (w *window) refreshSuggestion() {
 	if w.nextSuggestion != nil && w.nextSuggestion.turnID != turn {
 		w.dismissSuggestion()
 	}
-	if w.requestedTurns[id] == turn || !w.win.IsActive() || w.core == nil {
+	if w.nextSuggestion != nil || w.requestedTurns[id] == turn || !w.win.IsActive() || w.core == nil {
 		return
 	}
-	w.requestedTurns[id] = turn
 	// The core resolves session overrides even when the global default is off.
 	request := &promptSuggestion{turnID: turn}
 	w.nextSuggestion = request
 	var result struct{ Text string }
 	w.rpc("threads.suggestNext", params{"id": id, "turnId": turn}, &result, func(err error) {
-		if w.nextSuggestion != request || w.sel != id || w.suggestionTurn() != turn || err != nil {
+		if w.nextSuggestion != request {
+			return
+		}
+		if err != nil || w.sel != id || w.suggestionTurn() != turn {
+			w.dismissSuggestion()
 			return
 		}
 		if text := strings.TrimSpace(result.Text); text != "" {
+			w.requestedTurns[id] = turn
 			request.text = text
 			w.nextHint.SetText("Tab  ·  " + strings.Join(strings.Fields(text), " "))
 			w.nextHint.SetVisible(true)

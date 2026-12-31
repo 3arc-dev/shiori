@@ -411,6 +411,17 @@ func (u *judgeUpdate) merge(config preferences, patch json.RawMessage, rules *ap
 	// Backup files cannot grant consent. Check the merged destinations under
 	// the same lock as the save, including inherited project destinations.
 	if !u.desktop {
+		// An HTTP review backup has no assistant selection. Keep the local one.
+		if prev.Preset == "session" && next.Preset != "session" && state.JudgeSessionProviderSupported(prev.Provider) {
+			next.AssistantProvider, next.AssistantModel, next.AssistantEffort = prev.Assistant()
+			delete(existing, "assistantModel")
+			delete(existing, "assistantEffort")
+		}
+		if next.Preset == "session" && !next.Enabled && next.Provider == "" && next.Model == "" {
+			next.Provider, next.Model, next.Effort = prev.Assistant()
+			delete(existing, "provider")
+			delete(existing, "effort")
+		}
 		if err := confirmReview(&next, u.allowed); err != nil {
 			return err
 		}
@@ -435,7 +446,12 @@ func (u *judgeUpdate) merge(config preferences, patch json.RawMessage, rules *ap
 	}
 	provider, model, _ := next.Assistant()
 	if next.SuggestNext && (!state.JudgeSessionProviderSupported(provider) || model == "" || next.SuggestConsentProvider != provider || domain.ProviderDisabled(provider)) {
-		return domain.Invalid("Prompt suggestions require a supported assistant model and separate consent for this provider")
+		if u.desktop {
+			return domain.Invalid("Prompt suggestions require a supported assistant model and separate consent for this provider")
+		}
+		// Importing approval settings never grants suggestion consent.
+		next.SuggestNext = false
+		delete(existing, "suggestNext")
 	}
 	// Preserve sparse inheritance while storing any explicit preset in its
 	// effective normalized form (a changed project URL becomes custom).

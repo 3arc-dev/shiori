@@ -546,7 +546,11 @@ func suggestionConsent(prev state.JudgeSettings, next *state.JudgeSettings) stri
 
 func (a *approvalEditor) apply(command string) {
 	j := candidateJudge(a.judge)
-	suggestTo := suggestionConsent(a.confirmed, &j)
+	var suggestTo string
+	if command == "" {
+		// A preview or failed save cannot authorize future suggestions.
+		suggestTo = suggestionConsent(a.saved, &j)
+	}
 	if j.TimeoutSeconds < 1 || j.TimeoutSeconds > 30 {
 		a.status.SetText(tr("Timeout must be 1–30 whole seconds."))
 		return

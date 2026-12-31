@@ -1058,7 +1058,8 @@ func (c *commandLine) uiMethods(ui *app.UI, warn func(error)) socketapi.Methods 
 		if !domain.ValidID(p.ID) || !domain.ValidID(p.TurnID) {
 			return nil, domain.Invalid("Invalid session or turn ID")
 		}
-		return map[string]string{"text": suggestions.suggest(ctx, c.store, p.ID, p.TurnID)}, nil
+		text, err := suggestions.suggest(ctx, c.store, p.ID, p.TurnID)
+		return map[string]string{"text": text}, err
 	})
 	methods["threads.previewFile"] = c.mobileFilePreviewMethod()
 	judgeStatus := handle(func(_ context.Context, _ struct{}) (any, error) {

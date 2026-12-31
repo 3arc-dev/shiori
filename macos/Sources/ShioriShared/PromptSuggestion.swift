@@ -20,14 +20,14 @@ public final class PromptSuggestion {
         }
     }
 
-    private var requested: Target?
+    private var displayed: Target?
     private var text: String?
     private var dismissed = false
 
     public init() {}
 
     public func visible(for target: Target?) -> String? {
-        target != nil && requested == target ? text : nil
+        target != nil && displayed == target ? text : nil
     }
 
     public func dismiss() {
@@ -39,13 +39,16 @@ public final class PromptSuggestion {
     public func load(for target: Target?, using client: APIClient?) async {
         guard !Task.isCancelled else { return }
         guard let target, let client else { dismiss(); return }
-        guard requested != target else { return }
+        guard displayed != target else { return }
         dismissed = false
-        requested = target
+        displayed = nil
         text = nil
         guard let result = try? await client.suggestNext(id: target.id, turnId: target.turnID),
-              !Task.isCancelled, !dismissed, requested == target else { return }
+              !Task.isCancelled, !dismissed else { return }
         let trimmed = result.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { text = trimmed }
+        // A failed or interrupted load is eligible again on the next task.
+        guard !trimmed.isEmpty else { return }
+        displayed = target
+        text = trimmed
     }
 }
