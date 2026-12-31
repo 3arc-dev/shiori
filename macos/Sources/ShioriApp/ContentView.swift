@@ -3568,9 +3568,6 @@ private struct PermissionRequestsView: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .approvalBox(danger: request.danger)
-            if !request.commandCandidates.isEmpty {
-                AllowlistButton(candidates: request.commandCandidates, store: store)
-            }
         }
     }
 }
@@ -3605,7 +3602,6 @@ private struct PermissionActions: View {
                 store.answerPermission(request, optionId: option.optionId)
             }
             .buttonStyle(.bordered)
-            .help(option.name)
         }
     }
 }
@@ -5687,9 +5683,6 @@ private struct PermissionPopupCard: View {
                     store.selectThread(popup.threadId, focusPrompt: false)
                 }
                 .controlSize(.small)
-                if !popup.commandCandidates.isEmpty {
-                    AllowlistButton(candidates: popup.commandCandidates, store: store)
-                }
                 Spacer(minLength: 4)
                 Button(UIString.contentClose.text(uiLanguage)) {
                     store.dismissPermissionPopup(id: popup.id)
@@ -5735,107 +5728,6 @@ struct PermissionMessageView: NSViewRepresentable {
         view.setAccessibilityLabel(UIString.contentFullApproval.text(uiLanguage))
         view.font = .systemFont(ofSize: pointSize, weight: .medium)
         view.textColor = .labelColor
-    }
-}
-
-private struct AllowlistButton: View {
-    @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
-    let candidates: [String]
-    let store: AppStore
-    @State private var presented = false
-
-    var body: some View {
-        Button(UIString.contentAddAllowlist.text(language)) { presented = true }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .popover(isPresented: $presented) {
-                PermissionCommandCandidatesView(candidates: candidates, store: store) { presented = false }
-            }
-    }
-}
-
-private struct PermissionCommandCandidatesView: View {
-    @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
-    private var uiLanguage: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
-
-    let candidates: [String]
-    let store: AppStore
-    let close: () -> Void
-    @State private var selection: Set<Int> = []
-    @State private var isSaving = false
-    @State private var didSave = false
-    @State private var errorMessage: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(UIString.contentCommandsAllow.text(uiLanguage))
-                .shioriFont(.headline)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(candidates.indices, id: \.self) { index in
-                        Toggle(isOn: Binding(
-                            get: { selection.contains(index) },
-                            set: { selected in
-                                if selected {
-                                    selection.insert(index)
-                                } else {
-                                    selection.remove(index)
-                                }
-                            }
-                        )) {
-                            Text(candidates[index])
-                                .shioriFont(.callout, design: .monospaced)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .toggleStyle(.checkbox)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 240)
-            .disabled(isSaving || didSave)
-            Text(UIString.contentExactMatches.text(uiLanguage))
-                .shioriFont(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let errorMessage {
-                Text(errorMessage)
-                    .shioriFont(.caption)
-                    .foregroundStyle(.red)
-            }
-            HStack {
-                if didSave {
-                    Label(UIString.contentAdded.text(uiLanguage), systemImage: "checkmark")
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(didSave ? UIString.contentClose.text(uiLanguage) : UIString.contentCancel.text(uiLanguage), action: close)
-                    .disabled(isSaving)
-                    .keyboardShortcut(Keymap.current.shortcut("dialog.cancel"))
-                if !didSave {
-                    Button(isSaving ? UIString.contentAdding.text(uiLanguage) : UIString.contentAdd.text(uiLanguage)) {
-                        let commands = selection.sorted().map { candidates[$0] }
-                        isSaving = true
-                        Task { await register(commands) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(selection.isEmpty || isSaving)
-                }
-            }
-        }
-        .padding(14)
-        .frame(width: 420)
-    }
-
-    private func register(_ commands: [String]) async {
-        defer { isSaving = false }
-        errorMessage = nil
-        do {
-            try await store.addExactApprovalCommands(commands)
-            didSave = true
-        } catch {
-            errorMessage = error.localizedDescription
-        }
     }
 }
 

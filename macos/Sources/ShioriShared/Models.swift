@@ -703,7 +703,7 @@ public struct PermissionOption: Codable, Equatable, Sendable, Identifiable {
         case "allow_once" where name == "Allow for this turn": UIString.allowThisTurn.text(language)
         case "allow_once" where ["Allow", "Allow once", "Approve"].contains(name): UIString.contentApprove.text(language)
         case "allow_always": UIString.allowAlways.text(language)
-        case "reject_once" where ["Deny", "Reject"].contains(name): UIString.contentDeny.text(language)
+        case "reject_once" where ["Deny", "Reject", "Cancel"].contains(name): UIString.contentDeny.text(language)
         default: name
         }
     }
@@ -2801,7 +2801,6 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
     public var approvalDangerThreshold: Int?
     public var danger: ApprovalDanger? { ApprovalDanger(approvalDanger, threshold: approvalDangerThreshold) }
     public var approvalContext: ApprovalContext?
-    public var commandCandidates: [String]
 
     public var canAnswer = true
     public var id: String { "\(threadId)::\(turnId)::\(requestId)" }
@@ -2823,8 +2822,7 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         approvalReason: String? = nil,
         approvalDanger: Int? = nil,
         approvalDangerThreshold: Int? = nil,
-        approvalContext: ApprovalContext? = nil,
-        commandCandidates: [String] = []
+        approvalContext: ApprovalContext? = nil
     ) {
         self.threadId = threadId
         self.threadTitle = threadTitle
@@ -2839,7 +2837,6 @@ public struct PendingPermissionRequest: Equatable, Sendable, Identifiable {
         self.approvalDanger = approvalDanger
         self.approvalDangerThreshold = approvalDangerThreshold
         self.approvalContext = approvalContext
-        self.commandCandidates = commandCandidates
     }
 }
 
@@ -2890,8 +2887,7 @@ public func extractPendingPermissionRequests(from thread: ThreadItem) -> [Pendin
             approvalReason: event.approvalReason,
             approvalDanger: event.approvalDanger,
             approvalDangerThreshold: event.approvalDangerThreshold,
-            approvalContext: event.approvalContext,
-            commandCandidates: event.commandCandidates ?? []
+            approvalContext: event.approvalContext
         )
         // Local CLI mode omits the capability. The daemon explicitly denies it when unavailable.
         request.canAnswer = thread.canAnswerPermission != false

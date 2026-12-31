@@ -3473,8 +3473,7 @@ final class ShioriTests: XCTestCase {
                 AgentEventItem(type: "permission", requestId: "req-done", title: "Already answered", options: options, decision: "allow_once"),
                 AgentEventItem(type: "permission", requestId: "req-auto", title: "Auto-approved", options: options, autoApproved: true),
                 AgentEventItem(
-                    type: "permission", requestId: "req-open", title: "pwd && git status", options: options,
-                    commandCandidates: ["pwd", "git status"]
+                    type: "permission", requestId: "req-open", title: "pwd && git status", options: options
                 ),
             ],
             status: "running"
@@ -3488,7 +3487,6 @@ final class ShioriTests: XCTestCase {
         XCTAssertEqual(extracted.count, 1)
         XCTAssertEqual(extracted[0].requestId, "req-open")
         XCTAssertEqual(extracted[0].projectName, "shiori")
-        XCTAssertEqual(extracted[0].commandCandidates, ["pwd", "git status"])
 
         var mixed = threadA
         mixed.turns[0].events += [
@@ -3527,7 +3525,11 @@ final class ShioriTests: XCTestCase {
         XCTAssertNil(persistent.quickApproval)
         persistent.options.append(PermissionOption(optionId: "guess", name: "Allow"))
         XCTAssertEqual(persistent.quickOptions.map(\.optionId), ["reject_once"])
-        XCTAssertEqual(extracted[0].quickOptions.map { $0.approvalLabel(.english) }, ["Allow once", "Deny once"])
+        XCTAssertEqual(extracted[0].quickOptions.map { $0.approvalLabel(.english) }, ["Allow", "Deny"])
+        let cancel = PermissionOption(optionId: "opaque", name: "Cancel", kind: "reject_once")
+        XCTAssertEqual(cancel.approvalLabel(.english), "Deny")
+        XCTAssertEqual(cancel.approvalLabel(.japanese), "拒否")
+        XCTAssertEqual(extracted[0].quickApproval?.approvalLabel(.japanese), "許可")
         XCTAssertEqual(persistent.options.first?.approvalLabel(.english), "Always allow")
         XCTAssertEqual(codexOptions[0].approvalLabel(.english), "Allow for this turn")
         let both = extracted + [secondPopup]

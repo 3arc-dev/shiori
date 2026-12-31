@@ -121,8 +121,8 @@ final class PermissionApprovalCardTests: XCTestCase {
         XCTAssertEqual(items[0].turnID, "turn-1")
         XCTAssertEqual(items[0].requestID, "req-1")
         XCTAssertEqual(items[0].metadataBadges(.english), ["App: Terminal (com.apple.Terminal)", "MCP: cua_repl"])
-        XCTAssertEqual(items[0].options[0].approvalLabel(.english), "Allow once")
-        XCTAssertEqual(items[0].options[1].approvalLabel(.english), "Deny once")
+        XCTAssertEqual(items[0].options[0].approvalLabel(.english), "Allow")
+        XCTAssertEqual(items[0].options[1].approvalLabel(.english), "Deny")
 
         XCTAssertEqual(items[1].requestID, "req-2")
         XCTAssertEqual(items[1].metadataBadges(.english), ["MCP: shiori"])
