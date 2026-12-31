@@ -198,9 +198,7 @@ struct ShioriApp: App {
                     store.stopCurrentThread()
                 }
                 .keyboardShortcut(menuKeys.shortcut("app.stop"))
-                .disabled(store.showsSettings || store.selectedThread?.id != store.selectedThreadId
-                    || !(store.selectedThread?.status.isActive ?? false) || (store.selectedThread?.readOnly ?? false)
-                    || store.selectedThread?.canStop == false)
+                .disabled(store.showsSettings || !store.canStopSelection)
 
                 Button(UIString.archive.text(language)) {
                     if let current = store.selectedThread, current.id == store.selectedThreadId {

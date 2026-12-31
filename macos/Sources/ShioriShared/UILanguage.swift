@@ -2692,6 +2692,8 @@ extension UILanguage {
     public func liveAction(_ action: LiveOperation.Action) -> String {
         switch action {
         case .send: return UIString.send.text(self)
+        case .rewind: return UIString.rewindToHere.text(self)
+        case .undoRewind: return UIString.undoRewind.text(self)
         case .enqueue: return resolved() == .japanese ? "キューに追加" : "Enqueue"
         case .stop: return UIString.stop.text(self)
         case .answer: return resolved() == .japanese ? "承認への回答" : "Approval response"

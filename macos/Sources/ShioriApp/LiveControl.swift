@@ -98,6 +98,65 @@ final class LiveControl {
     // not silently retarget a queue item to a different turn or permission mode.
     private var drafts: [LiveRegistration: String] = [:]
     private var contexts: [LiveRegistration: LiveOperation] = [:]
+    private var choices: [LiveRegistration: LastModelSettings] = [:]
+    private(set) var catalog = ModelCatalog.empty
+    private var catalogTarget: LiveRegistration?
+    private(set) var loadingModels = false
+    var knownTurnId: String?
+
+    func display(_ replica: ThreadItem) -> ThreadItem {
+        guard let session, session.online == true else { return replica }
+        var thread = replica
+        thread.rewindTurnId = session.rewindTurnId
+        thread = liveConversation(thread, session: session)
+        thread.currentTurnId = session.turnId
+        thread.draftGeneration = session.draftGeneration
+        thread.status = session.status.flatMap(ThreadStatus.init(rawValue:)) ?? thread.status
+        thread.provider = session.provider.flatMap(ProviderKind.init(rawValue:)) ?? thread.provider
+        thread.permissionMode = session.permissionMode.flatMap(PermissionMode.init(rawValue:)) ?? thread.permissionMode
+        thread.crashRecovery = nil
+        return thread
+    }
+
+    var canEditModel: Bool {
+        !locked && session?.online == true && session?.canChangeModel == true && session?.promptAction == .send
+    }
+
+    func loadModels(_ api: APIClient) async throws {
+        guard let target = session?.registration, !loadingModels, client === api else { return }
+        loadingModels = true
+        defer { loadingModels = false }
+        let value = try await api.liveSession(journal.ref, includeModels: true)
+        guard client === api, value.registration == target, session?.registration == target,
+              let models = value.models else { return }
+        catalogTarget = target
+        catalog = models
+    }
+
+    var selectedModel: LastModelSettings? {
+        guard let live = session, let target = live.registration, let provider = live.provider.flatMap(ProviderKind.init(rawValue:)) else { return nil }
+        if let choice = choices[target], choice.provider == provider, live.promptAction == .send { return choice }
+        let variant = decomposeModelVariant(modelId: live.model, options: catalog.options(for: provider))
+        return LastModelSettings(provider: provider, model: provider.embedsEffortInModel ? variant.baseId : live.model,
+                                 effort: live.effort.flatMap(EffortLevel.init(rawValue:)) ?? variant.effort, fast: live.fast == true)
+    }
+
+    func chooseModel(_ choice: LastModelSettings, for target: LiveRegistration?) {
+        guard canEditModel, let target, target == session?.registration, choice.provider.rawValue == session?.provider else { return }
+        choices[target] = choice
+    }
+
+    func submission(_ live: LiveSession, text: String) -> LiveOperation? {
+        guard let action = live.promptAction, let target = live.registration, !locked, !needsReview(live) else { return nil }
+        if action == .send, let choice = choices[target] {
+            guard choice.provider.rawValue == live.provider else { return nil }
+            let wire = catalog.wireSettings(for: choice.provider, model: choice.model ?? "", effort: choice.effort)
+            return LiveOperation(live, action: action, prompt: text, model: wire.model ?? "",
+                                 effort: wire.effort?.rawValue ?? "", fast: choice.fast)
+        }
+        return LiveOperation(live, action: action, prompt: text)
+    }
+
     private var draftsDirty = false
     private var accepted = false
     private var fetching = false
@@ -145,7 +204,11 @@ final class LiveControl {
     }
 
     subscript(target: LiveRegistration) -> String {
-        get { drafts[target] ?? "" }
+        get {
+            if let text = drafts[target] { return text }
+            guard target.rewindTurnId != nil, target == session?.registration else { return "" }
+            return session?.rewindPrompt ?? ""
+        }
         set {
             drafts[target] = newValue
             if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -213,8 +276,9 @@ final class LiveControl {
         defer { fetching = false }
         let version = revision
         let ref = journal.ref
+        let knownTurnId = self.knownTurnId
         let value = try? await withThrowingTaskGroup(of: LiveSession.self) { group in
-            group.addTask { try await api.liveSession(ref) }
+            group.addTask { try await api.liveSession(ref, knownTurnId: knownTurnId) }
             group.addTask {
                 try await Task.sleep(for: .seconds(8))
                 throw URLError(.timedOut)
@@ -225,6 +289,13 @@ final class LiveControl {
         guard !Task.isCancelled, !busy, version == revision, client === api else { return }
         if let registration = value?.registration, registration != resultTarget {
             result = nil
+        }
+        if let target = value?.registration, let choice = choices[target], choice.provider.rawValue != value?.provider {
+            choices[target] = nil
+        }
+        if let target = value?.registration, target != catalogTarget, catalogTarget != nil {
+            catalog = .empty
+            catalogTarget = nil
         }
         session = value
         unavailable = value == nil
@@ -250,8 +321,9 @@ final class LiveControl {
     func perform(_ operation: LiveOperation, via api: APIClient, timeout: Duration = .seconds(90)) async {
         guard !locked, client === api, let session,
               LiveOperation(session, action: operation.action, prompt: operation.prompt,
-                            requestId: operation.requestId, optionId: operation.optionId) == operation,
-              operation.prompt == nil || (!needsReview(session) && operation.prompt == drafts[operation.registration]) else { return }
+                            requestId: operation.requestId, optionId: operation.optionId, targetTurnId: operation.targetTurnId,
+                            model: operation.model, effort: operation.effort, fast: operation.fast) == operation,
+              operation.prompt == nil || (!needsReview(session) && operation.prompt == self[operation.registration]) else { return }
         guard begin(operation) else { return }
         let response: LiveOutcome?
         do {
@@ -305,10 +377,17 @@ final class LiveControl {
         result = response
         if response?.outcome == "accepted" || response?.outcome == "rejected" {
             if response?.outcome == "accepted", let prompt = operation.prompt,
-               drafts[operation.registration] == prompt {
+               self[operation.registration] == prompt {
+                choices[operation.registration] = nil
                 accepted = true
                 drafts[operation.registration] = nil
                 contexts[operation.registration] = nil
+                persistDrafts()
+            }
+            if response?.outcome == "accepted", operation.action == .undoRewind {
+                drafts[operation.registration] = nil
+                contexts[operation.registration] = nil
+                choices[operation.registration] = nil
                 persistDrafts()
             }
             if !draftsDirty { clear(operation) }

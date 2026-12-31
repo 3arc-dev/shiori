@@ -29,6 +29,25 @@ struct ComposerModelPicker: View {
     let focusedField: Field?
     let openTrigger: Int
     let disabled: Bool
+    var live: LiveControl? = nil
+    @State private var openedTarget: LiveRegistration?
+    private var catalog: ModelCatalog { live?.catalog ?? store.modelCatalog }
+    private var model: String { live == nil ? store.draftModel : live?.selectedModel?.model ?? "" }
+    private var provider: ProviderKind { live?.selectedModel?.provider ?? store.activeEditorProvider }
+
+    private func modelChoice(_ provider: ProviderKind, _ id: String) -> LastModelSettings {
+        guard let live else { return store.modelChoice(provider, id) }
+        if let choice = live.selectedModel, choice.model == id { return choice }
+        let caps = providerUICapabilities(for: provider, selectedModelOrBase: id, catalog: live.catalog)
+        return LastModelSettings(provider: provider, model: id, effort: caps.defaultEffort)
+    }
+
+    private func reload() async {
+        guard let live else { await store.loadModels(refresh: true); return }
+        guard let api = store.liveClient else { return }
+        do { try await live.loadModels(api) }
+        catch { store.alertMessage = error.localizedDescription }
+    }
     @State private var presented = false
     @State private var tab: ProviderKind?
     @State private var query = ""
@@ -44,8 +63,8 @@ struct ComposerModelPicker: View {
     }
 
     private func options(_ provider: ProviderKind) -> [ModelOption] {
-        let current = provider == store.draftProvider ? store.draftModel : ""
-        return providerUICapabilities(for: provider, selectedModelOrBase: current, catalog: store.modelCatalog).modelOptions
+        let current = provider == self.provider ? model : ""
+        return providerUICapabilities(for: provider, selectedModelOrBase: current, catalog: catalog).modelOptions
     }
 
     func rows(tab: ProviderKind?, query: String) -> [Row] {
@@ -87,17 +106,18 @@ struct ComposerModelPicker: View {
         previousWindow = NSApp.keyWindow
         previousResponder = previousWindow?.firstResponder
         selected = false
-        tab = nil
+        openedTarget = live?.session?.registration
+        tab = live == nil ? nil : provider
         query = ""
         highlight = ModelPickerHighlight()
         presented = true
     }
 
     var body: some View {
-        let provider = store.activeEditorProvider
-        let name = options(provider).first { $0.id == store.draftModel }?.label
-            ?? (store.draftModel.isEmpty ? UIString.defaultValue.text(language) : store.draftModel)
-        let effort = store.draftEffort?.label
+        let name = options(provider).first { $0.id == model }?.label
+            ?? (model.isEmpty ? UIString.defaultValue.text(language) : model)
+        let effort = live == nil ? store.draftEffort?.label : live?.selectedModel?.effort?.label
+        let fast = live == nil ? store.draftFast : live?.selectedModel?.fast == true
         Button(action: open) {
             HStack(spacing: 5) {
                 Text(provider.composerName).fixedSize()
@@ -108,7 +128,7 @@ struct ComposerModelPicker: View {
                     Text(effort ?? UIString.defaultValue.text(language)).foregroundStyle(.secondary).fixedSize()
                         .overlay { fieldFocus(.effort) }
                 }
-                if store.draftFast { Text(UIString.fast.text(language)).fixedSize() }
+                if fast { Text(UIString.fast.text(language)).fixedSize() }
                 Image(systemName: "chevron.down").font(.caption2)
             }
             .lineLimit(1)
@@ -118,9 +138,9 @@ struct ComposerModelPicker: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .help([provider.composerName, name, effort, store.draftFast ? UIString.fast.text(language) : nil].compactMap { $0 }.joined(separator: " · "))
+        .help([provider.composerName, name, effort, fast ? UIString.fast.text(language) : nil].compactMap { $0 }.joined(separator: " · "))
         .onChange(of: openTrigger) { open() }
-        .popover(isPresented: $presented, arrowEdge: .bottom) { chooser }
+        .popover(isPresented: $presented, arrowEdge: .bottom) { chooser.task { if live != nil { await reload() } } }
         .onChange(of: presented) { _, visible in
             guard !visible else { return }
             let window = previousWindow
@@ -145,13 +165,17 @@ struct ComposerModelPicker: View {
         let items = rows(tab: tab, query: query)
         let flat = items.map { ModelOption(id: $0.id, label: $0.model.label) }
         return VStack(spacing: 10) {
-            Picker(UIString.provider.text(language), selection: $tab) {
-                Text(UIString.contentRecentModels.text(language)).tag(ProviderKind?.none)
-                ForEach(store.sessionProviders) { provider in
-                    Text(provider.composerName).tag(Optional(provider))
+            if live == nil {
+                Picker(UIString.provider.text(language), selection: $tab) {
+                    Text(UIString.contentRecentModels.text(language)).tag(ProviderKind?.none)
+                    ForEach(store.sessionProviders) { provider in
+                        Text(provider.composerName).tag(Optional(provider))
+                    }
                 }
+                .pickerStyle(.segmented).labelsHidden()
+            } else if live?.loadingModels == true {
+                ProgressView().controlSize(.small)
             }
-            .pickerStyle(.segmented).labelsHidden()
             HStack {
                 Image(systemName: "magnifyingglass")
                 PopoverSearchField(text: $query, placeholder: UIString.contentFilterModels.text(language),
@@ -160,15 +184,15 @@ struct ComposerModelPicker: View {
                     onMoveUp: { highlight.move(delta: -1, in: flat, pointer: NSEvent.mouseLocation) },
                     onSubmit: {
                         if let row = items.first(where: { $0.id == highlight.highlightedId }) ?? items.first {
-                            select(store.modelChoice(row.provider, row.model.id))
+                            select(modelChoice(row.provider, row.model.id))
                         }
                     }, onCancel: { presented = false })
                     .frame(height: 22)
-                Button { Task { await store.loadModels(refresh: true) } } label: {
+                Button { Task { await reload() } } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .help(UIString.reloadModelsHelp.text(language))
-                .disabled(store.isLoadingModels)
+                .disabled(live?.loadingModels ?? store.isLoadingModels)
             }
             Divider()
             ScrollViewReader { proxy in
@@ -197,13 +221,17 @@ struct ComposerModelPicker: View {
     private func select(_ choice: LastModelSettings) {
         selected = true
         presented = false
-        store.requestProviderChange(to: choice.provider, choice: choice)
+        if let live {
+            live.chooseModel(choice, for: openedTarget)
+        } else {
+            store.requestProviderChange(to: choice.provider, choice: choice)
+        }
     }
 
     private func option(_ row: Row) -> some View {
-        let choice = store.modelChoice(row.provider, row.model.id)
-        let caps = providerUICapabilities(for: row.provider, selectedModelOrBase: row.model.id, catalog: store.modelCatalog)
-        let current = store.draftProvider == row.provider && store.draftModel == row.model.id
+        let choice = modelChoice(row.provider, row.model.id)
+        let caps = providerUICapabilities(for: row.provider, selectedModelOrBase: row.model.id, catalog: catalog)
+        let current = provider == row.provider && model == row.model.id
         return HStack(spacing: 6) {
             Button { select(choice) } label: {
                 HStack {
@@ -257,7 +285,7 @@ struct ComposerModelPicker: View {
     }
 
     @ViewBuilder private func quota(_ row: Row) -> some View {
-        if store.remoteDraft == nil, let tool = store.quotaTool(for: row.provider, model: row.model.id),
+        if live == nil, store.remoteDraft == nil, let tool = store.quotaTool(for: row.provider, model: row.model.id),
            !store.hiddenQuotaTools.contains(tool), let snapshot = store.quotaSnapshots[tool] {
             TimelineView(.everyMinute) { context in
                 VStack(alignment: .trailing, spacing: 2) {

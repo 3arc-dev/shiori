@@ -293,25 +293,30 @@ final class LiveControlTests: XCTestCase {
         XCTAssertNil(LiveControl.localRejection(APIError.rpc(code: "response_too_large", message: "")))
     }
 
-    func testOwnerUpdatesExcludeSyncedTurns() throws {
-        let data = Data(#"{"machineId":"owner","id":"s","turns":[{"id":"older"},{"id":"a"},{"id":"b","prompt":"old","output":"abcdef"},{"id":"c","prompt":"new"},{"id":"d","truncated":true}]}"#.utf8)
-        let live = try JSONDecoder().decode(LiveSession.self, from: data)
-        let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"id":"e","type":"text","text":"abc"}"#.utf8))
-        let turns = live.updates(after: [
-            TurnItem(id: "a", prompt: "", sentAt: "", events: [], status: "completed"),
-            TurnItem(id: "b", prompt: "old", sentAt: "", events: [event], status: "running")
-        ])
-        XCTAssertEqual(turns.compactMap(\.id), ["d", "c", "b"])
-        XCTAssertNil(turns.last?.prompt)
-        XCTAssertEqual(turns.last?.output, "def")
-    }
-
-    func testFullySyncedRunningTurnDoesNotReserveLiveSpace() throws {
-        let data = Data(#"{"machineId":"owner","id":"s","turns":[{"id":"a","prompt":"old","output":"abc"},{"id":"b","error":"failed"}]}"#.utf8)
-        let live = try JSONDecoder().decode(LiveSession.self, from: data)
-        let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"id":"e","type":"text","text":"abc"}"#.utf8))
-        let synced = TurnItem(id: "a", prompt: "old", sentAt: "", events: [event], status: "running")
-        XCTAssertEqual(live.updates(after: [synced]).compactMap(\.id), ["b"])
+    func testLiveSettingsAndRewindAreBoundToOwnerCapabilities() throws {
+        func snapshot(scope: String, model: Bool = true, rewind: Bool = false) throws -> LiveSession {
+            var data: [String: Any] = [
+                "id": "s", "machineId": "host", "deviceId": "paired", "name": "Lab", "online": true,
+                "scope": scope, "canChangeModel": model, "canRewind": !rewind, "canUndoRewind": rewind,
+                "provider": "codex", "permissionMode": "ask", "turnId": "latest", "canSend": true
+            ]
+            if rewind { data["rewindTurnId"] = "first" }
+            return try JSONDecoder().decode(LiveSession.self, from: JSONSerialization.data(withJSONObject: data))
+        }
+        let execute = try snapshot(scope: "execute")
+        XCTAssertNil(LiveOperation(execute, action: .rewind, targetTurnId: "first"))
+        let send = try XCTUnwrap(LiveOperation(execute, action: .send, prompt: "go", model: "", effort: "", fast: false))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(send)) as? [String: Any])
+        XCTAssertEqual(payload["model"] as? String, "")
+        XCTAssertEqual(payload["fast"] as? Bool, false)
+        XCTAssertNil(LiveOperation(try snapshot(scope: "full", model: false), action: .send,
+                                   prompt: "go", model: "new", effort: "high", fast: false))
+        let full = try snapshot(scope: "full")
+        XCTAssertEqual(LiveOperation(full, action: .rewind, targetTurnId: "first")?.targetTurnId, "first")
+        let pending = try snapshot(scope: "full", rewind: true)
+        XCTAssertNotNil(LiveOperation(pending, action: .undoRewind))
+        XCTAssertNotEqual(full.registration, pending.registration)
+        XCTAssertNil(LiveOperation(try snapshot(scope: "execute", rewind: true), action: .send, prompt: "replace"))
     }
 
     func testSparseOfflineSession() throws {
