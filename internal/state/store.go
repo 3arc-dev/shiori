@@ -1032,20 +1032,43 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 	return h, local, nil
 }
 
-func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
-	t, err := tx.get(id, projects)
-	if err == nil {
-		tx.applySharedHandoffs([]*domain.Thread{&t})
-		tx.applySubagentLinks([]*domain.Thread{&t})
+// ReadThread resolves a session reference and returns its detail and projects
+// using the same active IDs for resolution and display.
+func (tx *Tx) ReadThread(ref string) (domain.Thread, []domain.Project, error) {
+	lookup, err := tx.lookupThread(ref)
+	if err != nil {
+		return domain.Thread{}, nil, err
 	}
+	projects, err := tx.Projects()
+	if err != nil {
+		return domain.Thread{}, nil, err
+	}
+	t, err := tx.getThread(lookup, projects)
+	return t, projects, err
+}
+
+func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
+	return tx.getThread(threadLookup{id: id}, projects)
+}
+
+func (tx *Tx) getThread(lookup threadLookup, projects []domain.Project) (domain.Thread, error) {
+	t, err := tx.get(lookup.id, projects)
 	if err != nil {
 		return t, err
 	}
-	if ids, shortErr := tx.activeThreadIDs(); shortErr == nil {
-		prefixes := tx.store.uniquePrefixes()
-		t.OwnerPrefix = prefixes[t.OwnerMachineID]
-		t.ShortID = tx.shortIDs(ids, prefixes)[t.ID]
+	tx.applySharedHandoffs([]*domain.Thread{&t})
+	tx.applySubagentLinks([]*domain.Thread{&t})
+	if lookup.active == nil {
+		lookup.active, err = tx.activeThreadIDSet()
+		if err != nil {
+			return t, nil
+		}
 	}
+	if lookup.prefixes == nil {
+		lookup.prefixes = tx.store.uniquePrefixes()
+	}
+	t.OwnerPrefix = lookup.prefixes[t.OwnerMachineID]
+	t.ShortID = tx.shortID(lookup)
 	return t, nil
 }
 

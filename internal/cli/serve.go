@@ -868,15 +868,7 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 				}
 			} else {
 				err = read(func(tx *state.Tx) error {
-					resolvedID, resolveErr := tx.ResolveThreadID(p.ID)
-					if resolveErr != nil {
-						return resolveErr
-					}
-					projects, err = tx.Projects()
-					if err != nil {
-						return err
-					}
-					detail.Thread, err = tx.Get(resolvedID, projects)
+					detail.Thread, projects, err = tx.ReadThread(p.ID)
 					detail.DraftGeneration = detail.Thread.DraftGeneration
 					return err
 				})

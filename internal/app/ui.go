@@ -1185,7 +1185,7 @@ func (u *UI) AnswerFrom(ctx context.Context, id, turnID, requestID, optionID, de
 
 func (u *UI) ReadThread(ref string) (domain.Thread, uint64, []domain.Project, error) {
 	// Lock the candidate before entering the store, in the same order as saveOutput.
-	// Only ResolveThreadID can decide whether the reference is unique across all sessions.
+	// Only the store can decide whether the reference is unique across all sessions.
 	candidate := domain.NormalizeThreadRef(ref)
 	u.mu.Lock()
 	job := u.active[candidate]
@@ -1208,22 +1208,12 @@ func (u *UI) ReadThread(ref string) (domain.Thread, uint64, []domain.Project, er
 	var t domain.Thread
 	var projects []domain.Project
 	err := u.store.Read(func(tx *state.Tx) error {
-		id, err := tx.ResolveThreadID(ref)
+		var err error
+		t, projects, err = tx.ReadThread(ref)
 		for _, diagnostic := range tx.Diagnostics {
 			u.warn(diagnostic)
 		}
-		if err != nil {
-			return err
-		}
-		projects, err = tx.Projects()
-		if err != nil {
-			return err
-		}
-		t, err = tx.Get(id, projects)
-		if err != nil {
-			return err
-		}
-		if job != nil && id == candidate {
+		if err == nil && job != nil && t.ID == candidate {
 			t, err = tx.WithPending(t, job.started.Run.TurnID, job.pending)
 		}
 		return err
