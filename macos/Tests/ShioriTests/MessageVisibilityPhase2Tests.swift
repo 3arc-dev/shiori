@@ -152,7 +152,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertLessThan(scroll.contentView.bounds.minY, end)
         let editor = try XCTUnwrap(allDescendants(of: PasteTextView.self, in: hosting).first)
         sendKey(window, "\t", 48)
-        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertTrue(waitForLayout { window.firstResponder === editor })
     }
 
     func testEnterSupersedesPendingOpenAndFocusMessages() throws {
@@ -838,6 +838,29 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         let visible = sidebar.documentVisibleRect
         XCTAssertGreaterThan(visible.minY, visible.height / 2)
         try check(store, window, sidebar, document, visible)
+    }
+
+    func testSidebarSearchAppliesOnReturnAndClearsEdits() throws {
+        try withOffscreenSidebarSelection { store, window, _, _, _ in
+            store.searchFocusTrigger += 1
+            XCTAssertTrue(waitForLayout { (window.firstResponder as? NSTextView)?.isFieldEditor == true })
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            sendKey(window, "s", 1)
+            XCTAssertEqual(editor.string, "s")
+            XCTAssertEqual(store.searchQuery, "")
+            sendKey(window, "\r", 36)
+            XCTAssertEqual(store.searchQuery, "s")
+            sendKey(window, "e", 14)
+            XCTAssertEqual(store.searchQuery, "s")
+            sendKey(window, "\u{1b}", 53)
+            XCTAssertEqual(editor.string, "")
+            XCTAssertEqual(store.searchQuery, "")
+            sendKey(window, "s", 1)
+            sendKey(window, "\r", 36)
+            XCTAssertEqual(store.searchQuery, "s")
+            store.searchQuery = ""
+            XCTAssertTrue(waitForLayout { editor.string.isEmpty })
+        }
     }
 
     func testTabRevealsOffscreenSidebarSelection() throws {

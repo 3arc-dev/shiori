@@ -82,7 +82,7 @@ The part before the dot identifies the context. Session keys follow the prefix. 
 | Ctrl+D / Ctrl+U | Move down / up about half a screen in the session list or conversation |
 | g then g / Shift+G | Jump to the start / end of the focused session list or conversation |
 | i | Return from the conversation to the prompt |
-| Command+F | Search |
+| Command+F | Focus sidebar search. Press Return to apply the filter. |
 | Enter | Send the prompt |
 | ↑ / ↓ | Browse previous prompts from an empty composer. Typing or editing pauses history until you clear the text. |
 | Shift+Enter | Insert a newline |
@@ -98,7 +98,7 @@ Create a project to keep its working directory and additional directories togeth
 
 **New Draft** (Command+N, Ctrl+B then n, or the project’s + button) focuses the prompt immediately. The header shows the machine, working directory, and Git branch when available. Start with the current machine, directory, and model or choose another destination in the header. Changing machines for an existing conversation opens the handoff flow. An empty draft in the same directory on the same machine can be reused. **Keep Draft** reserves a draft in the sidebar even if you clear its contents later.
 
-Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID. On macOS, press Ctrl+B then Space, paste a full session UUID without `#:`, and press Return to jump to that session. If no session ID matches, Shiori still searches titles for the UUID.
+Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID. On macOS, press Ctrl+B then Space to open the search panel. Type a query or paste a full session UUID without `#:`. Press Return to search, then Return again to open the highlighted session. If no session ID matches, Shiori still searches titles for the UUID.
 
 Click the session number beside the title to copy a reference such as `#:7a`. On Mac and iPhone, a reference in a prompt or reply opens the session when it matches exactly one displayed ID. In `Fix #123 in #:123`, only `#:123` opens a session. Older references containing letters, such as `#7a`, still work.
 

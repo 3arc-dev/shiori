@@ -1,5 +1,6 @@
 import AppKit
-import ShioriCore
+@testable import ShioriCore
+import SwiftUI
 import XCTest
 @testable import ShioriApp
 
@@ -171,6 +172,50 @@ final class SessionShortcutTests: XCTestCase {
             XCTAssertEqual(store.groupedThreads.flatMap(\.threads).map(\.id), ["abc123"], term)
             XCTAssertEqual(SessionSearchResult.matching(term, threads: store.threads, projects: store.projects).map(\.id), ["abc123"], term)
         }
+    }
+
+    @MainActor
+    func testSessionSearchSubmitsBeforeOpeningResult() throws {
+        _ = NSApplication.shared
+        var selected: String?
+        let view = SessionSearchView(threads: [
+            makeThread(id: "ab12", title: "Update release notes", cwd: "/tmp/Example"),
+            makeThread(id: "cd34", title: "Review sidebar navigation", cwd: "/tmp/Example"),
+        ], projects: [], onSelect: { selected = $0 }, onCancel: {})
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 420),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        window.layoutIfNeeded()
+        func searchField(in view: NSView) -> FocusableSearchTextField? {
+            if let field = view as? FocusableSearchTextField { return field }
+            return view.subviews.lazy.compactMap { searchField(in: $0) }.first
+        }
+        let field = try XCTUnwrap(searchField(in: host))
+        let coordinator = try XCTUnwrap(field.delegate as? PopoverSearchField.Coordinator)
+        field.stringValue = "sidebar"
+        coordinator.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        func submit(repeating: Bool = false) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: repeating, keyCode: 36)!
+            XCTAssertTrue(coordinator.handleKeyDown(event))
+            host.layoutSubtreeIfNeeded()
+        }
+        submit()
+        XCTAssertNil(selected)
+        submit(repeating: true)
+        XCTAssertNil(selected)
+        submit()
+        XCTAssertEqual(selected, "cd34")
+    }
+
+    func testSearchUsesCurrentProjectNameForWorktree() {
+        let project = ProjectItem(id: "p1", name: "Marigold", cwd: "/tmp/repo")
+        var thread = makeThread(id: "ab12", title: "Review", cwd: "/tmp/repo-wt")
+        thread.project = ProjectRef(id: project.id, name: "Old")
+        let results = SessionSearchResult.matching("Marigold", threads: [thread], projects: [project])
+        XCTAssertEqual(results.map(\.project), ["Marigold"])
     }
 
     func testSearchPrefersBareFullUUIDOverTitleMatch() {

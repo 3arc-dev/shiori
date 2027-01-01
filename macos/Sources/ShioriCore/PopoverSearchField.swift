@@ -83,17 +83,7 @@ public struct PopoverSearchField: NSViewRepresentable {
             guard let field, let coordinator, let window = field.window, event.window === window,
                   let editor = field.currentEditor() as? NSTextView, window.firstResponder === editor,
                   !editor.hasMarkedText() else { return event }
-            let parent = coordinator.parent
-            switch Keymap.current.action("picker", KeyStroke(event)) {
-            case "next",
-                 "nextSession" where parent.tabMovesSelection: parent.onMoveDown()
-            case "previous",
-                 "previousSession" where parent.tabMovesSelection: parent.onMoveUp()
-            case "select": parent.onSubmit()
-            case "cancel": parent.onCancel()
-            default: return event
-            }
-            return nil
+            return coordinator.handleKeyDown(event) ? nil : event
         }
         field.onFocusChange = onFocusChange
         field.placeholderString = placeholder
@@ -143,6 +133,21 @@ public struct PopoverSearchField: NSViewRepresentable {
         init(_ parent: PopoverSearchField) {
             self.parent = parent
             self.lastKnownText = parent.text
+        }
+
+        @MainActor
+        func handleKeyDown(_ event: NSEvent) -> Bool {
+            switch Keymap.current.action("picker", KeyStroke(event)) {
+            case "next",
+                 "nextSession" where parent.tabMovesSelection: parent.onMoveDown()
+            case "previous",
+                 "previousSession" where parent.tabMovesSelection: parent.onMoveUp()
+            case "select":
+                if !event.isARepeat { parent.onSubmit() }
+            case "cancel": parent.onCancel()
+            default: return false
+            }
+            return true
         }
 
         public func controlTextDidChange(_ obj: Notification) {

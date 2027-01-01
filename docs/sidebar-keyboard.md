@@ -32,4 +32,7 @@ The outline tracks the keyboard cursor. The filled row marks the open session.
   These controls are disabled during search.
   For an existing custom keymap, add `sidebar.collapseAll shift+h` and
   `sidebar.expandAll shift+l` or choose other keys.
-- Press / to search sessions or i to focus the current editable prompt.
+- Press / to open the session search panel. Type a query and press Enter to
+  search. Press Enter again to open the highlighted session.
+- Press Command+F to filter the sidebar. Type a query and press Enter to apply it.
+- Press i to focus the current editable prompt.

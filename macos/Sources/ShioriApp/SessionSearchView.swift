@@ -32,19 +32,20 @@ struct SessionSearchView: View {
 
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
+    @State private var draft = ""
     @State private var query = ""
+    @State private var results: [SessionSearchResult] = []
     @State private var highlightedID: String?
 
     @State private var queryFocused = false
 
     var body: some View {
-        let results = SessionSearchResult.matching(query, threads: threads, projects: projects)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
                 PopoverSearchField(
-                    text: $query,
+                    text: $draft,
                     placeholder: UIString.searchPlaceholder.text(language),
                     focusTrigger: 0,
                     tabMovesSelection: true,
@@ -52,7 +53,10 @@ struct SessionSearchView: View {
                     onMoveDown: { moveHighlight(in: results, by: 1) },
                     onMoveUp: { moveHighlight(in: results, by: -1) },
                     onSubmit: {
-                        if let highlightedID, results.contains(where: { $0.id == highlightedID }) {
+                        if draft != query {
+                            query = draft
+                            refreshResults(resetHighlight: true)
+                        } else if let highlightedID {
                             onSelect(highlightedID)
                         }
                     },
@@ -128,17 +132,18 @@ struct SessionSearchView: View {
         .shadow(color: .black.opacity(0.22), radius: 20, y: 8)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(UIString.searchSessions.text(language)))
-        .onAppear { resetHighlight(in: results) }
-        .onChange(of: query) { resetHighlight(in: results) }
-        .onChange(of: results.map(\.id)) { _, ids in
-            if let highlightedID, !ids.contains(highlightedID) {
-                self.highlightedID = nil
-            }
-        }
+        .onAppear { refreshResults(resetHighlight: true) }
+        .onChange(of: threads) { refreshResults() }
+        .onChange(of: projects) { refreshResults() }
     }
 
-    private func resetHighlight(in results: [SessionSearchResult]) {
-        highlightedID = SessionQuery(query).idPrefix != nil && results.count > 1 ? nil : results.first?.id
+    private func refreshResults(resetHighlight: Bool = false) {
+        results = SessionSearchResult.matching(query, threads: threads, projects: projects)
+        if resetHighlight {
+            highlightedID = SessionQuery(query).idPrefix != nil && results.count > 1 ? nil : results.first?.id
+        } else if let highlightedID, !results.contains(where: { $0.id == highlightedID }) {
+            self.highlightedID = nil
+        }
     }
 
     private func moveHighlight(in results: [SessionSearchResult], by delta: Int) {
