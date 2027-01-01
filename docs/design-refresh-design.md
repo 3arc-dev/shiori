@@ -100,7 +100,7 @@ Keep quick actions limited to the existing typed `allow_once` and `reject_once` 
 | --- | --- | --- |
 | Session list | Outline around the scrolling list below the filter, even when selection is offscreen. | Plain ↑ / ↓ moves between visible sessions and keeps list focus. |
 | Sidebar filter (⌘F) | Outline and caret in the search field. The selected session retains its fill. | Text edits the filter. The list does not consume arrows. |
-| [Session switcher](../macos/Sources/ShioriApp/SessionSearchView.swift) (prefix → Space) | Focused query field and a separate highlight for the candidate. Hide the underlying focus ring. | Arrows change the candidate. Return opens it. Cancel returns to the previous receiver if still available. |
+| [Session switcher](../macos/Sources/ShioriApp/SessionSearchView.swift) (prefix → Space) | Focused query field and a separate highlight for the candidate. Hide the underlying focus ring. | Return applies edits. Arrows change the candidate. Return again opens it. Cancel returns to the previous receiver if still available. |
 | [Composer](../macos/Sources/ShioriApp/PromptEditor.swift) | Outline on the editor while its AppKit text view is first responder, including when empty. | Preserve native editing, IME composition, skill completion and empty-prompt history. A focused toolbar control gets its own ring instead. |
 
 Drive the list and filter from their existing SwiftUI focus state and the editor from actual first-responder changes. A focus request, selection update or polling refresh is insufficient evidence of focus. Preserve the configurable prefix and [current shortcuts](desktop.md#keyboard-shortcuts).

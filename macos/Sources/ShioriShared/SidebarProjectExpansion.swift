@@ -174,11 +174,12 @@ public struct SidebarThreadFamily: Identifiable, Equatable, Sendable {
     public var allThreads: [ThreadItem] { [thread] + children }
 }
 
-public struct SessionQuery {
+public final class SessionQuery {
     private let ownerPrefix: String?
     public let idPrefix: String?
     private let terms: [String]
     private let projectNames: [String: String]
+    private var directories: [String: (name: String?, lastComponent: String)] = [:]
 
     public init(_ query: String, projects: [ProjectItem] = []) {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -192,7 +193,13 @@ public struct SessionQuery {
     }
 
     public func projectName(for thread: ThreadItem) -> String {
-        projectNames[thread.normalizedCwd] ?? thread.project?.name ?? URL(fileURLWithPath: thread.cwd).lastPathComponent
+        let cwd = thread.cwd
+        if let directory = directories[cwd] {
+            return directory.name ?? thread.project?.name ?? directory.lastComponent
+        }
+        let directory = (name: projectNames[thread.normalizedCwd], lastComponent: URL(fileURLWithPath: cwd).lastPathComponent)
+        directories[cwd] = directory
+        return directory.name ?? thread.project?.name ?? directory.lastComponent
     }
 
     public func matches(_ thread: ThreadItem) -> Bool {

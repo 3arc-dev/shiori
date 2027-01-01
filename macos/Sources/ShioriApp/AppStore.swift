@@ -783,13 +783,13 @@ final class AppStore {
         var map: [String: [SidebarThreadFamily]] = [:]
         var rawCwdByNorm: [String: String] = [:]
         var ungroupedOrder: [String] = []
-        let projectNormCwds = Set(projects.map { normalizeDirectoryPath($0.cwd) })
+        let projectPaths = projects.map { normalizeDirectoryPath($0.cwd) }
+        let pathByID = Dictionary(zip(projects.map(\.id), projectPaths), uniquingKeysWith: { first, _ in first })
+        let projectNormCwds = Set(projectPaths)
 
         for family in families {
             let thread = family.thread
-            let norm = thread.project.flatMap { ref in
-                projects.first(where: { $0.id == ref.id }).map { normalizeDirectoryPath($0.cwd) }
-            } ?? thread.normalizedCwd
+            let norm = thread.project.flatMap { pathByID[$0.id] } ?? thread.normalizedCwd
             if map[norm] == nil {
                 map[norm] = []
                 rawCwdByNorm[norm] = thread.cwd
@@ -806,8 +806,7 @@ final class AppStore {
         }
 
         var result: [ProjectGroup] = []
-        for project in projects {
-            let norm = normalizeDirectoryPath(project.cwd)
+        for (project, norm) in zip(projects, projectPaths) {
             let items = orderedFamilies(in: norm)
             if !query.isEmpty && items.isEmpty && !project.name.lowercased().contains(query) && !project.cwd.lowercased().contains(query) {
                 continue
