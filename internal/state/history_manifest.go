@@ -94,10 +94,10 @@ func (tx *Tx) serveReceipt(stamp batchStamp, seq uint64) bool {
 
 // Check actual logical bytes before advertising or sending a virtual receipt.
 // A snapshot taken before the terminal append can encounter a concurrent rename.
-func (tx *Tx) verifiedBatch(ctx context.Context, f *os.File, owner string, seq uint64) (BatchInfo, error) {
+func (tx *Tx) verifiedBatch(ctx context.Context, f *os.File, owner string, seq uint64, reader *historyBatchReader) (BatchInfo, error) {
 	info := BatchInfo{Sequence: seq}
 	digest := sha256.New()
-	n, err := copyHistoryBatch(ctx, f, digest, MaxBatchSize)
+	n, err := reader.copy(ctx, f, digest, MaxBatchSize)
 	info.Length = uint64(n)
 	if err != nil {
 		return info, err
@@ -164,13 +164,17 @@ func (s *Store) openBatch(owner string, seq uint64) (*os.File, error) {
 }
 
 func (tx *Tx) inspectBatch(ctx context.Context, owner string, seq uint64) (BatchInfo, error) {
+	return tx.inspectBatchWith(ctx, owner, seq, new(historyBatchReader))
+}
+
+func (tx *Tx) inspectBatchWith(ctx context.Context, owner string, seq uint64, reader *historyBatchReader) (BatchInfo, error) {
 	info := BatchInfo{Sequence: seq}
 	f, err := tx.store.openBatch(owner, seq)
 	if err != nil {
 		return info, err
 	}
 	defer f.Close()
-	return tx.verifiedBatch(ctx, f, owner, seq)
+	return tx.verifiedBatch(ctx, f, owner, seq, reader)
 }
 
 // The caller freezes both bounds on the first page. A sparse tail can only
@@ -242,12 +246,13 @@ func (s *Store) HistoryManifest(ctx context.Context, owner string, after, highWa
 	}
 	// Writers clone the replay maps. Check file bytes against this immutable
 	// prefix without delaying writers or device revocation while reading a page.
+	var reader historyBatchReader
 	add := func(seq uint64) bool {
 		if len(page.Batches)+len(page.ComparisonOnly) >= ManifestPageSize {
 			page.More = true
 			return false
 		}
-		info, err := snapshot.inspectBatch(ctx, owner, seq)
+		info, err := snapshot.inspectBatchWith(ctx, owner, seq, &reader)
 		if err != nil {
 			page.HighWater = min(page.HighWater, seq-1)
 			page.BlockedSequence = seq
@@ -348,7 +353,7 @@ func (s *Store) StreamBatch(ctx context.Context, owner string, seq uint64, send 
 	defer f.Close()
 	// Network writes must not hold a state lock. Check the exact bytes before
 	// sending any of them, including for a direct request without a manifest.
-	info, err := snapshot.verifiedBatch(ctx, f, owner, seq)
+	info, err := snapshot.verifiedBatch(ctx, f, owner, seq, new(historyBatchReader))
 	if err != nil {
 		return err
 	}
