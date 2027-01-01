@@ -422,6 +422,14 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 	truncated := mt.Truncated
 	mt.Truncated = true
 	size, err := mobileSize(mt)
+	if err == nil && size > mobileTurnLimit && len(mt.Events) > 0 {
+		// Additional explanations must never displace the pending commands or choices.
+		for _, permission := range mt.Events {
+			delete(permission, "approvalContext")
+		}
+		truncated = true
+		size, err = mobileSize(mt)
+	}
 	if err != nil || size > mobileTurnLimit {
 		return mobileTurn{}, fmt.Errorf("mobile turn metadata or pending permission exceeds limit: %v", err)
 	}

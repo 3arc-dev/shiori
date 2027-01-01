@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -53,6 +54,25 @@ func TestMobileOversizePermissionFails(t *testing.T) {
 	detail := threadDetails{Thread: domain.Thread{Status: "waiting_permission", Turns: []domain.Turn{{Events: []domain.Event{{"type": "permission", "requestId": "c762c3bb-b85a-449b-a8bd-97a9e43f6591", "title": strings.Repeat("x", mobileTurnLimit), "options": []any{}}}}}}}
 	if _, err := makeMobileDetails(detail); err == nil {
 		t.Fatal("expected an error for mandatory permission larger than the turn limit")
+	}
+}
+
+func TestMobileTurnBudgetDropsOptionalApprovalContext(t *testing.T) {
+	permission := domain.Event{
+		"type": "permission", "command": strings.Repeat("x", mobileTurnLimit-1024),
+		"options":         []any{map[string]any{"optionId": "complete-option", "name": "Allow"}},
+		"approvalContext": map[string]any{"justification": strings.Repeat("y", 2048)},
+	}
+	detail := threadDetails{Thread: domain.Thread{Status: "waiting_permission", Turns: []domain.Turn{{ID: "current", Events: []domain.Event{permission}}}}}
+	result, err := makeMobileDetails(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := result.Turns[0]
+	event := turn.Events[0]
+	if !turn.Truncated || !result.Truncated || event["approvalContext"] != nil ||
+		event["command"] != permission["command"] || !reflect.DeepEqual(event["options"], permission["options"]) {
+		t.Fatal("expected only the optional approval context to be omitted")
 	}
 }
 
