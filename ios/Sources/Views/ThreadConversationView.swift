@@ -183,6 +183,14 @@ private struct PromptOrigins: PreferenceKey {
 }
 
 private extension View {
+    @ViewBuilder func conversationScrollAnchor() -> some View {
+        if #available(iOS 18, *) {
+            defaultScrollAnchor(.bottom, for: .initialOffset)
+        } else {
+            defaultScrollAnchor(.bottom)
+        }
+    }
+
     func promptOrigin(_ index: Int) -> some View {
         background {
             GeometryReader { geometry in
@@ -195,9 +203,11 @@ private extension View {
 func mobilePromptTarget(in turns: [MobileTurn], origins: [Int: CGFloat], forward: Bool) -> String? {
     guard let first = origins.keys.min() else { return nil }
     // The last card is always mounted, even when intervening lazy rows are offscreen.
+    // Lazy paragraph heights can settle a few points away from the requested anchor.
+    let tolerance = CGFloat(ConversationScrollMetrics.nearBottomThreshold)
     var index = forward
-        ? (origins.filter { $0.value <= 1 }.keys.max() ?? max(0, first - 1)) + 1
-        : origins.filter { $0.value < -1 }.keys.max() ?? first - 1
+        ? (origins.filter { $0.value <= tolerance }.keys.max() ?? max(0, first - 1)) + 1
+        : origins.filter { $0.value < -tolerance }.keys.max() ?? first - 1
     while turns.indices.contains(index) {
         let id = turns[index].id
         if !id.hasPrefix("subagent-result-") { return id }
@@ -213,6 +223,7 @@ struct ThreadConversationView: View {
     let onFileLink: (FileLinkTarget) -> Void
     @EnvironmentObject private var store: AppStore
     @State private var bannerState = RunningBannerState()
+    @State private var jumpToEnd = false
     @State private var scrollTracker = ConversationScrollTracker()
     @State private var scrollTask: Task<Void, Never>?
 
@@ -307,6 +318,8 @@ struct ThreadConversationView: View {
                     Task { await store.select(id) }
                 })
             }
+            .conversationScrollAnchor()
+            .id(jumpToEnd)
             .onAppear {
                 guard scrollTracker.lastMetrics == nil else { return }
                 scrollTracker.reset()
@@ -338,7 +351,12 @@ struct ThreadConversationView: View {
         let latestTitle = store.language == .japanese ? "最新へ移動" : "Jump to Latest"
         func latest() {
             scrollTracker.jumpToLatest()
-            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(bottomID, anchor: .bottom) }
+            if down != nil {
+                // Start at the bottom again instead of jumping across unmeasured replies.
+                jumpToEnd.toggle()
+            } else {
+                proxy.scrollTo(bottomID, anchor: .bottom)
+            }
         }
 
         return VStack(spacing: 8) {

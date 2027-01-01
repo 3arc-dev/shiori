@@ -35,6 +35,7 @@ final class ThreadConversationTests: XCTestCase {
         ]).turns
         XCTAssertEqual(mobilePromptTarget(in: turns, origins: [0: 0, 3: 1200], forward: true), "second")
         XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: 0], forward: false), "first")
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: 7], forward: true), "last")
         XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: -50], forward: false), "second")
         XCTAssertNil(mobilePromptTarget(in: turns, origins: [0: 22], forward: false))
         XCTAssertNil(mobilePromptTarget(in: turns, origins: [3: 0], forward: true))
