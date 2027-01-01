@@ -10,13 +10,10 @@ struct InboxView: View {
     @State private var showingSettings = false
     @State private var showingNew = false
 
-    private var filtered: [ThreadItem] {
-        store.threads.filter { InboxFilter.matches($0, query: searchQuery, projectID: projectID, scope: scope) }
-    }
     var body: some View {
         let language = store.language
         let japanese = language == .japanese
-        let sortedThreads = filtered.sorted { $0.updatedAt > $1.updatedAt }
+        let sections = store.inboxSections(for: InboxFilter(query: searchQuery, projectID: projectID, scope: scope))
         NavigationStack(path: Binding(get: { store.sessionPath }, set: { store.popSessions(to: $0.count) })) {
             List {
                 Section {
@@ -53,14 +50,12 @@ struct InboxView: View {
                 }
                 if scope == .active {
                     ForEach(InboxSection.allCases, id: \.self) { section in
-                        threadSection(section.label(language), sortedThreads.filter {
-                            InboxSection(status: $0.status, errorConfirmed: store.isErrorConfirmed($0)) == section
-                        })
+                        threadSection(section.label(language), sections.active[section] ?? [])
                     }
                 } else {
-                    threadSection(UIString.archiveTitle.text(language), sortedThreads)
+                    threadSection(UIString.archiveTitle.text(language), sections.archived)
                 }
-                if sortedThreads.isEmpty {
+                if sections.isEmpty {
                     Section {
                         Text(scope == .archived
                              ? (japanese ? "アーカイブ済みのセッションはありません" : "No archived sessions")

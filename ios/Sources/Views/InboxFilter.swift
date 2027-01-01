@@ -31,22 +31,43 @@ enum InboxSection: String, CaseIterable {
     }
 }
 
-enum InboxFilter {
-    static func matches(_ thread: ThreadItem, query: String, projectID: String, scope: InboxScope) -> Bool {
-        switch scope {
-        case .active:
-            guard !thread.isArchived else { return false }
-        case .archived:
-            guard thread.isArchived else { return false }
-        }
-        if !projectID.isEmpty, thread.project?.id != projectID {
-            return false
-        }
+struct InboxFilter: Equatable {
+    let query: String
+    let projectID: String
+    let scope: InboxScope
+
+    struct Sections {
+        var active: [InboxSection: [ThreadItem]] = [:]
+        var archived: [ThreadItem] = []
+        var isEmpty: Bool { active.isEmpty && archived.isEmpty }
+    }
+
+    func sections(in threads: [ThreadItem], isErrorConfirmed: (ThreadItem) -> Bool) -> Sections {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return true }
-        if !term.hasPrefix("#") && (thread.displayShortId.localizedCaseInsensitiveContains(term)
-            || thread.id.localizedCaseInsensitiveContains(term)) { return true }
-        return SessionQuery(term).matches(thread)
+        let search = term.isEmpty ? nil : SessionQuery(term)
+        func matches(_ thread: ThreadItem) -> Bool {
+            guard thread.isArchived == (scope == .archived),
+                  projectID.isEmpty || thread.project?.id == projectID else { return false }
+            guard let search else { return true }
+            if !term.hasPrefix("#") && (thread.displayShortId.localizedCaseInsensitiveContains(term)
+                || thread.id.localizedCaseInsensitiveContains(term)) { return true }
+            return search.matches(thread)
+        }
+
+        var result = Sections()
+        for thread in threads where matches(thread) {
+            if scope == .archived {
+                result.archived.append(thread)
+            } else {
+                let section = InboxSection(status: thread.status, errorConfirmed: isErrorConfirmed(thread))
+                result.active[section, default: []].append(thread)
+            }
+        }
+        for section in InboxSection.allCases {
+            result.active[section]?.sort { $0.updatedAt > $1.updatedAt }
+        }
+        result.archived.sort { $0.updatedAt > $1.updatedAt }
+        return result
     }
 
     static func runningSummary(for thread: ThreadItem) -> String? {
