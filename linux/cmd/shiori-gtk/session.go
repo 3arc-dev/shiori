@@ -16,6 +16,8 @@ import (
 // List and detail share the same wire fields. Only a detail has turns and an
 // editable draft. Keep the server's optional capabilities distinct from false.
 type session struct {
+	liveTurns map[string]liveTurn
+	gapBefore string
 	domain.Thread
 	OwnerDisplayName                             string
 	Project                                      *domain.ProjectRef

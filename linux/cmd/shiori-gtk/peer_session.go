@@ -173,6 +173,9 @@ func (p peerPage) targetSession(target peerTarget, scope, id, note string) {
 				card := request.card()
 				content.Append(card)
 				for _, option := range request.Options {
+					if !request.permits(option) {
+						continue
+					}
 					choice := option.label()
 					choose := button(tr("Choose…"), func() {
 						message := identity + tr("\nTurn ID: ") + session.TurnID + "\n" + request.description() + tr("\nAnswer: ") + choice

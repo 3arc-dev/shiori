@@ -177,11 +177,18 @@ func makeRunningBannerModel(for detail: MobileThreadDetails) -> MobileRunningBan
 struct ThreadConversationView: View {
     let detail: MobileThreadDetails
     let previous: AppStore.PreviousSession?
+    let allowRewind: Bool
     let onFileLink: (FileLinkTarget) -> Void
     @EnvironmentObject private var store: AppStore
     @State private var bannerState = RunningBannerState()
     @State private var scrollTracker = ConversationScrollTracker()
     @State private var scrollTask: Task<Void, Never>?
+
+    private var rewind: AppStore.OwnerPrompt? {
+        guard allowRewind, previous == nil, detail.thread.rewindTurnId == nil,
+              store.selectedID == detail.thread.id else { return nil }
+        return store.rewindAction
+    }
 
     private let bottomID = "mobile-conversation-bottom"
     private let contentSpace = "mobile-conversation-content"
@@ -221,13 +228,13 @@ struct ThreadConversationView: View {
                     }
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(turns.dropLast()) { turn in
-                            MobileTurnCardView(turn: turn, cwd: detail.thread.cwd, provider: detail.thread.provider, onFileLink: onFileLink)
+                            MobileTurnCardView(turn: turn, cwd: detail.thread.cwd, provider: detail.thread.provider, rewind: rewind, onFileLink: onFileLink)
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 16) {
                         if let lastTurn = turns.last {
-                            MobileTurnCardView(turn: lastTurn, cwd: detail.thread.cwd, provider: detail.thread.provider, onFileLink: onFileLink)
+                            MobileTurnCardView(turn: lastTurn, cwd: detail.thread.cwd, provider: detail.thread.provider, rewind: rewind, onFileLink: onFileLink)
                                 .id(lastTurn.id)
                         }
                         if let runningBanner {
@@ -313,9 +320,12 @@ struct ThreadConversationView: View {
 
 private struct MobileTurnCardView: View {
     @Environment(\.messageThreadLinks) private var threadLinks
+    @EnvironmentObject private var store: AppStore
+    @State private var confirming: AppStore.OwnerPrompt?
     let turn: MobileTurn
     let cwd: String
     let provider: ProviderKind
+    let rewind: AppStore.OwnerPrompt?
     let onFileLink: (FileLinkTarget) -> Void
     @State private var isThoughtExpanded = false
     @State private var isToolsExpanded = false
@@ -338,10 +348,28 @@ private struct MobileTurnCardView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 TurnAttachmentsSummaryView(attachments: turn.attachments)
-                if let sentAt = parseISO8601Date(turn.sentAt) {
-                    Text(UILanguage.stored().timestamp(sentAt, date: .omitted, time: .shortened))
-                        .font(.caption2).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                HStack {
+                    if let rewind {
+                        Button(UIString.rewindToHere.text(store.language), systemImage: "arrow.uturn.backward") {
+                            confirming = rewind
+                        }
+                        .font(.caption)
+                        .disabled(store.busy || store.connection != .online)
+                        .confirmationDialog(UIString.rewindToHere.text(store.language),
+                                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                                            presenting: confirming) { expected in
+                            Button(UIString.rewindToHere.text(store.language)) {
+                                Task { await store.changeRewind(expected, target: turn.id) }
+                            }
+                        } message: { _ in
+                            Text("Sending a replacement will remove this turn and later turns from the session. Files will not be restored.")
+                        }
+                    }
+                    Spacer()
+                    if let sentAt = parseISO8601Date(turn.sentAt) {
+                        Text(UILanguage.stored().timestamp(sentAt, date: .omitted, time: .shortened))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
             }
             .padding(10)

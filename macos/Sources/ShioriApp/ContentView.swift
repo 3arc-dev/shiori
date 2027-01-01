@@ -1702,7 +1702,9 @@ struct ContentView: View {
                     }
                 }
             } else if let id = store.selectedThreadId {
-                if let thread = store.selectedThread, thread.id == id {
+                if let replica = store.selectedThread, replica.id == id {
+                    let control = store.liveControl(for: replica)
+                    let thread = control?.display(replica) ?? replica
                     VStack(spacing: 0) {
                         threadHeader(thread)
                         if thread.displayStatus == .outcomeUnknown {
@@ -1737,11 +1739,7 @@ struct ContentView: View {
                         conversationView(thread)
                             .onChange(of: previousFieldTrigger) {
                                 guard canRun(.messages) else { return }
-                                if thread.readOnly || thread.isArchived {
-                                    editorFocus = .messages
-                                } else {
-                                    focusSettings(backwards: true, thread: thread, compact: compactEditor)
-                                }
+                                focusSettings(backwards: true, thread: thread, compact: compactEditor)
                             }
                             .overlay {
                                 KeyboardFocusRing(focused: editorFocus == .messages, surface: palette?[0] ?? .textBackgroundColor)
@@ -1760,22 +1758,21 @@ struct ContentView: View {
                             .onChange(of: thread.rewindTurnId) {
                                 scrollCoalescer.saved[thread.id] = nil
                             }
-                        if thread.readOnly || thread.isArchived {
-                            Divider()
-                            if let live = store.liveControl(for: thread) {
-                                LiveSessionPanel(store: store, control: live, synced: thread.turns, language: language) {
-                                    editorFocus = .messages
-                                }
-                                    .id(live.journal.ref)
-                            } else {
-                                threadAccessBar(thread)
-                            }
+                        if !thread.readOnly && !thread.isArchived || control != nil {
+                            editorView(thread, compact: compactEditor, live: control)
+                                .layoutPriority(1)
                         } else {
-                            editorView(thread, compact: compactEditor)
-                            .layoutPriority(1)
+                            Divider()
+                            threadAccessBar(thread)
                         }
                     }
-                    .onChange(of: visibleReadPosition(for: thread), initial: true) { _, position in
+                    .background {
+                        if let control {
+                            LiveObservation(store: store, control: control, knownTurnId: replica.turns.last?.id)
+                                .id(control.journal.ref)
+                        }
+                    }
+                    .onChange(of: visibleReadPosition(for: replica), initial: true) { _, position in
                         if let position { store.markThreadRead(position) }
                     }
                 } else {
@@ -1950,7 +1947,7 @@ struct ContentView: View {
         let latestTurnID = thread.turns.last?.id
         let bottomID = latestTurnID ?? "conversation-bottom"
         let rowIDs = thread.turns.isEmpty ? [bottomID] : thread.turns.map(\.id)
-        let position = ThreadReadPosition(thread)
+        let position = ThreadReadPosition(store.selectedThread ?? thread)
         if outgoing == nil && thread.turns.isEmpty && linkRows.isEmpty && !hasSharedLinks && !thread.readOnly && !thread.isArchived {
             ContentUnavailableView(
                 UIString.startConversation.text(language),
@@ -2024,7 +2021,7 @@ struct ContentView: View {
                                     if !thread.turns.isEmpty {
                                         conversationTurn(thread, index: index, turn: thread.turns[index])
                                     }
-                                    if isTail, thread.desktopStatus == .run(.running) {
+                                    if isTail, store.sessionStatus(thread) == .run(.running) {
                                         RunningStatusBanner(thread: thread)
                                     }
 
@@ -2188,14 +2185,17 @@ struct ContentView: View {
             }
             .padding(.vertical, 2)
         }
+        if let notice = turn.liveConversationNotice {
+            Label(notice, systemImage: "info.circle").foregroundStyle(.secondary).shioriFont(.caption)
+        }
         TurnCardView(
             turn: turn, cwd: thread.cwd, provider: thread.provider,
-            hasLiveTail: thread.desktopStatus == .run(.running) && index == thread.turns.count - 1,
-            readOnly: thread.readOnly,
+            hasLiveTail: store.sessionStatus(thread) == .run(.running) && index == thread.turns.count - 1,
+            readOnly: thread.readOnly && !(turn.id == thread.currentTurnId && store.sessionStatus(thread) != nil),
             subagentLinks: (thread.subagentTo ?? []).filter { $0.parentTurnId == turn.id },
             subagentThreads: store.threads,
             onOpenSubagent: { store.selectThread($0, focusPrompt: false) },
-            onRewind: thread.canRewind && !store.isSending && !store.isSelectingThread ? {
+            onRewind: store.canRewindSelection(thread) && !store.isSending && !store.isSelectingThread ? {
                 Task { await store.changeRewind(in: thread, to: turn.id) }
             } : nil,
             onFork: thread.readOnly || thread.isArchived ? nil : {
@@ -2308,12 +2308,18 @@ struct ContentView: View {
                             }
                         }
                     }
-                    if thread.readOnly {
+                    if let live = store.liveControl(for: thread), live.session?.online != true {
+                        let checking = live.session == nil && !live.unavailable
+                        Text(checking ? (language.resolved() == .japanese ? "照会中" : "Checking") :
+                                String(format: UIString.statusAtSync.text(language), thread.displayStatus.label(language)))
+                            .shioriFont(.caption).foregroundStyle(.secondary)
+                        if !checking { Image(systemName: "wifi.slash").help(language.liveProblem("offline")) }
+                    } else if thread.readOnly && store.liveControl(for: thread)?.session?.promptAction == nil {
                         Image(systemName: "lock")
                             .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
                             .accessibilityLabel(UIString.readOnly.text(language))
                     }
-                    if !thread.isArchived, let status = thread.desktopStatus {
+                    if !thread.isArchived, let status = store.sessionStatus(thread) {
                         LocalizedStatusBadge(status: status, error: thread.resolvedErrorKind)
                             .fixedSize()
                     }
@@ -2641,6 +2647,8 @@ struct ContentView: View {
     }
 
     private func availableSettings(_ thread: ThreadItem) -> [Setting] {
+        if thread.readOnly { return store.liveControl(for: thread)?.canEditModel == true ? [.model] : [] }
+        if thread.isArchived { return [] }
         guard !thread.status.isActive, !store.isSending else { return [] }
         let caps = providerUICapabilities(for: store.activeEditorProvider, selectedModelOrBase: store.draftModel,
                                           catalog: store.modelCatalog)
@@ -2677,7 +2685,7 @@ struct ContentView: View {
         rewindDeadline = nil
         let action = press.binding("messages")
         if action == "rewind", press.phase == .down,
-           let deadline, ContinuousClock.now <= deadline, thread.canRewind {
+           let deadline, ContinuousClock.now <= deadline, store.canRewindSelection(thread) {
             rewindTrigger += 1
             store.focusPromptTrigger += 1
             return .handled
@@ -2686,9 +2694,7 @@ struct ContentView: View {
         waitingForG = false
         if action == "sidebar" {
             if KeyStroke(press.key, press.modifiers) == KeyStroke(.tab, .shift) && !canTraverseSidebar {
-                if !thread.readOnly && !thread.isArchived {
-                    focusSettings(backwards: true, thread: thread, compact: compact)
-                }
+                focusSettings(backwards: true, thread: thread, compact: compact)
             } else {
                 runSessionShortcut(.sidebar)
             }
@@ -2698,7 +2704,7 @@ struct ContentView: View {
             runSessionShortcut(.sidebar)
             return .handled
         }
-        if !thread.readOnly && !thread.isArchived {
+        if !thread.isArchived {
             if action == "settings" {
                 focusSettings(backwards: true, thread: thread, compact: compact)
                 return .handled
@@ -2736,10 +2742,10 @@ struct ContentView: View {
         return .handled
     }
 
-    private func editorView(_ thread: ThreadItem, compact: Bool) -> some View {
-        let canEditOptions = !thread.status.isActive && !store.isSending
-        let activeProvider = store.activeEditorProvider
-        let lowQuota = store.editorLowQuota
+    private func editorView(_ thread: ThreadItem, compact: Bool, live: LiveControl?) -> some View {
+        let canEditOptions = live?.canEditModel ?? (!thread.status.isActive && !store.isSending)
+        let activeProvider = live == nil ? store.activeEditorProvider : thread.provider
+        let lowQuota = live == nil ? store.editorLowQuota : nil
         let permissionMode = PermissionMode.displayed(stored: store.remoteDraft?.mode ?? thread.permissionMode, provider: activeProvider)
         let caps = providerUICapabilities(
             for: activeProvider,
@@ -2748,8 +2754,15 @@ struct ContentView: View {
         )
 
         let controls = VStack(alignment: .leading, spacing: 10) {
-            PermissionRequestsView(store: store, showsHeading: false)
-            if let queued = thread.queuedMessages, !queued.isEmpty {
+            if let live {
+                LiveNotices(store: store, control: live, language: language)
+                if let count = live.session?.queuedCount, count > 0 {
+                    Text(String(format: UIString.queuedCount.text(language), Int64(count))).shioriFont(.caption)
+                }
+            } else {
+                PermissionRequestsView(store: store, showsHeading: false)
+            }
+            if live == nil, let queued = thread.queuedMessages, !queued.isEmpty {
                 QueuedMessagesView(thread: thread, messages: queued, store: store, compact: compact)
             }
 
@@ -2760,7 +2773,7 @@ struct ContentView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if let error = store.modelsError {
+            if live == nil, let error = store.modelsError {
                 Label(error, systemImage: "exclamationmark.circle")
                     .shioriFont(.caption)
                     .foregroundStyle(.orange)
@@ -2773,21 +2786,22 @@ struct ContentView: View {
                 } label: {
                     Label(UIString.undoRewind.text(language), systemImage: "arrow.uturn.backward")
                 }
-                .disabled(!thread.canChangeRewind || store.isSending || store.isSelectingThread)
+                .disabled(live.map { $0.locked || $0.session?.canUndoRewind != true } ?? (!thread.canChangeRewind || store.isSending || store.isSelectingThread))
             }
         }
 
         return VStack(alignment: .leading, spacing: 4) {
             let requests = store.inlinePermissionRequests
-            let count = requests.count
-            let warns = requests.contains { $0.danger?.warns == true }
+            let approvals = live?.session?.approvals ?? []
+            let count = live == nil ? requests.count : approvals.count
+            let warns = live == nil ? requests.contains { $0.danger?.warns == true } : approvals.contains { $0.danger?.warns == true }
             if count > 0 {
                 Label("\(UIString.contentApprovalRequired.text(language)) (\(count))", systemImage: warns ? "exclamationmark.triangle.fill" : "hand.raised.fill")
                     .shioriFont(.caption, weight: .semibold)
                     .foregroundStyle(warns ? Color.red : (palette.map { $0.mark(9, on: $0[1]) } ?? .orange))
                     .accessibilityAddTraits(.isHeader)
             }
-            permissionWarning(permissionMode)
+            if live == nil || live?.session?.online == true { permissionWarning(permissionMode) }
             if lowQuota == 0 { QuotaWarningLabel(remaining: 0) }
             // Keep a single set of controls so expanding a queue row can start scrolling without losing its state.
             ScrollView {
@@ -2798,58 +2812,61 @@ struct ContentView: View {
             .frame(maxHeight: editorControlsHeight)
             .id(thread.id)
 
-            PromptComposer(
-                store: store, thread: thread, language: language, compact: compact,
-                activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode,
-                rewindTrigger: rewindTrigger,
-                onEscape: {
-                    rewindDeadline = thread.canRewind ? .now + rewindInterval : nil
-                    editorFocus = .messages
-                },
-                onTab: { backwards in
-                    if backwards { editorFocus = .messages }
-                    else { focusSettings(backwards: false, thread: thread, compact: compact) }
-                }
-            ) {
-                ComposerModelPicker(store: store, language: language,
-                                    focusedField: editorFocus == .settings ? selectedSetting : nil,
-                                    openTrigger: openModelTrigger, disabled: !canEditOptions)
-                    .focusable()
-                    .focusEffectDisabled()
-                    .focused($editorFocus, equals: .settings)
-                    .onKeyPress { press in
-                        guard editorFocus == .settings else { return .ignored }
-                        let action = press.binding("options")
-                        if action == "nextField" || action == "previousField" {
-                            focusSettings(backwards: action == "previousField", thread: thread, compact: compact)
-                            return .handled
-                        }
-                        guard canEditOptions else { return .ignored }
-                        if action == "open" || (selectedSetting == .model && action == "next") {
-                            openModelTrigger += 1
-                            return .handled
-                        }
-                        guard action == "previous" || action == "next" else { return .ignored }
-                        let delta = action == "previous" ? -1 : 1
-                        if selectedSetting == .provider {
-                            let providers = ProviderKind.allCases.filter { !$0.isDisabled && store.sessionProviders.contains($0) }
-                            if let index = providers.firstIndex(of: store.draftProvider), providers.indices.contains(index + delta) {
-                                store.requestProviderChange(to: providers[index + delta])
-                            }
-                        } else if selectedSetting == .effort {
-                            let levels = (caps.allowsUnspecifiedEffort ? [nil] : []) + caps.availableEfforts.map(Optional.some)
-                            if let index = levels.firstIndex(of: store.draftEffort), levels.indices.contains(index + delta) {
-                                store.draftEffort = levels[index + delta]
-                                store.recordCurrentEditorModelSettings()
-                                store.scheduleDraftSave()
-                            }
-                        } else { return .ignored }
-                        return .handled
+            if live == nil || live?.session?.promptAction != nil || live?.session?.canStop == true {
+                PromptComposer(
+                    store: store, live: live, target: live?.session?.registration, thread: thread, language: language, compact: compact,
+                    activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode,
+                    rewindTrigger: rewindTrigger,
+                    onEscape: {
+                        rewindDeadline = store.canRewindSelection(thread) ? .now + rewindInterval : nil
+                        editorFocus = .messages
+                    },
+                    onTab: { backwards in
+                        if backwards { editorFocus = .messages }
+                        else { focusSettings(backwards: false, thread: thread, compact: compact) }
                     }
+                ) {
+                    ComposerModelPicker(store: store, language: language,
+                                        focusedField: editorFocus == .settings ? selectedSetting : nil,
+                                        openTrigger: openModelTrigger, disabled: !canEditOptions, live: live)
+                        .focusable()
+                        .focusEffectDisabled()
+                        .focused($editorFocus, equals: .settings)
+                        .onKeyPress { press in
+                            guard editorFocus == .settings else { return .ignored }
+                            let action = press.binding("options")
+                            if action == "nextField" || action == "previousField" {
+                                focusSettings(backwards: action == "previousField", thread: thread, compact: compact)
+                                return .handled
+                            }
+                            guard canEditOptions else { return .ignored }
+                            if action == "open" || (selectedSetting == .model && action == "next") {
+                                openModelTrigger += 1
+                                return .handled
+                            }
+                            guard live == nil, action == "previous" || action == "next" else { return .ignored }
+                            let delta = action == "previous" ? -1 : 1
+                            if selectedSetting == .provider {
+                                let providers = ProviderKind.allCases.filter { !$0.isDisabled && store.sessionProviders.contains($0) }
+                                if let index = providers.firstIndex(of: store.draftProvider), providers.indices.contains(index + delta) {
+                                    store.requestProviderChange(to: providers[index + delta])
+                                }
+                            } else if selectedSetting == .effort {
+                                let levels = (caps.allowsUnspecifiedEffort ? [nil] : []) + caps.availableEfforts.map(Optional.some)
+                                if let index = levels.firstIndex(of: store.draftEffort), levels.indices.contains(index + delta) {
+                                    store.draftEffort = levels[index + delta]
+                                    store.recordCurrentEditorModelSettings()
+                                    store.scheduleDraftSave()
+                                }
+                            } else { return .ignored }
+                            return .handled
+                        }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .id(thread.rewindTurnId)
+                .id(thread.id)
+                .id(live?.session?.registration)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .id(thread.rewindTurnId)
-            .id(thread.id)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 6)
@@ -2879,6 +2896,8 @@ extension ThreadItem {
 private struct PromptComposer<ModelControl: View>: View {
     @Environment(\.editorPalette) private var palette
     let store: AppStore
+    let live: LiveControl?
+    let target: LiveRegistration?
     let thread: ThreadItem
     let language: UILanguage
     let compact: Bool
@@ -2902,14 +2921,17 @@ private struct PromptComposer<ModelControl: View>: View {
 
     var body: some View {
         let isInitialDraft = thread.turns.isEmpty && thread.rewindTurnId == nil
-        let canEditOptions = !thread.status.isActive && !store.isSending
+        let canEditOptions = live == nil && !thread.status.isActive && !store.isSending
         let canType = store.canTypePrompt && store.selectedThreadId == thread.id
         let recalledPrompt = promptHistory?.threadID == thread.id ? promptHistory?.text : nil
-        let displayedPrompt = recalledPrompt ?? store.draftPrompt
-        let canSuggest = canType && !store.isSending && recalledPrompt == nil
+        let displayedPrompt = recalledPrompt ?? draftText
+        let busy = live?.busy ?? store.isSending
+        let attach: (([PromptAttachment]) -> Void)? = live == nil ? { addPromptAttachments($0) } : nil
+        let showStop = live == nil ? thread.status.isActive : live?.session?.canStop == true
+        let canSuggest = live == nil && canType && !store.isSending && recalledPrompt == nil
             && rewindSelection == nil && displayedPrompt.isEmpty && store.draftAttachments.isEmpty
         let target = canSuggest ? PromptSuggestion.Target(thread, settingsRevision: store.suggestionSettingsRevision) : nil
-        let rawSkillMatch: SkillTriggerMatch? = (recalledPrompt != nil || !canType)
+        let rawSkillMatch: SkillTriggerMatch? = (live != nil || recalledPrompt != nil || !canType)
             ? nil
             : detectSkillTrigger(in: store.draftPrompt, cursorUTF16: promptCursorUTF16, provider: activeProvider)
         let activeSkillMatch: SkillTriggerMatch? = (rawSkillMatch?.range == dismissedSkillRange) ? nil : rawSkillMatch
@@ -2917,12 +2939,12 @@ private struct PromptComposer<ModelControl: View>: View {
         let selectedSkillIndex = matchedSkills.isEmpty ? 0 : max(0, min(skillCompletionIndex, matchedSkills.count - 1))
 
         return VStack(alignment: .leading, spacing: 0) {
-            if !store.draftAttachments.isEmpty {
+            if live == nil && !store.draftAttachments.isEmpty {
                 let attachments = PromptAttachmentsView(attachments: store.draftAttachments) { index in
                     store.draftAttachments.remove(at: index)
                     store.scheduleDraftSave()
                 }
-                .disabled(!canType)
+                .disabled(!canType || live != nil)
                 Group {
                     if compact {
                         let count = store.draftAttachments.count
@@ -2951,10 +2973,9 @@ private struct PromptComposer<ModelControl: View>: View {
                     set: {
                         rewindSelection = nil
                         promptHistory = nil
-                        store.draftPrompt = $0
+                        updateDraft($0)
                         dismissedSkillRange = nil
                         skillCompletionIndex = 0
-                        store.scheduleDraftSave()
                     }
                 ),
                 focusTrigger: store.focusPromptTrigger,
@@ -2963,7 +2984,7 @@ private struct PromptComposer<ModelControl: View>: View {
                 placeholder: isInitialDraft
                     ? UIString.enterMessage.text(language)
                     : (thread.status.isActive
-                        ? (thread.allowsQueuedSteer
+                        ? (live == nil && thread.allowsQueuedSteer
                             ? String(format: UIString.queueWithAction.text(language), thread.queuedActionTitle(language))
                             : UIString.queueFollowUp.text(language))
                         : UIString.enterFollowUp.text(language)),
@@ -2995,7 +3016,7 @@ private struct PromptComposer<ModelControl: View>: View {
                 onHistoryKey: { older, cursor in
                     recallPrompt(in: thread, older: older, cursor: cursor)
                 },
-                onAttachments: addPromptAttachments,
+                onAttachments: attach,
                 onError: { store.alertMessage = $0 },
                 onSubmit: { sendPrompt(in: thread) }
             )
@@ -3018,7 +3039,7 @@ private struct PromptComposer<ModelControl: View>: View {
                 }
                 .buttonStyle(.borderless)
                 .help(UIString.attachImageHelp.text(language))
-                .disabled(!canType)
+                .disabled(!canType || live != nil)
 
                 modelControl().frame(minWidth: 80, maxWidth: 330)
 
@@ -3046,12 +3067,12 @@ private struct PromptComposer<ModelControl: View>: View {
                 if showsSaveState {
                     saveIndicator
                 }
-                if let tool = store.editorQuotaTool {
+                if live == nil, let tool = store.editorQuotaTool {
                     QuotaSummaryButton(store: store, tool: tool)
                         .id(tool).layoutPriority(1)
                 }
 
-                if thread.status.isActive {
+                if showStop {
                     Button(role: .destructive) {
                         store.stopCurrentThread()
                     } label: {
@@ -3059,10 +3080,10 @@ private struct PromptComposer<ModelControl: View>: View {
                     }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.bordered)
-                    .disabled(thread.canStop == false)
-                    .help(thread.canStop == false ? UIString.stopFromCLI.text(language) : String(format: UIString.stopShortcut.text(language), Keymap.current.label("app.stop")))
+                    .disabled(!store.canStopSelection)
+                    .help(live == nil && thread.canStop == false ? UIString.stopFromCLI.text(language) : String(format: UIString.stopShortcut.text(language), Keymap.current.label("app.stop")))
                 }
-                if thread.status == .draft && store.hasDraftContent {
+                if live == nil && thread.status == .draft && store.hasDraftContent {
                     let saved = store.isSavedDraft(thread.id)
                     Button { store.saveCurrentDraft() } label: {
                         Label(saved ? UIString.draftSaved.text(language) : UIString.keepDraft.text(language),
@@ -3077,7 +3098,7 @@ private struct PromptComposer<ModelControl: View>: View {
                 Button {
                     sendPrompt(in: thread)
                 } label: {
-                    if store.isSending {
+                    if busy {
                         Label(UIString.sending.text(language), systemImage: "arrow.up")
                     } else if thread.status.isActive {
                         Label(UIString.queue.text(language), systemImage: "arrow.up")
@@ -3089,12 +3110,12 @@ private struct PromptComposer<ModelControl: View>: View {
                 .buttonStyle(.borderedProminent)
                 .help(
                     thread.status.isActive
-                        ? (thread.allowsQueuedSteer
+                        ? (live == nil && thread.allowsQueuedSteer
                             ? String(format: UIString.queueSteerHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"), thread.queuedActionTitle(language))
                             : String(format: UIString.queueHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline")))
                         : String(format: UIString.sendHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"))
                 )
-                .disabled(!store.canSendToDestination || store.isSending || (recalledPrompt == nil && !store.hasDraftContent) || activeProvider.isDisabled || lowQuota == 0)
+                .disabled(!canSubmit(displayedPrompt, recalled: recalledPrompt != nil))
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
@@ -3109,7 +3130,7 @@ private struct PromptComposer<ModelControl: View>: View {
             }
         }
         .foregroundStyle(Color(nsColor: palette?.bodyText ?? .labelColor))
-        .background(Color(nsColor: palette?[0] ?? .textBackgroundColor), in: RoundedRectangle(cornerRadius: 11))
+        .background { RoundedRectangle(cornerRadius: 11).fill(Color(nsColor: palette?[0] ?? .textBackgroundColor)) }
         .overlay {
             RoundedRectangle(cornerRadius: 11)
                 .strokeBorder(.quaternary)
@@ -3119,7 +3140,7 @@ private struct PromptComposer<ModelControl: View>: View {
             if !store.draftPrompt.isEmpty { promptHistory = nil }
         }
         .overlay(alignment: .topLeading) {
-            if let rewindSelection, thread.canRewind {
+            if let rewindSelection, store.canRewindSelection(thread) {
                 rewindPicker(selected: rewindSelection)
                     .alignmentGuide(.top) { $0[.bottom] + 6 }
                     .zIndex(20)
@@ -3139,7 +3160,7 @@ private struct PromptComposer<ModelControl: View>: View {
     }
 
     private var showsSaveState: Bool {
-        !store.isSending && !thread.status.isActive && store.hasDraftContent
+        live == nil && !store.isSending && !thread.status.isActive && store.hasDraftContent
     }
 
     private var saveIndicator: some View {
@@ -3164,7 +3185,7 @@ private struct PromptComposer<ModelControl: View>: View {
             onEscape()
             return true
         }
-        guard thread.canRewind else {
+        guard store.canRewindSelection(thread) else {
             rewindSelection = nil
             return false
         }
@@ -3219,7 +3240,7 @@ private struct PromptComposer<ModelControl: View>: View {
 
     private func recallPrompt(in thread: ThreadItem, older: Bool, cursor: Int) -> Bool {
         let history = promptHistory?.threadID == thread.id ? promptHistory : nil
-        guard history != nil || (older && store.draftPrompt.isEmpty) else { return false }
+        guard history != nil || (older && draftText.isEmpty) else { return false }
         let prompts = userPrompts.map(\.prompt).filter {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -3240,10 +3261,41 @@ private struct PromptComposer<ModelControl: View>: View {
         return true
     }
 
+    private var draftText: String {
+        guard let live else { return store.draftPrompt }
+        return target.map { live[$0] } ?? ""
+    }
+
+    private func updateDraft(_ text: String) {
+        if let live {
+            guard let target, live.session?.registration == target, !live.locked else { return }
+            live[target] = text
+        } else {
+            store.draftPrompt = text
+            store.scheduleDraftSave()
+        }
+    }
+
+    private func canSubmit(_ text: String, recalled: Bool) -> Bool {
+        if let live {
+            guard let session = live.session, session.registration == target else { return false }
+            return live.submission(session, text: text) != nil
+        }
+        return store.canSendToDestination && !store.isSending && (recalled || store.hasDraftContent)
+            && !activeProvider.isDisabled && lowQuota != 0
+    }
+
     private func sendPrompt(in thread: ThreadItem) {
         guard store.selectedThreadId == thread.id else { return }
         let recalled = promptHistory?.threadID == thread.id ? promptHistory?.text : nil
-        if store.sendCurrentDraft(recalledPrompt: recalled) {
+        if let live {
+            guard let session = live.session, session.registration == target, store.selectedLiveControl === live,
+                  session.turnId == thread.currentTurnId, session.draftGeneration == thread.draftGeneration,
+                  let op = live.submission(session, text: recalled ?? draftText) else { return }
+            if let recalled { updateDraft(recalled) }
+            promptHistory = nil
+            store.performLive(op, control: live)
+        } else if store.sendCurrentDraft(recalledPrompt: recalled) {
             promptHistory = nil
         }
     }
@@ -3543,6 +3595,36 @@ private struct ApprovalExplanation: View {
     }
 }
 
+struct ApprovalCard<Actions: View>: View {
+    @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
+    let title: String
+    let context: ApprovalContext?
+    let summary, reason: String?
+    let danger: ApprovalDanger?
+    let showsHeading: Bool
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if showsHeading {
+                Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
+                    .shioriFont(.caption, weight: .semibold)
+                    .foregroundStyle(danger?.warns == true ? Color.primary : .orange)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            ApprovalExplanation(
+                language: language, title: title,
+                context: context, summary: summary, reason: reason,
+                danger: danger
+            )
+            actions()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .approvalBox(danger: danger)
+    }
+}
+
 private struct PermissionRequestsView: View {
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     private var language: UILanguage { UILanguage(rawValue: languageRaw) ?? .system }
@@ -3551,23 +3633,10 @@ private struct PermissionRequestsView: View {
 
     var body: some View {
         ForEach(store.inlinePermissionRequests) { request in
-            VStack(alignment: .leading, spacing: 10) {
-                if showsHeading {
-                    Label(UIString.contentApprovalRequired.text(language), systemImage: "hand.raised.fill")
-                        .shioriFont(.caption, weight: .semibold)
-                        .foregroundStyle(request.danger?.warns == true ? Color.primary : .orange)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                ApprovalExplanation(
-                    language: language, title: request.title,
-                    context: request.approvalContext, summary: request.approvalSummary, reason: request.approvalReason,
-                    danger: request.danger
-                )
+            ApprovalCard(title: request.title, context: request.approvalContext, summary: request.approvalSummary,
+                         reason: request.approvalReason, danger: request.danger, showsHeading: showsHeading) {
                 PermissionActions(request: request, options: request.options, store: store)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .approvalBox(danger: request.danger)
         }
     }
 }
@@ -3579,17 +3648,32 @@ private struct PermissionActions: View {
     let store: AppStore
 
     var body: some View {
+        PermissionButtons(options: options, allOptions: request.options, remote: false, sending: store.answeringRequestIds.contains(request.id),
+                          enabled: store.canAnswer(request), disabledReason: nil) { option in
+            store.answerPermission(request, optionId: option.optionId)
+        }
+    }
+}
+
+struct PermissionButtons: View {
+    @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
+    let options, allOptions: [PermissionOption]
+    let remote, sending, enabled: Bool
+    let disabledReason: String?
+    let answer: (PermissionOption) -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { buttons }
                 VStack(alignment: .leading, spacing: 6) { buttons }
             }
-            .disabled(!store.canAnswer(request))
-            if store.answeringRequestIds.contains(request.id) {
+            .disabled(!enabled)
+            if sending {
                 ProgressView(UIString.contentSendingResponse.text(language))
                     .controlSize(.small)
-            } else if !store.canAnswer(request) {
-                Text(UIString.cannotAnswer.text(language))
+            } else if !enabled {
+                Text(disabledReason ?? UIString.cannotAnswer.text(language))
                     .shioriFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -3598,8 +3682,8 @@ private struct PermissionActions: View {
 
     private var buttons: some View {
         ForEach(options) { option in
-            Button(option.approvalLabel(language, among: request.options)) {
-                store.answerPermission(request, optionId: option.optionId)
+            Button(remote ? option.remoteLabel(language, among: allOptions) : option.approvalLabel(language, among: allOptions)) {
+                answer(option)
             }
             .buttonStyle(.bordered)
         }

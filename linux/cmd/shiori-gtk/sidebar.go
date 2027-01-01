@@ -380,6 +380,24 @@ func hiddenCounts(items []sidebarItem, unread map[string]bool) string {
 	return text
 }
 
+// Only use owner status for display. Mutations still see a read-only replica.
+func (w *window) statusSession(s session) session {
+	status := s
+	if p := w.live; p != nil && p.session.Online && s.ReadOnly && p.ref == (liveRef{s.OwnerMachineID, s.ID}) {
+		status.ReadOnly = false
+		status.Status = p.session.Status
+		status.CrashRecovery = nil
+		if n := len(p.session.Turns); n > 0 {
+			status.Turns = nil
+			status.LastTurnStatus = p.session.Turns[n-1].Status
+		}
+		if p.session.QueuedCount != nil {
+			status.QueuedCount = int(*p.session.QueuedCount)
+		}
+	}
+	return status
+}
+
 func (s session) displayStatus() (symbol, state, color string, showSpinner bool) {
 	switch {
 	case s.ReadOnly:
@@ -635,7 +653,8 @@ func (w *window) renderSidebar() {
 			} else {
 				b.SetMarginStart(22)
 			}
-			symbol, state, color, showSpinner := s.displayStatus()
+			status := w.statusSession(s)
+			symbol, state, color, showSpinner := status.displayStatus()
 			dot := label("●", "small", "accent")
 			dot.SetOpacity(0)
 			if w.unread[s.ID] {
@@ -664,8 +683,8 @@ func (w *window) renderSidebar() {
 			if s.HasDraft && s.Status != "draft" {
 				head.Append(label("✎", "muted", "small"))
 			}
-			if s.QueuedCount > 0 {
-				head.Append(label(fmt.Sprintf("+%d", s.QueuedCount), "small", "muted"))
+			if status.QueuedCount > 0 {
+				head.Append(label(fmt.Sprintf("+%d", status.QueuedCount), "small", "muted"))
 			}
 			if collapsed && len(children) > 0 {
 				head.Append(label(hiddenCounts(children, w.unread), "small", "muted"))

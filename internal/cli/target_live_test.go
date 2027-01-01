@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,7 +54,7 @@ func readLive(t *testing.T, c *connect.Client, ref liveRef) liveSession {
 	return l
 }
 
-func controlLive(t *testing.T, c *connect.Client, l liveSession, action string, extra map[string]string, want string) controlResult {
+func controlLive(t *testing.T, c *connect.Client, l liveSession, action string, extra map[string]any, want string) controlResult {
 	t.Helper()
 	p := map[string]any{"machineId": l.MachineID, "id": l.ID, "name": l.Name, "deviceId": l.DeviceID, "turnId": l.TurnID, "provider": l.Provider, "permissionMode": l.PermissionMode, "draftGeneration": l.DraftGeneration, "action": action}
 	for k, v := range extra {
@@ -143,7 +144,7 @@ func TestLiveDesktopControls(t *testing.T) {
 		_, _, err := tx.SaveDraft(state.DraftInput{ID: id, Draft: domain.Draft{Provider: "codex", Prompt: "owner only", Attachments: []domain.Attachment{{Text: "private attachment"}}}}, time.Now())
 		return err
 	}))
-	prompt := map[string]string{"prompt": "new instruction"}
+	prompt := map[string]any{"prompt": "new instruction"}
 	controlLive(t, c, before, "send", prompt, "rejected")
 	fresh := read()
 	if !fresh.CanSend || fresh.DraftGeneration == 0 {
@@ -155,9 +156,14 @@ func TestLiveDesktopControls(t *testing.T) {
 		t.Fatal(l)
 	}
 	must(devices.SetScope(target.DeviceID, wire.Execute))
-	sent := controlLive(t, c, read(), "send", prompt, "accepted")
+	execute := read()
+	if !execute.CanChangeModel || execute.CanRewind {
+		t.Fatal(execute)
+	}
+	controlLive(t, c, execute, "send", map[string]any{"prompt": "invalid", "effort": "bogus"}, "rejected")
+	sent := controlLive(t, c, execute, "send", map[string]any{"prompt": prompt["prompt"], "model": "test-model", "effort": "high", "fast": true}, "accepted")
 	running := read()
-	if running.CanSend || !running.CanStop || !running.CanEnqueue || running.CanAnswer || running.TurnID != sent.TurnID || len(running.Turns) != 2 || running.Turns[1].Prompt != prompt["prompt"] {
+	if running.Model != "test-model" || running.Effort != "high" || !running.Fast || running.CanSend || !running.CanStop || !running.CanEnqueue || running.CanAnswer || running.TurnID != sent.TurnID || len(running.Turns) != 2 || running.Turns[1].Prompt != prompt["prompt"] {
 		t.Fatal(running)
 	}
 	controlLive(t, c, fresh, "send", prompt, "rejected")
@@ -167,7 +173,7 @@ func TestLiveDesktopControls(t *testing.T) {
 	controlLive(t, c, running, "stop", nil, "rejected")
 	controlLive(t, c, running, "enqueue", prompt, "rejected")
 	must(to.SetRemoteProjectExecution(project.ID, true))
-	q := controlLive(t, c, running, "enqueue", map[string]string{"prompt": "one queued message"}, "accepted")
+	q := controlLive(t, c, running, "enqueue", map[string]any{"prompt": "one queued message"}, "accepted")
 	if l := read(); l.QueuedCount != 1 || q.MessageID == "" {
 		t.Fatal(l, q)
 	}
@@ -298,8 +304,8 @@ func exerciseLiveApproval(t *testing.T, from, to *state.Store, choice string) {
 	if a.RequestID == "req-1" || selected == "" {
 		t.Fatal(a)
 	}
-	controlLive(t, c, l, "answer", map[string]string{"requestId": a.RequestID, "optionId": "allow"}, "rejected")
-	answer := map[string]string{"requestId": a.RequestID, "optionId": selected}
+	controlLive(t, c, l, "answer", map[string]any{"requestId": a.RequestID, "optionId": "allow"}, "rejected")
+	answer := map[string]any{"requestId": a.RequestID, "optionId": selected}
 	must(devices.SetScope(target.DeviceID, wire.Execute))
 	if current := readLive(t, c, ref); current.CanAnswer {
 		t.Fatal(current)
@@ -328,12 +334,12 @@ func exerciseLiveApproval(t *testing.T, from, to *state.Store, choice string) {
 	controlLive(t, c, l, "answer", answer, "rejected")
 
 	// Continue the same session in both directions, without waiting for another pull.
-	sent := controlLive(t, c, readLive(t, c, ref), "send", map[string]string{"prompt": "follow up"}, "accepted")
+	sent := controlLive(t, c, readLive(t, c, ref), "send", map[string]any{"prompt": "follow up"}, "accepted")
 	running := readLive(t, c, ref)
 	if running.TurnID != sent.TurnID {
 		t.Fatal(running)
 	}
-	controlLive(t, c, running, "enqueue", map[string]string{"prompt": "later"}, "accepted")
+	controlLive(t, c, running, "enqueue", map[string]any{"prompt": "later"}, "accepted")
 	controlLive(t, c, running, "stop", nil, "accepted")
 }
 
@@ -351,5 +357,152 @@ func TestOwnerLabels(t *testing.T) {
 	}
 	if labels["hub1"].Name == labels["2"].Name {
 		t.Fatal(labels)
+	}
+}
+
+func TestLiveHistoryAndRewind(t *testing.T) {
+	from, to := syncStore(t), liveOwner(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(ensureMachineIdentity(to, "lab"))
+	project, err := to.SaveProject("", domain.Project{Name: "lab", Cwd: to.Root()})
+	must(err)
+	must(to.SetRemoteProjectExecution(project.ID, true))
+	for _, bin := range []string{"PI", "CLAUDE", "CURSOR", "AGY", "QUOTA", "CODEX"} {
+		t.Setenv("SHIORI_"+bin+"_BIN", "/bin/false")
+	}
+	t.Setenv("CODEX_HOME", to.Root())
+	must(os.WriteFile(filepath.Join(to.Root(), "models_cache.json"), []byte(`{"models":[{"slug":"demo","display_name":"Demo","visibility":"list","supported_reasoning_levels":[{"effort":"high"}]}]}`), 0600))
+	ui, err := app.NewUI(t.Context(), to, func(error) {})
+	must(err)
+	t.Cleanup(ui.Close)
+	var id, first string
+	prompt := func(i int) string {
+		if i == 1 {
+			return strings.Repeat("x", mobileTextLimit+1)
+		}
+		return fmt.Sprint(i)
+	}
+	for i := range 15 {
+		must(to.Update(func(tx *state.Tx) error {
+			now := time.Now()
+			thread, gen, err := tx.SaveDraft(state.DraftInput{ID: id, Cwd: to.Root(), Draft: domain.Draft{Provider: "codex", Prompt: prompt(i), Attachments: []domain.Attachment{{Text: "original"}}}}, now)
+			if err != nil {
+				return err
+			}
+			id = thread.ID
+			run, err := tx.StartCLI(id, gen, runner.Identity{PID: 2, PGID: 2, StartedAt: "fixture"}, now)
+			if err != nil {
+				return err
+			}
+			if i == 0 {
+				first = run.Run.TurnID
+			}
+			return tx.SaveOutput(id, run.Run.ID, []state.Event{{ID: "out", Value: domain.Event{"type": "text", "text": "reply"}}}, nil, &state.End{TurnID: run.Run.TurnID, Status: "completed"}, now)
+		}))
+	}
+	must(to.Update(func(tx *state.Tx) error {
+		if err := tx.SetArchive(id, true, time.Now()); err != nil {
+			return err
+		}
+		if err := tx.SetArchive(id, false, time.Now()); err != nil {
+			return err
+		}
+		_, _, err := tx.SaveDraft(state.DraftInput{ID: id, Fast: new(true), Draft: domain.Draft{Provider: "codex", Model: new("demo"), Effort: domain.StringJSON("high"), Prompt: "owner only", Attachments: []domain.Attachment{{Text: "private"}}}}, time.Now())
+		return err
+	}))
+	devices, offer := peerGateway(t, to, ui)
+	c := peerDesktop(t, from)
+	target := pairDesktop(t, c, devices, offer, "lab")
+	ref := liveRef{to.MachineID(), id}
+	read := func() liveSession { return readLive(t, c, ref) }
+	l := read()
+	if !l.CanRewind || !l.CanChangeModel || len(l.Turns) != 3 || !l.HasMoreTurns || l.Models != nil {
+		t.Fatal(l)
+	}
+	var all liveSession
+	must(socketapi.Call(t.Context(), c, "targets.live", liveRequest{ref, first, true}, &all))
+	if len(all.Turns) != 15 || all.HasMoreTurns || all.Models == nil || len(all.Models.Codex) != 1 || all.Models.Codex[0].ID != "demo" {
+		t.Fatal(all, all.Models)
+	}
+	for i, turn := range all.Turns {
+		if turn.Prompt != mobileText(prompt(i), new(bool)) || turn.Output != "reply" || turn.SentAt == "" || len(turn.Events) == 0 {
+			t.Fatal(turn)
+		}
+	}
+	rewind := map[string]any{"targetTurnId": first}
+	must(devices.SetScope(target.DeviceID, wire.Execute))
+	controlLive(t, c, l, "rewind", rewind, "rejected")
+	must(devices.SetScope(target.DeviceID, wire.Full))
+	controlLive(t, c, l, "rewind", rewind, "accepted")
+	pending := read()
+	if pending.TurnID != l.TurnID || pending.RewindTurnID != first || pending.Model != "demo" || pending.Effort != "high" || !pending.Fast || pending.RewindPrompt != "0" || !pending.CanSend || !pending.CanUndoRewind || pending.CanRewind || len(pending.Turns) != 0 {
+		t.Fatal(pending)
+	}
+	must(devices.SetScope(target.DeviceID, wire.Execute))
+	hidden := read()
+	if hidden.CanSend || hidden.CanUndoRewind || hidden.RewindTurnID != "" || hidden.RewindPrompt != "" || len(hidden.Turns) != 3 {
+		t.Fatal(hidden)
+	}
+	controlLive(t, c, pending, "undoRewind", nil, "rejected")
+	registration, err := remote.LoadTarget(from.Root(), target.Name)
+	must(err)
+	client := remote.NewClient(registration)
+	defer client.Close()
+	var detail ownerSession
+	must(client.RPC(t.Context(), "threads.getMobile", map[string]string{"id": id}, &detail))
+	if detail.Draft != nil || detail.RewindTurnID != "" {
+		t.Fatal("rewind leaked")
+	}
+	if err := client.RPC(t.Context(), "threads.send", map[string]any{"id": id, "draftGeneration": pending.DraftGeneration}, nil); err == nil {
+		t.Fatal("sent rewind without Full")
+	}
+	must(devices.SetScope(target.DeviceID, wire.Full))
+	controlLive(t, c, pending, "undoRewind", nil, "accepted")
+	restored := read()
+	if !restored.CanRewind || restored.DraftGeneration == l.DraftGeneration {
+		t.Fatal(restored)
+	}
+	t.Setenv("SHIORI_STATE_DIR", from.Root())
+	run := func(action string, args ...string) {
+		t.Helper()
+		command := append([]string{"remote", action, "--target", target.Name, id}, args...)
+		must(Run(t.Context(), command, strings.NewReader(""), io.Discard, io.Discard))
+	}
+	run("rewind", all.Turns[1].ID)
+	if clipped := read(); clipped.CanSend || !clipped.CanUndoRewind || clipped.Problem != "rewind" {
+		t.Fatal("a clipped prompt must only allow undo")
+	}
+	run("undo-rewind")
+	run("rewind", first)
+	controlLive(t, c, pending, "send", map[string]any{"prompt": "stale"}, "rejected")
+	pending = read()
+	controlLive(t, c, pending, "send", map[string]any{"prompt": "edited", "model": "", "effort": "", "fast": false}, "accepted")
+	must(to.Read(func(tx *state.Tx) error {
+		owner, err := tx.Get(id, nil)
+		if err != nil {
+			return err
+		}
+		if len(owner.Turns) != 1 || owner.Turns[0].Prompt != "edited" || len(owner.Turns[0].Attachments) != 1 || owner.Turns[0].Attachments[0].Text != "original" || owner.Draft == nil || owner.Draft.Prompt != "owner only" || len(owner.Draft.Attachments) != 1 || owner.Draft.Attachments[0].Text != "private" || owner.Model != nil || owner.Fast == nil || *owner.Fast || domain.StringValue(owner.Effort) != nil {
+			t.Fatal(owner)
+		}
+		return nil
+	}))
+}
+
+func TestLiveOlderOwnerRejectsSettings(t *testing.T) {
+	var l liveSession
+	l.populate(ownerSession{targetSession: targetSession{Provider: "codex", Status: "idle"}, DeviceScope: wire.Full, Turns: []mobileTurn{{ID: "latest"}}})
+	p := targetControl{Action: "send", TurnID: "latest", Provider: "codex", DraftGeneration: new(uint64), Prompt: "hello"}
+	if !l.allows(p) || l.CanRewind || l.CanChangeModel {
+		t.Fatal(l)
+	}
+	p.Fast = new(bool)
+	if l.allows(p) {
+		t.Fatal("unsupported explicit false was ignored")
 	}
 }

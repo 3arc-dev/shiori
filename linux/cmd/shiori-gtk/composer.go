@@ -12,7 +12,6 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
-	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 	"github.com/diamondburned/gotk4/pkg/pango"
@@ -45,28 +44,10 @@ type composer struct {
 	requestedTurns                                         map[string]string
 }
 
-// Let the input method consume candidate selection and confirmation.
-func bindPromptKeys(view *gtk.TextView, preedit *bool, handle func(uint, gdk.ModifierType) bool) {
-	view.ConnectPreeditChanged(func(text string) { *preedit = text != "" })
-	keys := gtk.NewEventControllerKey()
-	keys.SetPropagationPhase(gtk.PhaseCapture)
-	keys.ConnectKeyPressed(func(k, _ uint, mod gdk.ModifierType) bool {
-		return !*preedit && mod&(gdk.AltMask|gdk.ShiftMask) == 0 && handle(k, mod)
-	})
-	view.AddController(keys)
-}
-
 func (w *window) buildComposer() {
 	w.timers = make(map[*editor]glib.SourceHandle)
 	var scroll *gtk.ScrolledWindow
-	w.prompt, scroll = textArea("", 24)
-	scroll.SetMaxContentHeight(76)
-	scroll.SetPropagateNaturalHeight(true)
-	w.prompt.SetTopMargin(2)
-	w.prompt.SetBottomMargin(2)
-	w.prompt.SetPixelsInsideWrap(3)
-	w.prompt.SetPixelsBelowLines(3)
-	w.stylePrompt()
+	w.prompt, scroll = composerInput("", &w.preedit)
 	w.requestedTurns = make(map[string]string)
 	w.nextHint = line("", "muted")
 	w.nextHint.SetCanTarget(false)
@@ -75,6 +56,11 @@ func (w *window) buildComposer() {
 	input := gtk.NewOverlay()
 	input.SetChild(scroll)
 	input.AddOverlay(w.nextHint)
+	w.prompt.ConnectPreeditChanged(func(text string) {
+		if text != "" {
+			w.dismissSuggestion()
+		}
+	})
 	w.prompt.Buffer().ConnectChanged(func() {
 		if w.filling || w.active == nil {
 			return
@@ -372,7 +358,7 @@ func (w *window) refreshSuggestion() {
 
 func (w *window) showEditor() {
 	e := w.edits[w.sel]
-	if e == nil || e.unavailable {
+	if e == nil || e.unavailable || w.detail != nil && w.detail.ReadOnly {
 		w.dismissSuggestion()
 		w.active = nil
 		w.hideSkills()
@@ -399,16 +385,7 @@ func (w *window) showEditor() {
 		w.showAttachments(e)
 	}
 	d := e.value
-	name := providerName(d.Provider)
-	if d.Model != nil {
-		name += "  ·  " + *d.Model
-	}
-	if effort := domain.StringValue(d.Effort); effort != nil {
-		name += "  ·  " + *effort
-	}
-	if d.Fast {
-		name += "  ·  " + tr("Fast")
-	}
+	name := agentName(d)
 	w.agentLabel.SetText(name)
 	w.agent.SetTooltipText(tr("Provider, model and effort\n") + name)
 	mode := e.mode
@@ -442,8 +419,29 @@ func (w *window) fillPrompt(text string) {
 	w.filling = false
 }
 
-func (w *window) stylePrompt() {
-	b := w.prompt.Buffer()
+func agentName(d domain.Draft) string {
+	name := providerName(d.Provider)
+	if d.Model != nil {
+		name += "  ·  " + *d.Model
+	}
+	if effort := domain.StringValue(d.Effort); effort != nil {
+		name += "  ·  " + *effort
+	}
+	if d.Fast {
+		name += "  ·  " + tr("Fast")
+	}
+	return name
+}
+
+func composerInput(text string, preedit *bool) (*gtk.TextView, *gtk.ScrolledWindow) {
+	view, scroll := textArea(text, 24)
+	scroll.SetMaxContentHeight(76)
+	scroll.SetPropagateNaturalHeight(true)
+	view.SetTopMargin(2)
+	view.SetBottomMargin(2)
+	view.SetPixelsInsideWrap(3)
+	view.SetPixelsBelowLines(3)
+	b := view.Buffer()
 	tag := func(name string) *gtk.TextTag {
 		t := gtk.NewTextTag(name)
 		b.TagTable().Add(t)
@@ -465,16 +463,16 @@ func (w *window) stylePrompt() {
 	// buffer while the input method owns an uncommitted composition.
 	pending := false
 	restyle := func() {
-		if pending || w.preedit {
+		if pending || *preedit {
 			return
 		}
 		pending = true
 		glib.IdleAdd(func() {
 			pending = false
-			if w.preedit {
+			if *preedit {
 				return
 			}
-			source := body(w.prompt)
+			source := body(view)
 			b.RemoveAllTags(b.StartIter(), b.EndIter())
 			// Goldmark positions are byte offsets. GTK counts characters,
 			// including for pasted text with non-LF line delimiters.
@@ -496,18 +494,18 @@ func (w *window) stylePrompt() {
 		})
 	}
 	b.ConnectChanged(restyle)
-	w.prompt.ConnectPreeditChanged(func(text string) {
-		w.preedit = text != ""
-		if w.preedit {
-			w.dismissSuggestion()
-		} else {
+	view.ConnectPreeditChanged(func(text string) {
+		*preedit = text != ""
+		if !*preedit {
 			restyle()
 		}
 	})
+	restyle()
+	return view, scroll
 }
 
-func (w *window) promptNewline() {
-	b := w.prompt.Buffer()
+func promptNewline(view *gtk.TextView) {
+	b := view.Buffer()
 	b.BeginUserAction()
 	defer b.EndUserAction()
 	if b.DeleteSelection(true, true) {
@@ -817,19 +815,20 @@ func (w *window) reviewDraft() {
 
 func (w *window) history(up bool) bool {
 	e := w.active
-	if w.detail == nil || e == nil || (e.value.Prompt != "" && w.historyIndex == 0) {
+	view := w.promptView()
+	if w.detail == nil || view == nil || (e == nil && w.live == nil) || (body(view) != "" && w.historyIndex == 0) {
 		return false
 	}
-	b := w.prompt.Buffer()
+	b := view.Buffer()
 	if b.HasSelection() {
 		return false
 	}
-	cursor := w.prompt.IterLocation(b.IterAtMark(b.GetInsert()))
-	if up && cursor.Y() > w.prompt.IterLocation(b.StartIter()).Y() || !up && cursor.Y() < w.prompt.IterLocation(b.EndIter()).Y() {
+	cursor := view.IterLocation(b.IterAtMark(b.GetInsert()))
+	if up && cursor.Y() > view.IterLocation(b.StartIter()).Y() || !up && cursor.Y() < view.IterLocation(b.EndIter()).Y() {
 		return false
 	}
 	history := []string{""}
-	for _, turn := range slices.Backward(w.detail.Turns) {
+	for _, turn := range slices.Backward(w.conversationSession().Turns) {
 		if strings.TrimSpace(turn.Prompt) != "" && !subsessionResult(turn.Prompt) {
 			history = append(history, turn.Prompt)
 		}
@@ -837,7 +836,7 @@ func (w *window) history(up bool) bool {
 	if up && w.historyIndex+1 >= len(history) && w.detail.earlierCount() > 0 {
 		index := w.historyIndex
 		w.loadHistory(func() {
-			if w.prompt.HasFocus() && w.historyIndex == index {
+			if view == w.promptView() && view.HasFocus() && w.historyIndex == index {
 				w.history(true)
 			}
 		})
@@ -857,7 +856,15 @@ func (w *window) history(up bool) bool {
 	}
 	w.historyIndex = i
 	// Browsing history is a preview. Only an edit or explicit submit adopts it.
-	w.fillPrompt(history[i])
-	w.showStatus()
+	if p := w.live; p != nil {
+		p.previewing = true
+		b.SetText(history[i])
+		b.PlaceCursor(b.EndIter())
+		p.previewing = false
+		p.render("")
+	} else {
+		w.fillPrompt(history[i])
+		w.showStatus()
+	}
 	return true
 }

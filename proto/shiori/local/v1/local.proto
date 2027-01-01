@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package shiori.local.v1;
 
+import "shiori/observation/v1/observation.proto";
 import "shiori/session/v1/session.proto";
 
 option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/local/v1;localv1";
@@ -732,6 +733,8 @@ message TargetOption {
 }
 
 message TargetApproval {
+  optional bool masked = 9;
+  optional string approval_source = 10;
   optional int32 approval_danger = 7;
   optional int32 approval_danger_threshold = 8;
   optional string request_id = 1;
@@ -745,6 +748,8 @@ message TargetApproval {
 message GetLiveSessionRequest {
   optional string machine_id = 1;
   optional string id = 2;
+  optional string known_turn_id = 3;
+  optional bool include_models = 4;
 }
 
 message LiveTurn {
@@ -754,6 +759,8 @@ message LiveTurn {
   optional string status = 4;
   optional string error = 5;
   optional bool truncated = 6;
+  optional string sent_at = 7;
+  repeated shiori.session.v1.MobileEvent events = 8;
 }
 
 message GetLiveSessionResponse {
@@ -776,6 +783,16 @@ message GetLiveSessionResponse {
   optional string problem = 17;
   repeated LiveTurn turns = 18;
   repeated TargetApproval approvals = 19;
+  optional string model = 20;
+  optional string effort = 21;
+  optional bool fast = 22;
+  optional bool can_rewind = 23;
+  optional bool can_undo_rewind = 24;
+  optional string rewind_turn_id = 25;
+  optional string rewind_prompt = 26;
+  optional bool can_change_model = 27;
+  optional bool has_more_turns = 28;
+  shiori.observation.v1.ListModelsResponse models = 29;
 }
 
 message ControlTargetSessionRequest {
@@ -791,6 +808,10 @@ message ControlTargetSessionRequest {
   optional string prompt = 10;
   optional string request_id = 11;
   optional string option_id = 12;
+  optional string target_turn_id = 13;
+  optional string model = 14;
+  optional string effort = 15;
+  optional bool fast = 16;
 }
 
 message ControlTargetSessionResponse {

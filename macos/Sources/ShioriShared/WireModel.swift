@@ -106,10 +106,15 @@ enum WireModel {
             var threads = try object()["items"] as? [Object] ?? []
             for i in threads.indices { restoreSummary(&threads[i]) }
             return try encode(threads)
-        case "threads.get", "threads.getMobile", "threads.getMobileTurns":
+        case "threads.get", "threads.getMobile", "threads.getMobileTurns", "targets.live":
             result = try object()
             let mobile = method != "threads.get"
-            if method != "threads.getMobileTurns" {
+            if method == "targets.live" {
+                if var models = result["models"] as? Object {
+                    restoreModels(&models)
+                    result["models"] = models
+                }
+            } else if method != "threads.getMobileTurns" {
                 restoreLists(["additionalDirs", "availableCommands", "queuedMessages"], in: &result)
                 if mobile { restoreSummary(&result) }
                 else { restoreLists(["handoffTo", "subagentTo"], in: &result) }
@@ -138,12 +143,7 @@ enum WireModel {
             }
         case "models.list":
             result = try object()
-            for provider in ["codex", "pi", "agy", "claude", "cursor"] {
-                var models = result[provider] as? [Object] ?? []
-                for i in models.indices { unwrapLists(["efforts"], in: &models[i]) }
-                result[provider] = models
-            }
-            result["errors"] = result["errors"] ?? [:]
+            restoreModels(&result)
         case "approvalSettings.get":
             result = try object()
             restoreLists(approvalLists, in: &result)
@@ -191,6 +191,15 @@ enum WireModel {
         default: return data
         }
         return try encode(result)
+    }
+
+    private static func restoreModels(_ result: inout Object) {
+        for provider in ["codex", "pi", "agy", "claude", "cursor"] {
+            var models = result[provider] as? [Object] ?? []
+            for i in models.indices { unwrapLists(["efforts"], in: &models[i]) }
+            result[provider] = models
+        }
+        result["errors"] = result["errors"] ?? [:]
     }
 
     private static func restoreSummary(_ thread: inout Object) {

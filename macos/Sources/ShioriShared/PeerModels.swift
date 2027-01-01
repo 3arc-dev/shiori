@@ -163,19 +163,22 @@ public struct PeerApproval: Decodable, Identifiable, Sendable, Equatable {
     public var id: String { requestId }
 
     private enum CodingKeys: CodingKey {
-        case requestId, title, command, approvalSummary, approvalReason, approvalDanger, approvalDangerThreshold, options
+        case masked, approvalSource, requestId, title, command, approvalSummary, approvalReason, approvalDanger, approvalDangerThreshold, options
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         requestId = try values.decode(String.self, forKey: .requestId)
         title = try values.decode(String.self, forKey: .title)
-        command = try values.decodeIfPresent(String.self, forKey: .command)
-        approvalSummary = try values.decodeIfPresent(String.self, forKey: .approvalSummary)
+        let choices = try values.decodeIfPresent([PeerOption].self, forKey: .options) ?? []
+        let masked = try values.decodeIfPresent(Bool.self, forKey: .masked) == true
+            || values.decodeIfPresent(String.self, forKey: .approvalSource) == "secret"
+        options = masked ? choices.filter { $0.kind == "reject_once" } : choices
+        command = masked ? nil : try values.decodeIfPresent(String.self, forKey: .command)
+        approvalSummary = masked ? nil : try values.decodeIfPresent(String.self, forKey: .approvalSummary)
         approvalReason = try values.decodeIfPresent(String.self, forKey: .approvalReason)
-        danger = ApprovalDanger(try? values.decode(Int.self, forKey: .approvalDanger),
+        danger = masked ? nil : ApprovalDanger(try? values.decode(Int.self, forKey: .approvalDanger),
                                 threshold: try? values.decode(Int.self, forKey: .approvalDangerThreshold))
-        options = try values.decodeIfPresent([PeerOption].self, forKey: .options) ?? []
     }
 }
 
@@ -214,6 +217,8 @@ struct PeerList<Element: Decodable>: Decodable {
 public struct LiveSession: Decodable, Sendable {
     public struct Turn: Decodable, Sendable {
         public let id, status, error: String?
+        public let sentAt: String?
+        public let events: [AgentEventItem]?
         public var prompt, output: String?
         public let truncated: Bool?
     }
@@ -222,15 +227,19 @@ public struct LiveSession: Decodable, Sendable {
     public let name, deviceId, scope, status, provider, permissionMode, turnId, problem: String?
     public let online, canSend, canEnqueue, canStop, canAnswer: Bool?
     public let draftGeneration: UInt64?
+    public let model, effort, rewindTurnId, rewindPrompt: String?
+    public let fast, canChangeModel, canRewind, canUndoRewind: Bool?
+    public let models: ModelCatalog?
     public let queuedCount: Int?
     public let turns: [Turn]?
+    public let hasMoreTurns: Bool?
     public let approvals: [PeerApproval]?
 
     public var ref: ThreadRef { ThreadRef(machineId: machineId, threadId: id) }
 
     public var registration: LiveRegistration? {
         guard let name, !name.isEmpty, let deviceId, !deviceId.isEmpty else { return nil }
-        return LiveRegistration(name: name, deviceId: deviceId)
+        return LiveRegistration(rewindTurnId: rewindTurnId, name: name, deviceId: deviceId)
     }
 
     public var promptAction: LiveOperation.Action? {
@@ -240,11 +249,12 @@ public struct LiveSession: Decodable, Sendable {
 }
 
 public struct LiveRegistration: Hashable, Sendable {
+    public var rewindTurnId: String? = nil
     public let name, deviceId: String
 }
 
 public struct LiveOperation: Codable, Equatable, Sendable {
-    public enum Action: String, Codable, Sendable { case send, enqueue, stop, answer }
+    public enum Action: String, Codable, Sendable { case send, enqueue, stop, answer, rewind, undoRewind }
 
     public let machineId, id, name, deviceId: String
     public let action: Action
@@ -252,16 +262,28 @@ public struct LiveOperation: Codable, Equatable, Sendable {
     public let draftGeneration: UInt64
     public var prompt: String?
     public let requestId, optionId: String?
+    public let targetTurnId, model, effort: String?
+    public let fast: Bool?
+    public var rewindTurnId: String?
 
-    public var registration: LiveRegistration { LiveRegistration(name: name, deviceId: deviceId) }
+    public var registration: LiveRegistration { LiveRegistration(rewindTurnId: rewindTurnId, name: name, deviceId: deviceId) }
 
     public init?(_ session: LiveSession, action: Action, prompt: String? = nil,
-                 requestId: String? = nil, optionId: String? = nil) {
+                 requestId: String? = nil, optionId: String? = nil, targetTurnId: String? = nil,
+                 model: String? = nil, effort: String? = nil, fast: Bool? = nil) {
         guard session.online == true, let target = session.registration,
               let provider = session.provider, let mode = session.permissionMode else { return nil }
         guard let turn = session.turnId, !turn.isEmpty,
               session.scope == "execute" || session.scope == "full" else { return nil }
+        if model != nil || effort != nil || fast != nil {
+            guard action == .send, session.canChangeModel == true, model != nil, effort != nil, fast != nil else { return nil }
+        }
+        if session.rewindTurnId?.isEmpty == false && session.scope != "full" { return nil }
         switch action {
+        case .rewind:
+            guard session.scope == "full", session.canRewind == true, targetTurnId?.isEmpty == false else { return nil }
+        case .undoRewind:
+            guard session.scope == "full", session.canUndoRewind == true else { return nil }
         case .send, .enqueue:
             guard session.promptAction == action,
                   let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -274,6 +296,11 @@ public struct LiveOperation: Codable, Equatable, Sendable {
                       $0.requestId == requestId && $0.options.contains { $0.optionId == optionId }
                   }) == true else { return nil }
         }
+        self.targetTurnId = action == .rewind ? targetTurnId : nil
+        self.model = model
+        self.effort = effort
+        self.fast = fast
+        rewindTurnId = session.rewindTurnId
         machineId = session.machineId
         id = session.id
         name = target.name

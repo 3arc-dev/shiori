@@ -7,6 +7,13 @@ private actor LiveTransport: TestRPCTransport {
     let journal: LiveJournal
     var device = "device"
     var turn = "first"
+    var ownerModel: String?
+    var allowsModel = false
+
+    func setOwnerModel(_ name: String, editable: Bool) {
+        ownerModel = name
+        allowsModel = editable
+    }
     var outcome: String?
     private var beforeLiveReply: (@Sendable () async -> Void)?
     private(set) var liveCalls = 0
@@ -36,7 +43,7 @@ private actor LiveTransport: TestRPCTransport {
             guard request == ["machineId": journal.ref.machineId, "id": journal.ref.threadId] else {
                 throw URLError(.badURL)
             }
-            let session: [String: Any] = [
+            var session: [String: Any] = [
                 "machineId": journal.ref.machineId, "id": journal.ref.threadId,
                 "online": true, "name": "Owner", "deviceId": device, "scope": "full",
                 "provider": "codex", "permissionMode": "ask", "turnId": turn,
@@ -45,6 +52,12 @@ private actor LiveTransport: TestRPCTransport {
                 "approvals": [["requestId": "req", "title": "Run command",
                                "options": [["optionId": "yes", "name": "Allow"]]]]
             ]
+            if let ownerModel {
+                session["canEnqueue"] = false
+                session["canSend"] = true
+                session["model"] = ownerModel
+                session["canChangeModel"] = allowsModel
+            }
             return try JSONSerialization.data(withJSONObject: session)
         case "targets.control":
             calls.append(params)
@@ -293,25 +306,101 @@ final class LiveControlTests: XCTestCase {
         XCTAssertNil(LiveControl.localRejection(APIError.rpc(code: "response_too_large", message: "")))
     }
 
-    func testOwnerUpdatesExcludeSyncedTurns() throws {
-        let data = Data(#"{"machineId":"owner","id":"s","turns":[{"id":"older"},{"id":"a"},{"id":"b","prompt":"old","output":"abcdef"},{"id":"c","prompt":"new"},{"id":"d","truncated":true}]}"#.utf8)
-        let live = try JSONDecoder().decode(LiveSession.self, from: data)
-        let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"id":"e","type":"text","text":"abc"}"#.utf8))
-        let turns = live.updates(after: [
-            TurnItem(id: "a", prompt: "", sentAt: "", events: [], status: "completed"),
-            TurnItem(id: "b", prompt: "old", sentAt: "", events: [event], status: "running")
-        ])
-        XCTAssertEqual(turns.compactMap(\.id), ["d", "c", "b"])
-        XCTAssertNil(turns.last?.prompt)
-        XCTAssertEqual(turns.last?.output, "def")
+    func testModelSelectionExpiresWithOwnerSettingsOrCapabilities() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let control = LiveControl(root: root, ref: ref)
+        let transport = LiveTransport(control.journal)
+        let api = APIClient(transport: transport)
+        await transport.setOwnerModel("first", editable: true)
+        await control.refresh(api)
+        let target = try XCTUnwrap(control.session?.registration)
+        let choice = LastModelSettings(provider: .codex, model: "mine")
+        control.chooseModel(choice, for: target)
+        control[target] = "hello"
+        await control.refresh(api)
+        XCTAssertEqual(control.selectedModel, choice)
+        await transport.setOwnerModel("second", editable: true)
+        await control.refresh(api)
+        XCTAssertEqual(control.selectedModel?.model, "second")
+        control.chooseModel(choice, for: target)
+        await transport.setOwnerModel("second", editable: false)
+        await control.refresh(api)
+        let live = try XCTUnwrap(control.session)
+        let send = try XCTUnwrap(control.submission(live, text: "hello"))
+        XCTAssertNil(send.model)
     }
 
-    func testFullySyncedRunningTurnDoesNotReserveLiveSpace() throws {
-        let data = Data(#"{"machineId":"owner","id":"s","turns":[{"id":"a","prompt":"old","output":"abc"},{"id":"b","error":"failed"}]}"#.utf8)
+    func testLiveSettingsAndRewindAreBoundToOwnerCapabilities() throws {
+        func snapshot(scope: String, model: Bool = true, rewind: Bool = false) throws -> LiveSession {
+            var data: [String: Any] = [
+                "id": "s", "machineId": "host", "deviceId": "paired", "name": "Lab", "online": true,
+                "scope": scope, "canChangeModel": model, "canRewind": !rewind, "canUndoRewind": rewind,
+                "provider": "codex", "permissionMode": "ask", "turnId": "latest", "canSend": true
+            ]
+            if rewind { data["rewindTurnId"] = "first" }
+            return try JSONDecoder().decode(LiveSession.self, from: JSONSerialization.data(withJSONObject: data))
+        }
+        let execute = try snapshot(scope: "execute")
+        XCTAssertNil(LiveOperation(execute, action: .rewind, targetTurnId: "first"))
+        let send = try XCTUnwrap(LiveOperation(execute, action: .send, prompt: "go", model: "", effort: "", fast: false))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(send)) as? [String: Any])
+        XCTAssertEqual(payload["model"] as? String, "")
+        XCTAssertEqual(payload["fast"] as? Bool, false)
+        XCTAssertNil(LiveOperation(try snapshot(scope: "full", model: false), action: .send,
+                                   prompt: "go", model: "new", effort: "high", fast: false))
+        let full = try snapshot(scope: "full")
+        XCTAssertEqual(LiveOperation(full, action: .rewind, targetTurnId: "first")?.targetTurnId, "first")
+        let pending = try snapshot(scope: "full", rewind: true)
+        XCTAssertNotNil(LiveOperation(pending, action: .undoRewind))
+        XCTAssertNotEqual(full.registration, pending.registration)
+        XCTAssertNil(LiveOperation(try snapshot(scope: "execute", rewind: true), action: .send, prompt: "replace"))
+    }
+
+    func testSecretPeerApprovalOnlyAllowsRejection() throws {
+        let data = Data(#"""
+        {"id":"s","machineId":"host","deviceId":"paired","name":"Lab","online":true,
+         "scope":"full","provider":"codex","permissionMode":"ask","turnId":"latest","canAnswer":true,
+         "approvals":[{"requestId":"q","title":"Masked","approvalSource":"secret","command":"hidden",
+         "approvalDanger":95,"options":[{"name":"Yes","optionId":"y","kind":"allow_once"},
+         {"name":"No","optionId":"n","kind":"reject_once"}]}]}
+        """#.utf8)
         let live = try JSONDecoder().decode(LiveSession.self, from: data)
-        let event = try JSONDecoder().decode(AgentEventItem.self, from: Data(#"{"id":"e","type":"text","text":"abc"}"#.utf8))
-        let synced = TurnItem(id: "a", prompt: "old", sentAt: "", events: [event], status: "running")
-        XCTAssertEqual(live.updates(after: [synced]).compactMap(\.id), ["b"])
+        let approval = try XCTUnwrap(live.approvals?.first)
+        XCTAssertNil(approval.command)
+        XCTAssertNil(approval.danger)
+        XCTAssertNil(LiveOperation(live, action: .answer, requestId: "q", optionId: "y"))
+        XCTAssertNotNil(LiveOperation(live, action: .answer, requestId: "q", optionId: "n"))
+    }
+
+    func testUndoOnlyClearsMatchingDraftAndRetriesFailedCleanup() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        func snapshot(_ generation: Int) throws -> LiveSession {
+            let data = Data(#"""
+            {"id":"s","machineId":"host","deviceId":"paired","name":"Lab","online":true,
+             "scope":"full","provider":"codex","permissionMode":"ask","turnId":"latest",
+             "canUndoRewind":true,"canSend":true,"rewindTurnId":"first","draftGeneration":\#(generation)}
+            """#.utf8)
+            return try JSONDecoder().decode(LiveSession.self, from: data)
+        }
+        let session = try snapshot(1)
+        let journal = LiveJournal(root: root, ref: session.ref)
+        let draft = try XCTUnwrap(LiveOperation(session, action: .send, prompt: "keep"))
+        try journal.saveDrafts([draft])
+        let control = LiveControl(root: root, ref: session.ref)
+        let newer = try XCTUnwrap(LiveOperation(try snapshot(2), action: .undoRewind))
+        XCTAssertTrue(control.begin(newer))
+        control.finish(newer, response: LiveOutcome(outcome: "accepted"))
+        XCTAssertEqual(control[draft.registration], "keep")
+        let undo = try XCTUnwrap(LiveOperation(session, action: .undoRewind))
+        XCTAssertTrue(control.begin(undo))
+        try FileManager.default.removeItem(at: journal.draftFile)
+        try FileManager.default.createDirectory(at: journal.draftFile, withIntermediateDirectories: false)
+        control.finish(undo, response: LiveOutcome(outcome: "accepted"))
+        XCTAssertTrue(control.storageFailed)
+        try FileManager.default.removeItem(at: journal.draftFile)
+        control.reloadJournal()
+        XCTAssertFalse(control.locked)
+        XCTAssertEqual(control[draft.registration], "")
     }
 
     func testSparseOfflineSession() throws {

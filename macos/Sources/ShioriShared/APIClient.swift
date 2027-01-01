@@ -919,16 +919,19 @@ public actor APIClient {
 }
 
 extension APIClient {
-    public func liveSession(_ ref: ThreadRef) async throws -> LiveSession {
-        let session: LiveSession = try await callDecode(method: "targets.live", params: [
-            "machineId": ref.machineId, "id": ref.threadId
-        ])
+    public func liveSession(_ ref: ThreadRef, knownTurnId: String? = nil, includeModels: Bool = false) async throws -> LiveSession {
+        var params: [String: Any] = ["machineId": ref.machineId, "id": ref.threadId]
+        params["knownTurnId"] = knownTurnId
+        if includeModels { params["includeModels"] = true }
+        let session: LiveSession = try await callDecode(method: "targets.live", params: params)
         guard session.ref == ref else { throw APIError.invalidResponse("Live session mismatch") }
         return session
     }
 
     public func controlTargetSession(_ operation: LiveOperation) async throws -> LiveOutcome {
-        let data = try await transport.call(method: "targets.control", params: JSONEncoder().encode(operation))
+        var request = operation
+        request.rewindTurnId = nil // Only needed to restore the matching local draft.
+        let data = try await transport.call(method: "targets.control", params: JSONEncoder().encode(request))
         return try decoder.decode(LiveOutcome.self, from: data)
     }
 }

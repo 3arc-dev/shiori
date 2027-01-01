@@ -270,9 +270,9 @@ func groupAgyModels(options []modelOption) []modelOption {
 	return models
 }
 
-func (w *window) modelSelection(d domain.Draft) (modelOption, string) {
+func (models *catalog) modelSelection(d domain.Draft) (modelOption, string) {
 	id := textValue(d.Model)
-	for _, option := range w.models.options(d.Provider) {
+	for _, option := range models.options(d.Provider) {
 		for effort, variant := range option.variants {
 			if variant == id {
 				return option, effort
@@ -285,7 +285,7 @@ func (w *window) modelSelection(d domain.Draft) (modelOption, string) {
 	// Claude lists aliases. Keep an existing version pin and use its
 	// matching alias only for reasoning capabilities.
 	if d.Provider == "claude" && id != "" {
-		for _, alias := range w.models.Claude {
+		for _, alias := range models.Claude {
 			if alias.ResolvedModel == id {
 				alias.ID, alias.Label = id, id
 				return alias, textValue(domain.StringValue(d.Effort))
@@ -295,9 +295,9 @@ func (w *window) modelSelection(d domain.Draft) (modelOption, string) {
 	return modelOption{ID: id}, textValue(domain.StringValue(d.Effort))
 }
 
-func (w *window) setEffort(d *domain.Draft, value string) {
+func (models *catalog) setEffort(d *domain.Draft, value string) {
 	if d.Provider == "agy" {
-		m, _ := w.modelSelection(*d)
+		m, _ := models.modelSelection(*d)
 		if id := m.variants[value]; id != "" {
 			d.Model, d.Effort = &id, nil
 		}
@@ -306,10 +306,10 @@ func (w *window) setEffort(d *domain.Draft, value string) {
 	d.Effort = effortValue(value)
 }
 
-func (w *window) modelChoices(d domain.Draft, defaultModel string) ([]string, map[string]string) {
+func (models *catalog) modelChoices(d domain.Draft, defaultModel string) ([]string, map[string]string) {
 	ids := []string{""}
 	names := map[string]string{"": defaultModel}
-	for _, m := range w.models.options(d.Provider) {
+	for _, m := range models.options(d.Provider) {
 		if _, ok := names[m.ID]; ok {
 			continue
 		}
@@ -319,7 +319,7 @@ func (w *window) modelChoices(d domain.Draft, defaultModel string) ([]string, ma
 			names[m.ID] = m.ID
 		}
 	}
-	if current, _ := w.modelSelection(d); !slices.Contains(ids, current.ID) {
+	if current, _ := models.modelSelection(d); !slices.Contains(ids, current.ID) {
 		ids = append(ids, current.ID)
 		names[current.ID] = current.ID
 	}
@@ -369,7 +369,7 @@ func (w *window) modelRows(d domain.Draft, available []string) []modelRow {
 		if provider == d.Provider {
 			draft = d
 		}
-		ids, names := w.modelChoices(draft, tr("Provider default"))
+		ids, names := w.models.modelChoices(draft, tr("Provider default"))
 		for _, id := range w.modelMenu(provider, ids) {
 			entry := modelRow{provider, id, names[id], id != "" && slices.Contains(w.prefs.RecentModels[provider], id)}
 			if entry.recent {
@@ -402,7 +402,7 @@ func (w *window) modelBrowser(d *domain.Draft, available []string, draw func()) 
 	scroll.SetMinContentHeight(125)
 	rows := w.modelRows(*d, available)
 	var quotas, marks []*gtk.Label
-	current, _ := w.modelSelection(*d)
+	current, _ := w.models.modelSelection(*d)
 	var selected *gtk.ListBoxRow
 	for _, m := range rows {
 		name := m.name
@@ -444,7 +444,7 @@ func (w *window) modelBrowser(d *domain.Draft, available []string, draw func()) 
 	query.ConnectChanged(list.InvalidateFilter)
 	choose := func(r *gtk.ListBoxRow) {
 		m := rows[r.Index()]
-		current, _ := w.modelSelection(*d)
+		current, _ := w.models.modelSelection(*d)
 		if d.Provider == m.provider && current.ID == m.id {
 			return
 		}
@@ -455,7 +455,7 @@ func (w *window) modelBrowser(d *domain.Draft, available []string, draw func()) 
 		if m.id != "" {
 			d.Model = &m.id
 		}
-		d.Effort = w.modelEffort(*d)
+		d.Effort = w.models.modelEffort(*d)
 		draw()
 	}
 	list.ConnectRowActivated(choose)
@@ -503,7 +503,7 @@ func (w *window) modelBrowser(d *domain.Draft, available []string, draw func()) 
 		}
 	})
 	update := func() {
-		current, _ := w.modelSelection(*d)
+		current, _ := w.models.modelSelection(*d)
 		for i, m := range rows {
 			if m.provider == d.Provider && m.id == current.ID {
 				marks[i].SetOpacity(1)
@@ -534,8 +534,8 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			if update != nil {
 				update()
 			}
-			values := w.effortChoices(*d)
-			_, key := w.modelSelection(*d)
+			values := w.models.effortChoices(*d)
+			_, key := w.models.modelSelection(*d)
 			efforts.SetVisible(len(values) > 1)
 			if len(values) < 2 {
 				return
@@ -546,7 +546,7 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 				}
 				return v
 			}, func(v string) {
-				w.setEffort(d, v)
+				w.models.setEffort(d, v)
 				if d.Provider == "agy" {
 					syncingModel = true
 					custom.SetText(textValue(d.Model))
@@ -563,13 +563,13 @@ func (w *window) agentForm(d *domain.Draft, available []string, requireModel boo
 			if id != "" {
 				d.Model = &id
 			}
-			d.Effort = w.modelEffort(*d)
+			d.Effort = w.models.modelEffort(*d)
 			drawEffort()
 		})
 		if requireModel {
-			ids, names := w.modelChoices(*d, defaultModel)
+			ids, names := w.models.modelChoices(*d, defaultModel)
 			ids = w.modelMenu(d.Provider, ids)
-			current, _ := w.modelSelection(*d)
+			current, _ := w.models.modelSelection(*d)
 			modelList := dropdown(ids, current.ID, func(id string) string {
 				name := []rune(names[id])
 				if len(name) > 42 {
@@ -687,7 +687,7 @@ func (w *window) rememberModel(d domain.Draft) {
 	}
 	p.Provider, p.LastModel, p.LastEffort, p.LastFast = d.Provider, model, effort, fast
 	if model != "" {
-		chosen, _ := w.modelSelection(d)
+		chosen, _ := w.models.modelSelection(d)
 		model = chosen.ID
 		if p.RecentModels == nil {
 			p.RecentModels = make(map[string][]string)
@@ -735,8 +735,8 @@ func (w *window) newSessionModel() domain.Draft {
 		d.Model = &id
 	}
 	d.Fast = d.Provider == "codex" && p.LastFast
-	d.Effort = w.modelEffort(d)
-	if d.Provider != "agy" && d.Effort == nil && domain.ValidEffort(p.LastEffort) && slices.Contains(w.effortChoices(d), p.LastEffort) {
+	d.Effort = w.models.modelEffort(d)
+	if d.Provider != "agy" && d.Effort == nil && domain.ValidEffort(p.LastEffort) && slices.Contains(w.models.effortChoices(d), p.LastEffort) {
 		d.Effort = effortValue(p.LastEffort)
 	}
 	return d
@@ -760,16 +760,16 @@ func (w *window) modelMenu(provider string, models []string) []string {
 	return models
 }
 
-func (w *window) modelEffort(d domain.Draft) []byte {
-	m, _ := w.modelSelection(d)
+func (models *catalog) modelEffort(d domain.Draft) []byte {
+	m, _ := models.modelSelection(d)
 	if domain.ValidEffort(m.DefaultEffort) && slices.Contains(m.Efforts, m.DefaultEffort) {
 		return effortValue(m.DefaultEffort)
 	}
 	return nil
 }
 
-func (w *window) effortChoices(d domain.Draft) []string {
-	m, _ := w.modelSelection(d)
+func (models *catalog) effortChoices(d domain.Draft) []string {
+	m, _ := models.modelSelection(d)
 	if d.Provider == "agy" && m.variants[""] == "" {
 		return m.Efforts
 	}

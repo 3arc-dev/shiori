@@ -609,7 +609,7 @@ func (w *window) loaded(list []session, projects []domain.Project, detail *sessi
 	} else if changed || first {
 		w.renderSidebar()
 	}
-	if changed || first || !same || w.active != w.edits[w.sel] {
+	if changed || first || !same || (detail == nil || !detail.ReadOnly) && w.active != w.edits[w.sel] {
 		w.renderHeader()
 	}
 	// A related session can arrive or disappear without changing the selected detail.

@@ -164,9 +164,7 @@ var japaneseUI = map[string]string{
 
 	"Enable daemon.enabled in local/config.json, restart Shiori and check the local daemon.": "local/config.json の daemon.enabled を true にし、Shiori を再起動してローカルデーモンを確認してください。",
 	"Online": "オンライン",
-	"Live on %s  ·  %s  ·  Access: %s  ·  Status: %s  ·  Queued: %s":               "ライブ  ·  実行先 %s  ·  %s  ·  権限 %s  ·  状態 %s  ·  キュー %s 件",
 	"Cannot access the local operation record. Check local directory permissions.": "操作記録にアクセスできません。local ディレクトリの権限を確認してください。",
-	"Text only  ·  Enter to send  ·  Shift+Enter for a new line":                   "テキストのみ  ·  Enter で送信  ·  Shift+Enter で改行",
 	"\nOption ID: ": "\n選択肢 ID: ",
 	"Outcome unknown. Check this operation on the owner before trying again.": "操作結果が未確定です。再操作の前に所有者の端末で以下の操作結果を確認してください。",
 	"I checked the outcome…":       "結果を確認した…",
@@ -203,7 +201,6 @@ var japaneseUI = map[string]string{
 
 	"\nCheck the conversation and queue before sending again.": "\n再送信する前に会話とキューを確認してください。",
 
-	"\nCommand:\n":  "\nコマンド:\n",
 	"\nDevice ID: ": "\nデバイス ID: ",
 	"\nDigest: ":    "\nダイジェスト: ",
 
@@ -806,9 +803,12 @@ var japaneseUI = map[string]string{
 	"Read only":                       "読み取り専用",
 	"Local history is read-only  ·  ": "手元の履歴は読み取り専用  ·  ",
 	"At last sync  ·  %s":             "同期時点  ·  %s",
-	"End of local history":            "ここまでが手元の履歴です",
-	"Read only (ask)":                 "読み取り専用（ask）",
-	"Read only (plan)":                "読み取り専用（plan）",
+	"Some turns are missing. Sync history on this computer.": "表示されていないターンがあります。このコンピュータで履歴を同期してください。",
+	"\nRewind to turn: ":   "\n巻き戻し先のターン: ",
+	"Use rewound prompt":   "巻き戻した指示を使う",
+	"End of local history": "ここまでが手元の履歴です",
+	"Read only (ask)":      "読み取り専用（ask）",
+	"Read only (plan)":     "読み取り専用（plan）",
 
 	"Read-only allows reading and copying history. Execute also allows running, queueing, stopping, archiving and previewing files in permitted projects, including sessions started elsewhere. Full also allows answering approval requests. Only approve devices you recognize.": "「読み取り専用」では履歴を閲覧・複製できます。「実行」では許可済みのプロジェクトで、他の端末が開始したセッションを含め、実行・キュー追加・停止・アーカイブ・ファイルのプレビューもできます。「フル」では承認要求にも回答できます。心当たりのあるデバイスだけを承認してください。",
 

@@ -308,6 +308,13 @@ func (w *window) updateShortcutLabels() {
 	w.prompt.SetTooltipText(strings.Join([]string{shortcutText(tr("Send"), "prompt.send"), shortcutText(tr("New line"), "prompt.newline"), tr("Type / for skills")}, "\n"))
 }
 
+func (w *window) promptView() *gtk.TextView {
+	if w.live != nil {
+		return w.live.input
+	}
+	return w.prompt
+}
+
 func (w *window) focusPrompt() {
 	w.hideOptions()
 	if w.live != nil && w.live.input != nil {
@@ -386,15 +393,19 @@ func (w *window) runShortcut(action string) {
 	case "quit":
 		w.win.Close()
 	case "stop":
-		if w.stop.Visible() && w.stop.IsSensitive() {
+		if p := w.live; p != nil {
+			if c := p.session.command("stop"); p.session.allows(c) {
+				p.control(c)
+			}
+		} else if w.composePane.Visible() && w.stop.Visible() && w.stop.IsSensitive() {
 			w.stopCurrent()
 		}
 	case "rename":
-		if w.detail != nil {
+		if w.detail != nil && !w.detail.ReadOnly {
 			w.rename(*w.detail)
 		}
 	case "archive":
-		if w.detail != nil {
+		if w.detail != nil && !w.detail.ReadOnly {
 			w.archive(*w.detail)
 		}
 	}
@@ -404,12 +415,13 @@ func (w *window) shortcuts() {
 	control := gtk.NewEventControllerKey()
 	control.SetPropagationPhase(gtk.PhaseCapture)
 	control.ConnectKeyPressed(func(key, _ uint, state gdk.ModifierType) bool {
-		if w.preedit || w.live != nil && w.live.preedit {
+		view := w.promptView()
+		if w.live == nil && w.preedit || w.live != nil && w.live.preedit {
 			return false
 		}
 		// Some input methods consume Return without reporting a preedit string.
-		if w.prompt.HasFocus() && (key == gdk.KEY_Return || key == gdk.KEY_KP_Enter) &&
-			C.filterPromptKey(C.guintptr(w.prompt.Object.Native()), C.guintptr(control.Object.Native())) != 0 {
+		if view != nil && view.HasFocus() && (key == gdk.KEY_Return || key == gdk.KEY_KP_Enter) &&
+			C.filterPromptKey(C.guintptr(view.Object.Native()), C.guintptr(control.Object.Native())) != 0 {
 			return true
 		}
 		switch key {
@@ -463,12 +475,16 @@ func (w *window) shortcuts() {
 			w.focusPrompt()
 			return true
 		}
-		if w.prompt.HasFocus() && w.active != nil && w.prompt.IsSensitive() {
+		if view != nil && view.HasFocus() && (w.live != nil || w.active != nil) && view.IsSensitive() {
 			switch command := bindings.action("prompt", key, state); command {
 			case "send":
-				w.submit()
+				if p := w.live; p != nil {
+					p.submit(p.session.promptCommand())
+				} else {
+					w.submit()
+				}
 			case "newline":
-				w.promptNewline()
+				promptNewline(view)
 			case "previous", "next":
 				return w.history(command == "previous")
 			case "messages":
@@ -602,7 +618,7 @@ func (w *window) shortcutMenu() *gtk.MenuButton {
 		}
 		return item
 	}
-	prompts := w.detail != nil && len(w.detail.Turns) > 0
+	prompts := w.detail != nil && len(w.conversationSession().Turns) > 0
 	var rewind func()
 	if w.canRewind() {
 		rewind = w.pickRewind
@@ -624,6 +640,10 @@ func (w *window) shortcutMenu() *gtk.MenuButton {
 // Keep the normal composer compact. Expand the three fields in place while
 // tabbing through them. The full editor still accepts custom model IDs.
 func (w *window) hideOptions() {
+	if p := w.live; p != nil {
+		p.options.SetVisible(false)
+		p.agent.SetVisible(p.session.Online)
+	}
 	w.options.SetVisible(false)
 	w.agent.SetVisible(true)
 }
@@ -646,6 +666,10 @@ func (w *window) afterOptions() {
 }
 
 func (w *window) focusOption(index int) {
+	if w.live != nil {
+		w.live.focusOption(index)
+		return
+	}
 	e := w.active
 	if e == nil || !w.composePane.Visible() || e.running || e.sending != nil || e.awaiting || !w.composePane.IsSensitive() {
 		if index < 0 {
@@ -655,28 +679,46 @@ func (w *window) focusOption(index int) {
 		}
 		return
 	}
-	d := e.value
-	providerIDs := w.enabledProviders(d.Provider)
-	model, effort := w.modelSelection(d)
-	modelIDs, names := w.modelChoices(d, tr("Provider default"))
-	choices := []struct {
+	w.modelOptions(index, e.value, &w.models, w.options, w.agent, e)
+}
+
+func (w *window) modelOptions(index int, d domain.Draft, models *catalog, options *gtk.Box, agent *gtk.Button, e *editor) {
+	var providerIDs []string
+	var original *domain.Draft
+	p := w.live
+	if e != nil {
+		providerIDs = w.enabledProviders(d.Provider)
+		original = e.beginModelChoice()
+	}
+	model, effort := models.modelSelection(d)
+	modelIDs, names := models.modelChoices(d, tr("Provider default"))
+	type choice struct {
 		title, value string
 		values       []string
 		label        func(string) string
-	}{
+	}
+	choices := []choice{
 		{tr("Provider"), d.Provider, providerIDs, providerName},
 		{tr("Model"), model.ID, modelIDs, func(id string) string { return names[id] }},
-		{tr("Effort"), effort, w.effortChoices(d), func(id string) string {
+		{tr("Effort"), effort, models.effortChoices(d), func(id string) string {
 			if id == "" {
 				return tr("Default")
 			}
 			return id
 		}},
 	}
-	clear(w.options)
-	w.agent.SetVisible(false)
-	w.options.SetVisible(true)
-	original := e.beginModelChoice()
+	if d.Provider == "codex" {
+		choices = append(choices, choice{tr("Fast mode"), fmt.Sprint(d.Fast), []string{"false", "true"}, func(v string) string {
+			if v == "true" {
+				return tr("Fast")
+			}
+			return tr("Default")
+		}})
+	}
+	clear(options)
+	agent.SetVisible(false)
+	options.SetVisible(true)
+
 	var buttons []*gtk.Button
 	for field, c := range choices {
 		if len(c.values) < 2 {
@@ -685,7 +727,7 @@ func (w *window) focusOption(index int) {
 		i := len(buttons)
 		current := slices.Index(c.values, c.value)
 		selectValue := func(selected int) {
-			if selected < 0 || selected >= len(c.values) || selected == current && (field != 2 || sameAgent(d, e.value)) || !w.options.Visible() {
+			if selected < 0 || selected >= len(c.values) || selected == current && (field != 2 || e == nil || sameAgent(d, e.value)) || !options.Visible() {
 				return
 			}
 			value := c.values[selected]
@@ -698,9 +740,19 @@ func (w *window) focusOption(index int) {
 				if value != "" {
 					next.Model = &value
 				}
-				next.Effort = w.modelEffort(next)
+				next.Effort = models.modelEffort(next)
 			case 2:
-				w.setEffort(&next, value)
+				models.setEffort(&next, value)
+			case 3:
+				next.Fast = value == "true"
+			}
+			if e == nil {
+				if w.live == p && p.models == models && p.session.canEditModel() && !p.state.locked() && !p.refreshing {
+					p.choice = &next
+					p.agentLabel.SetText(agentName(next))
+					p.focusOption(i)
+				}
+				return
 			}
 			w.changeAgent(w.win, e, original, next, func() { w.focusOption(i) })
 		}
@@ -716,7 +768,7 @@ func (w *window) focusOption(index int) {
 		}
 		open := func() {
 			ids := c.values
-			if field == 1 {
+			if field == 1 && e != nil {
 				ids = w.modelMenu(d.Provider, ids)
 			}
 			w.optionPicker(c.title, ids, c.label, slices.Index(ids, c.value), func(n int) {
@@ -751,7 +803,7 @@ func (w *window) focusOption(index int) {
 			return true
 		})
 		b.AddController(keys)
-		w.options.Append(b)
+		options.Append(b)
 		buttons = append(buttons, b)
 	}
 	if len(buttons) == 0 {

@@ -54,6 +54,7 @@ final class AppStore: ObservableObject, Identifiable {
     @Published var ownerText = ""
     private struct Inputs {
         let drafts: [String: LocalDraft]
+        let replacements: [String: ReplacementEdit]
         let queues: [String: String]
         let creation: UnconfirmedCreation?
         let generations: [String: UInt64]
@@ -122,6 +123,7 @@ final class AppStore: ObservableObject, Identifiable {
         var tailTurnID: String? = nil
         var attachments = DraftAttachmentEditorState()
         var attachmentGeneration: UInt64? = nil
+        var settings: SessionSettings? = nil
     }
     @Published var autosavingIDs: Set<String> = []
     @Published var autosaveError: String?
@@ -135,7 +137,8 @@ final class AppStore: ObservableObject, Identifiable {
     @Published var queueDrafts: [String: String] = [:]
     @Published var localDrafts: [String: LocalDraft] = [:]
     private var client: APIClient?
-    private var transport: HTTPTransport?
+    private var transport: (any RPCTransport)?
+    private var capabilities: OwnerSession.Capabilities?
     private var observer: Task<Void, Never>?
     private var active = false
     private var observerEpoch = 0
@@ -159,13 +162,14 @@ final class AppStore: ObservableObject, Identifiable {
         return result
     }
 
-    init(client: APIClient? = nil, defaults: UserDefaults = .standard, ownerRef: ThreadRef? = nil) {
+    init(transport: (any RPCTransport)? = nil, defaults: UserDefaults = .standard, ownerRef: ThreadRef? = nil) {
         self.defaults = defaults
         confirmedErrorTurnCounts = defaults.dictionary(forKey: Self.confirmedErrorsKey) as? [String: Int] ?? [:]
         modelSelections = defaults.data(forKey: Self.modelSelectionsKey)
             .flatMap { try? JSONDecoder().decode(ModelSelections.self, from: $0) } ?? ModelSelections()
-        if let client {
-            self.client = client
+        if let transport {
+            self.transport = transport
+            client = APIClient(transport: transport)
             if let ownerRef {
                 self.ownerRef = ownerRef
                 selectedRef = ownerRef
@@ -194,7 +198,7 @@ final class AppStore: ObservableObject, Identifiable {
         let nextTransport = try ordered.first.map { try HTTPTransport(device: $0) }
         try DeviceKeychain.save(ordered)
         if let device {
-            inactiveInputs[device.machineID] = Inputs(drafts: localDrafts, queues: queueDrafts,
+            inactiveInputs[device.machineID] = Inputs(drafts: localDrafts, replacements: replacements, queues: queueDrafts,
                 creation: unconfirmedCreation, generations: autosaveGenerations)
         }
         clearPairing()
@@ -204,6 +208,7 @@ final class AppStore: ObservableObject, Identifiable {
             configure(next, transport: nextTransport)
             if let saved = inactiveInputs.removeValue(forKey: next.machineID) {
                 localDrafts = saved.drafts
+                replacements = saved.replacements
                 queueDrafts = saved.queues
                 unconfirmedCreation = saved.creation
                 autosaveGenerations = saved.generations
@@ -216,8 +221,7 @@ final class AppStore: ObservableObject, Identifiable {
 
     func openOwner(_ target: PairedDevice, ref: ThreadRef) throws -> AppStore {
         let transport = try HTTPTransport(device: target)
-        let owner = AppStore(client: APIClient(transport: transport), defaults: defaults, ownerRef: ref)
-        owner.transport = transport
+        let owner = AppStore(transport: transport, defaults: defaults, ownerRef: ref)
         owner.ownerDevice = target
         owner.onOwnerRevoked = { [weak self] in
             guard let self, self.devices.contains(where: { $0.machineID == target.machineID && $0.deviceID == target.deviceID }) else { return }
@@ -294,7 +298,7 @@ final class AppStore: ObservableObject, Identifiable {
     }
 
     func unpair() async -> String? {
-        guard !busy, autosavingIDs.isEmpty, let device, let transport else { return nil }
+        guard !busy, autosavingIDs.isEmpty, let device, let transport = transport as? HTTPTransport else { return nil }
         busy = true; defer { busy = false }
         do { try activate(devices.filter { $0.machineID != device.machineID }) }
         catch { return japanese ? "ペアリングを解除できませんでした。\(error.localizedDescription)" : "Could not unpair: \(error.localizedDescription)" }
@@ -320,7 +324,7 @@ final class AppStore: ObservableObject, Identifiable {
         client = nil; self.transport = nil; device = nil
         threads = []; projects = []; details = nil; selectedID = nil; selectedRef = nil; status = nil
         detailError = nil
-        autosaveError = nil; autosaveGenerations = [:]; localDrafts = [:]; queueDrafts = [:]
+        autosaveError = nil; autosaveGenerations = [:]; localDrafts = [:]; replacements = [:]; queueDrafts = [:]
         unconfirmedCreation = nil
         history = []
         models = .empty; modelLoadError = nil
@@ -440,15 +444,15 @@ final class AppStore: ObservableObject, Identifiable {
     }
 
     func openSessionLink(_ id: String) async {
-        guard let client else {
+        guard let client, let transport else {
             message = japanese ? "設定でコンピュータとペアリングしてください。" : "Pair with your computer in Settings to open this session."
             return
         }
         do {
-            let detail = try await client.getMobileThread(id: id)
+            let session = try await transport.ownerSession(id: id)
             guard self.client === client, !Task.isCancelled else { return }
-            beginSelection(detail.thread.id)
-            applyDetail(detail)
+            beginSelection(session.detail.thread.id)
+            applyDetail(session)
         } catch {
             guard self.client === client else { return }
             if case APIError.rpc(let code, let reason) = error {
@@ -472,6 +476,7 @@ final class AppStore: ObservableObject, Identifiable {
     private func setSelection(_ id: String?, restoring previous: PreviousSession? = nil) {
         detailSequence += 1
         if id != selectedID { message = nil; autosaveError = nil }
+        capabilities = nil
         selectedRef = previous?.expectedRef
         selectedID = id; details = previous?.detail; detailError = nil
         resetOlderTurns()
@@ -556,17 +561,17 @@ final class AppStore: ObservableObject, Identifiable {
 
     @discardableResult private func loadDetail(id: String) async throws -> Bool {
         guard matchesSharedSelection() else { return false }
-        guard let client else {
+        guard let client, let transport else {
             detailError = japanese ? "設定でコンピュータとペアリングしてください。" : "Pair with your computer in Settings."
             return false
         }
         detailSequence += 1
         let sequence = detailSequence
         do {
-            let value = try await client.getMobileThread(id: id)
+            let value = try await transport.ownerSession(id: id)
             try Task.checkCancellation()
             guard selectedID == id, self.client === client, detailSequence == sequence else { return false }
-            guard matchesSharedSelection(value.thread) else { return false }
+            guard matchesSharedSelection(value.detail.thread) else { return false }
             applyDetail(value)
             return true
         } catch {
@@ -583,9 +588,11 @@ final class AppStore: ObservableObject, Identifiable {
         }
     }
 
-    private func applyDetail(_ value: MobileThreadDetails) {
-        let previous = details?.turns ?? []
-        let latestIDs = Set(value.turns.map(\.id))
+    private func applyDetail(_ session: OwnerSession) {
+        let value = session.detail
+        capabilities = session.capabilities
+        if details?.thread.rewindTurnId != value.thread.rewindTurnId { resetOlderTurns() }
+        let previous = olderTurns + (details?.turns ?? [])
         details = value
         if let conflict = permissionConflict, value.thread.id == conflict.id,
            value.thread.status != .waitingPermission || value.turns.last.map({ turn in
@@ -596,9 +603,9 @@ final class AppStore: ObservableObject, Identifiable {
         confirmError(value.thread)
         detailError = nil
         if olderTurnsThreadID == value.thread.id && (loadingOlderTurns || !olderTurns.isEmpty),
-           previous.contains(where: { latestIDs.contains($0.id) }) {
-            var seen = latestIDs
-            olderTurns = (olderTurns + previous).filter { seen.insert($0.id).inserted }
+           let first = value.turns.first, let index = previous.firstIndex(where: { $0.id == first.id }) {
+            // A rewind and replacement can both finish between refreshes.
+            olderTurns = Array(previous[..<index])
         } else {
             if loadingOlderTurns { resetOlderTurns() }
             olderTurns = []
@@ -799,8 +806,8 @@ final class AppStore: ObservableObject, Identifiable {
 
     func archive(id: String) async {
         guard let client, !busy, connection == .online, selectedID == id,
-              let thread = details?.thread, thread.id == id,
-              !thread.readOnly, !thread.isArchived, !thread.status.isActive,
+              let thread = details?.thread, thread.id == id, details?.executionBlock != "scope",
+              !thread.readOnly, !thread.isArchived, !thread.status.isActive, thread.rewindTurnId == nil,
               !autosavingIDs.contains(id), localDrafts[id]?.dirty != true else { return }
         busy = true; defer { busy = false }
         do {
@@ -881,6 +888,18 @@ final class AppStore: ObservableObject, Identifiable {
         }
     }
 
+    struct ReplacementEdit {
+        let session: OwnerPrompt
+        var text: String
+        var settings: SessionSettings
+    }
+    @Published var replacements: [String: ReplacementEdit] = [:]
+
+    var canEditDraftSettings: Bool {
+        ownerRef == nil && details?.thread.rewindTurnId == nil && currentSession?.canChangeModel == true
+            && (details?.executionBlock ?? "").isEmpty
+    }
+
     struct OwnerPrompt: Equatable {
         let ref: ThreadRef
         let turnID: String
@@ -888,34 +907,79 @@ final class AppStore: ObservableObject, Identifiable {
         let mode: PermissionMode?
         let generation: UInt64
         let queue: Bool
+        let rewindID: String?
+        let settings: SessionSettings
+        let canChangeModel: Bool
+    }
+
+    var rewindAction: OwnerPrompt? {
+        guard let session = currentSession, !session.queue, details?.deviceScope == "full",
+              capabilities?.supportsRewind == true, details?.executionBlock != "project",
+              details?.executionBlock != "scope" else { return nil }
+        if session.rewindID == nil {
+            guard (details?.executionBlock ?? "").isEmpty, details?.thread.effectiveQueuedCount == 0,
+                  !autosavingIDs.contains(session.ref.threadId), localDrafts[session.ref.threadId]?.dirty != true else { return nil }
+        }
+        return session
+    }
+
+    func changeRewind(_ expected: OwnerPrompt, target: String?) async {
+        guard let client, let transport, !busy, connection == .online, expected == rewindAction,
+              (target == nil) == (expected.rewindID != nil) else { return }
+        if let target, !displayedTurns.contains(where: { $0.id == target }) { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await transport.changeRewind(expected, target: target)
+            guard self.client === client else { return }
+            if target == nil { replacements[expected.ref.threadId] = nil }
+            await afterMutation(client, target == nil ? "Rewind undone." : "Session rewound.")
+        } catch {
+            await mutationFailure(client, error, action: target == nil ? "undo rewind" : "rewind")
+        }
     }
 
     var ownerPrompt: OwnerPrompt? {
-        guard let ref = ownerRef, let details, ref.matches(details.thread),
+        guard let session = currentSession, (details?.executionBlock ?? "").isEmpty,
+              ownerRef != nil || session.rewindID != nil else { return nil }
+        if session.rewindID != nil, details?.draftIsTruncated == true { return nil }
+        return session
+    }
+
+    private var currentSession: OwnerPrompt? {
+        guard let details, let ref = ownerRef ?? details.thread.ref, ref.matches(details.thread),
+              selectedID == ref.threadId, ref.canOpen(in: threads), ref.machineId == status?.machineId,
               details.deviceScope == "full" || details.deviceScope == "execute",
-              (details.executionBlock ?? "").isEmpty,
-              let turnID = details.turns.last?.id, !turnID.isEmpty,
               let generation = details.thread.draftGeneration else { return nil }
         let thread = details.thread
-        guard !thread.readOnly, !thread.isArchived, thread.status != .draft,
-              thread.rewindTurnId == nil, thread.crashRecovery == nil,
+        let pending = thread.rewindTurnId != nil
+        if pending {
+            guard thread.rewindTurnId?.isEmpty == false, details.deviceScope == "full", capabilities?.supportsRewind == true,
+                  generation > 0, details.draft != nil, !thread.status.isActive else { return nil }
+        }
+        guard let turnID = pending ? capabilities?.latestTurnId : details.turns.last?.id, !turnID.isEmpty,
+              !thread.readOnly, !thread.isArchived, thread.status != .draft, thread.crashRecovery == nil,
               !thread.status.isActive || (thread.canStop == true && thread.status == .running &&
                   (thread.currentTurnId == nil || thread.currentTurnId == turnID)) else { return nil }
         return OwnerPrompt(ref: ref, turnID: turnID, provider: thread.provider,
-                           mode: thread.permissionMode, generation: generation, queue: thread.status.isActive)
+                           mode: thread.permissionMode, generation: generation, queue: thread.status.isActive,
+                           rewindID: thread.rewindTurnId,
+                           settings: .init(model: thread.model ?? "", effort: thread.effort, fast: thread.fast ?? false),
+                           canChangeModel: !thread.status.isActive && capabilities?.supportsContinuationSettings == true)
     }
 
-    func submitOwnerPrompt(_ expected: OwnerPrompt, text: String) async -> Bool {
-        guard let client, !busy, connection == .online, expected == ownerPrompt,
+    func submitOwnerPrompt(_ expected: OwnerPrompt, text: String, settings: SessionSettings? = nil) async -> Bool {
+        guard let client, let transport, !busy, connection == .online, expected == ownerPrompt,
+              settings == nil || expected.canChangeModel,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         let id = expected.ref.threadId
         if expected.queue { return await enqueue(id: id, turnID: expected.turnID, prompt: text) }
         busy = true
         defer { busy = false }
         do {
-            let ack = try await client.continueThread(id: id, turnId: expected.turnID, provider: expected.provider,
-                permissionMode: expected.mode, generation: expected.generation, prompt: text)
-            guard ack.id == id, ack.turnId?.isEmpty == false else { throw HTTPTransportError.invalidResponse }
+            try await transport.sendPrompt(expected, text: text, settings: settings)
+            guard self.client === client else { return false }
+            if expected.rewindID != nil { replacements[id] = nil }
             await afterMutation(client, japanese ? "メッセージを受け付けました。" : "Message accepted.")
             return true
         } catch {

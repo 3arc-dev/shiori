@@ -85,6 +85,9 @@ shiori remote sync [NAME [status|on|off|now]]
 shiori remote projects --target NAME [--json]
 shiori remote run --target NAME --project NAME|ID [--provider PROVIDER] [--model MODEL] [--effort EFFORT] [--permission-mode MODE] "prompt"
 shiori remote show --target NAME SESSION_ID
+shiori remote continue --target NAME SESSION_ID [--model MODEL] [--effort EFFORT] [--fast | --no-fast] "prompt"
+shiori remote rewind --target NAME SESSION_ID TURN_ID
+shiori remote undo-rewind --target NAME SESSION_ID
 shiori remote answer --target NAME SESSION_ID REQUEST_ID OPTION_ID
 shiori update access DEVICE_ID allow|revoke
 shiori update --target NAME check|status|confirm ID|cancel ID|--version TAG [--when-idle] [--open]

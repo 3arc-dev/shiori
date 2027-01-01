@@ -57,7 +57,7 @@ func (w *window) renderHeader() {
 	ref := button(s.ref(), func() { copyText(s.ref()) }, "flat", "accent")
 	ref.SetTooltipText(tr("Copy session reference"))
 	w.header.Append(ref)
-	symbol, state, color, showSpinner := s.displayStatus()
+	symbol, state, color, showSpinner := w.statusSession(*s).displayStatus()
 	if showSpinner {
 		w.header.Append(row(5, runningMark(gtk.AlignCenter), label(state, color, "small")))
 	} else {
@@ -252,6 +252,15 @@ func (w *window) fork(source session, turnID string) {
 }
 
 func (w *window) rewind(turnID string) {
+	if p := w.live; p != nil {
+		c := p.session.command("rewind")
+		c.TargetTurnID = turnID
+		if !p.session.allows(c) || p.state.locked() || p.refreshing {
+			return
+		}
+		p.page().confirm(tr("Rewind session?"), c.description()+"\n"+tr("Restore this prompt as a draft. Sending it replaces subsequent turns. Files in the working directory will remain unchanged."), tr("Rewind"), func() { p.control(c) })
+		return
+	}
 	s := w.detail
 	if s == nil || !w.saved(s.ID) {
 		return
@@ -392,15 +401,23 @@ func (w *window) handoff(s session) {
 }
 
 func (w *window) canRewind() bool {
+	if p := w.live; p != nil {
+		return p.session.rewindable() && !p.state.locked() && !p.refreshing
+	}
 	s := w.detail
 	return s != nil && s.canRewind()
 }
 
 func (w *window) pickRewind() {
-	if !w.canRewind() || !w.saved(w.sel) {
+	if !w.canRewind() || w.live == nil && !w.saved(w.sel) {
 		return
 	}
-	s := w.detail
+	s := w.conversationSession()
+	p := w.live
+	var expected liveControl
+	if p != nil {
+		expected = p.session.command("rewind")
+	}
 	if s.earlierCount() > 0 {
 		w.loadHistory(w.pickRewind)
 		return
@@ -432,7 +449,7 @@ func (w *window) pickRewind() {
 		}
 		id := ids[r.Index()]
 		win.Close()
-		if w.sel == s.ID && w.detail != nil && w.detail.last().ID == s.last().ID {
+		if w.sel == s.ID && w.detail != nil && w.live == p && (p == nil && w.detail.last().ID == s.last().ID || p != nil && p.session.command("rewind") == expected) {
 			w.rewind(id)
 		}
 	}

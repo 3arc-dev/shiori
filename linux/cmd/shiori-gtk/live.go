@@ -2,14 +2,13 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/diamondburned/gotk4/pkg/gdk/v4"
+	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/diamondburned/gotk4/pkg/glib/v2"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 )
@@ -32,7 +31,13 @@ type livePanel struct {
 	refreshing, discard            bool
 	bound                          liveTarget
 	pane, details, editor, actions *gtk.Box
-	header, notice                 *gtk.Label
+	notice, agentLabel             *gtk.Label
+	agent                          *gtk.Button
+	options                        *gtk.Box
+	models                         *catalog
+	choice                         *domain.Draft
+	loadingModels, previewing      bool
+	seeded                         liveControl
 	input                          *gtk.TextView
 	detailScroll, inputScroll      *gtk.ScrolledWindow
 	preedit                        bool
@@ -41,6 +46,8 @@ type livePanel struct {
 func (w *window) dropLive() {
 	if p := w.live; p != nil {
 		w.live = nil
+		w.historyIndex = 0
+		w.drawApprovals()
 		if p.cancel != nil {
 			p.cancel()
 		}
@@ -102,16 +109,20 @@ func (w *window) showLive() {
 	st := w.liveStateFor(ref)
 	p := &livePanel{w: w, ref: ref, state: st}
 	w.live = p
-	p.header, p.notice = paragraph("", "heading"), paragraph("")
-	p.details, p.editor, p.actions = column(6), column(4), row(6)
-	scroll := scroller(p.details)
-	p.detailScroll = scroll
-	scroll.SetVExpand(false)
-	scroll.SetMinContentHeight(80)
-	scroll.SetMaxContentHeight(200)
-	scroll.SetPropagateNaturalHeight(true)
-	p.pane = column(4, gtk.NewSeparator(gtk.OrientationHorizontal), p.header, p.notice, scroll, p.editor, p.actions)
-	margin(&p.pane.Widget, 6, 16)
+	p.notice = paragraph("", "small", "muted")
+	p.details, p.editor, p.actions = column(6), column(4), row(2)
+	p.detailScroll = approvalScroll(p.details, w.approvalHeight())
+	p.agentLabel = line("")
+	p.agent = button("", func() { p.focusOption(0) }, "flat", "strong")
+	p.agent.SetChild(row(5, p.agentLabel, gtk.NewImageFromIconName("pan-down-symbolic")))
+	p.agent.SetHExpand(true)
+	p.options = row(4)
+	p.options.SetHExpand(true)
+	p.options.SetVisible(false)
+	dock := column(3, p.editor, row(2, p.agent, p.options, p.actions))
+	dock.AddCSSClass("composer")
+	p.pane = column(1, p.detailScroll, dock, p.notice)
+	margin(&p.pane.Widget, 4, 16)
 	w.mainPane.Append(p.pane)
 	p.render(tr("Checking connection…"))
 	if w.core == nil || !w.core.Daemon() {
@@ -133,7 +144,12 @@ func daemonAdvice() string {
 }
 
 func (p *livePanel) unavailable() {
-	p.session = liveSession{liveTarget: liveTarget{liveRef: p.ref, Name: p.session.Name}}
+	online := p.session.Online
+	p.session = liveSession{liveTarget: liveTarget{liveRef: p.ref, Name: p.session.Name, DeviceID: p.session.DeviceID}}
+	if online {
+		p.w.renderSidebar()
+	}
+	p.changed()
 	p.render(daemonAdvice())
 }
 
@@ -147,9 +163,10 @@ func (p *livePanel) poll() {
 	}
 	ctx, cancel := context.WithTimeout(p.w.ctx, 8*time.Second)
 	p.cancel = cancel
+	query := liveQuery{liveRef: p.ref, KnownTurnID: p.w.detail.last().ID}
 	go func() {
 		var s liveSession
-		err := core.Call(ctx, "targets.live", p.ref, &s)
+		err := core.Call(ctx, "targets.live", query, &s)
 		cancel()
 		glib.IdleAdd(func() {
 			p.cancel = nil
@@ -168,47 +185,108 @@ func (p *livePanel) poll() {
 			if s.liveRef != p.ref {
 				s = liveSession{Problem: "mismatch"}
 			}
+			if query.KnownTurnID != p.w.detail.last().ID {
+				p.poll()
+				return
+			}
 			if !p.refreshing && reflect.DeepEqual(p.session, s) {
 				return
 			}
 			p.refreshing = false
+			if p.session.command("send") != s.command("send") || !s.canEditModel() || !sameAgent(p.session.agentDraft(), s.agentDraft()) {
+				p.resetOptions()
+			}
+			statusChanged := p.session.Online != s.Online || p.session.Status != s.Status || !reflect.DeepEqual(p.session.QueuedCount, s.QueuedCount)
+			if p.session.promptCommand() != s.promptCommand() {
+				p.w.historyIndex = 0
+			}
 			p.session = s
+			if statusChanged {
+				p.w.renderSidebar()
+			}
+			p.changed()
 			p.render("")
 		})
 	}()
 }
 
+func (p *livePanel) changed() {
+	if !p.session.Online {
+		p.resetOptions()
+	}
+	p.w.renderHeader()
+	p.w.renderConversation()
+}
+
+func (s liveSession) agentDraft() domain.Draft {
+	d := domain.Draft{Provider: s.Provider, Effort: effortValue(s.Effort), Fast: s.Fast}
+	if s.Model != "" {
+		d.Model = &s.Model
+	}
+	return d
+}
+
+func (p *livePanel) resetOptions() {
+	p.models, p.choice = nil, nil
+	p.options.SetVisible(false)
+	p.agent.SetVisible(true)
+}
+
+func (p *livePanel) draft() domain.Draft {
+	if p.choice != nil {
+		return *p.choice
+	}
+	return p.session.agentDraft()
+}
+
+func (p *livePanel) focusOption(index int) {
+	s := p.session
+	if !s.canEditModel() || p.refreshing || p.state.locked() {
+		if index < 0 {
+			p.w.focusPrompt()
+		} else {
+			p.w.afterOptions()
+		}
+		return
+	}
+	if p.models != nil {
+		p.w.modelOptions(index, p.draft(), p.models, p.options, p.agent, nil)
+		return
+	}
+	if p.loadingModels {
+		return
+	}
+	p.loadingModels = true
+	p.render("")
+	var result liveSession
+	p.w.rpc("targets.live", liveQuery{liveRef: p.ref, KnownTurnID: p.w.detail.last().ID, IncludeModels: true}, &result, func(err error) {
+		p.loadingModels = false
+		if p.w.live != p {
+			return
+		}
+		p.render("")
+		if err != nil {
+			p.w.notice(errorText(err))
+			return
+		}
+		if result.Models == nil || !result.canEditModel() || result.command("send") != s.command("send") || p.session.command("send") != s.command("send") || !p.session.canEditModel() || p.refreshing || p.state.locked() {
+			p.w.notice(liveProblem("changed"))
+			return
+		}
+		p.models = result.Models
+		p.models.Agy = groupAgyModels(p.models.Agy)
+		p.focusOption(index)
+	})
+}
+
 func (p *livePanel) render(note string) {
 	s, st := p.session, p.state
-	name := s.Name
-	for _, t := range p.w.peerTargets {
-		if t.MachineID == p.ref.MachineID && t.DeviceID == s.DeviceID {
-			name = t.label(p.w.peerTargets)
-			break
-		}
+	if p.loadingModels {
+		note = tr("Checking connection…")
 	}
-	if name == "" {
-		name = p.ref.MachineID
+	if p.w.historyIndex > 0 {
+		note = tr("Prompt history  ·  Edit or send to use this prompt")
 	}
-	connection := tr("Disconnected")
-	if s.Online {
-		connection = tr("Online")
-	}
-	scope, status, count := "—", "—", "—"
-	if s.Scope != "" {
-		scope = peerScopeName(s.Scope)
-	}
-	if s.Status != "" {
-		status = statusText(s.Status)
-	}
-	if s.Online && s.QueuedCount != nil {
-		count = strconv.FormatInt(*s.QueuedCount, 10)
-	}
-	header := fmt.Sprintf(tr("Live on %s  ·  %s  ·  Access: %s  ·  Status: %s  ·  Queued: %s"), name, connection, scope, status, count)
-	if s.TurnID != "" {
-		header += "\n" + providerName(s.Provider) + " · " + modeName(s.PermissionMode) + tr("\nTurn ID: ") + s.TurnID
-	}
-	p.header.SetText(header)
 	if st.busy {
 		note = tr("Sending…")
 	} else if st.storageErr != nil {
@@ -226,9 +304,12 @@ func (p *livePanel) render(note string) {
 	defer func() { p.detailScroll.SetVisible(p.details.FirstChild() != nil) }()
 	clear(p.actions)
 	p.bindInput()
+	p.w.drawApprovals()
 	enabled := !st.locked() && !p.refreshing
 	p.editor.SetSensitive(enabled)
 	p.actions.SetSensitive(enabled)
+	p.agent.SetSensitive(enabled && s.canEditModel() && !p.loadingModels)
+	p.options.SetSensitive(enabled)
 	if st.storageErr != nil && !st.busy {
 		p.details.Append(button(tr("Refresh"), func() {
 			if p.w.live == p {
@@ -243,34 +324,24 @@ func (p *livePanel) render(note string) {
 			return !p.refreshing && p.session.Online && p.session.liveRef == p.ref
 		}, nil)
 	}
-	if len(s.Approvals) > 0 && !s.CanAnswer && s.Scope != "full" {
-		p.details.Append(paragraph(tr("Only devices with Full access can answer an active request. Refresh the connection after changing access.")))
-	}
-	if len(s.Approvals) > 0 {
-		p.details.Append(label(liveApprovalHeading(s.Approvals), "heading"))
-	}
-	for _, a := range s.Approvals {
-		p.approval(a, enabled)
-	}
-	for _, t := range s.updates(p.w.detail.Turns) {
-		if t.Truncated {
-			p.details.Append(paragraph(tr("This turn is shortened. Open it on the other computer for full details."), "heading"))
+	p.agentLabel.SetText(agentName(p.draft()))
+	p.agent.SetVisible(!p.options.Visible() && s.Online)
+	if s.Online {
+		if s.QueuedCount != nil && *s.QueuedCount > 0 {
+			p.actions.Append(label(tr("Queue")+" · "+strconv.FormatInt(*s.QueuedCount, 10), "muted"))
 		}
-		if t.Prompt != "" {
-			p.details.Append(paragraph(t.Prompt, "muted"))
-		}
-		if t.Error != "" {
-			p.details.Append(paragraph(t.Error, "error"))
-		}
-		if t.Output != "" {
-			p.details.Append(paragraph(t.Output))
-		} else if t.Prompt != "" {
-			p.details.Append(paragraph(tr("No reply yet."), "dim-label"))
+		p.actions.Append(label(modeName(s.PermissionMode), "muted", "small"))
+	}
+	if s.RewindTurnID != "" {
+		p.details.Append(paragraph(tr("Rewound to an earlier prompt."), "accent"))
+		if c := s.command("undoRewind"); s.allows(c) {
+			p.actions.Append(button(tr("Undo rewind"), func() {
+				p.page().confirm(tr("Undo rewind?"), tr("Discard edits to the rewound prompt and restore the previous conversation and draft."), tr("Undo rewind"), func() { p.control(c) })
+			}))
 		}
 	}
-	if s.allows(s.command("stop")) {
-		c := s.command("stop")
-		p.actions.Append(button(tr("Stop current run"), func() { p.control(c) }))
+	if c := s.command("stop"); s.allows(c) {
+		p.actions.Append(icon("media-playback-stop", shortcutText(tr("Stop current run"), "app.stop"), func() { p.control(c) }))
 	}
 	if p.input == nil {
 		return
@@ -281,8 +352,18 @@ func (p *livePanel) render(note string) {
 		}
 		p.notice.SetText(strings.TrimSpace(note + "\n" + tr("The turn or execution settings changed. Review the latest prompt and permissions.")))
 		p.notice.SetVisible(true)
-		p.actions.Append(button(tr("Use this text for the current turn and settings"), func() {
-			if p.w.live == p && p.session.promptCommand() == c && !st.busy && st.pending == nil {
+		if s.RewindTurnID != "" {
+			p.details.Append(paragraph(s.RewindPrompt))
+			p.details.Append(button(tr("Use rewound prompt"), func() {
+				if p.w.live == p && p.session.promptCommand() == c && !st.locked() && !p.refreshing {
+					st.contexts[c.liveTarget] = c
+					st.edit(c, s.RewindPrompt)
+					p.render("")
+				}
+			}))
+		}
+		p.details.Append(button(tr("Use this text for the current turn and settings"), func() {
+			if p.w.live == p && p.session.promptCommand() == c && !st.locked() && !p.refreshing {
 				st.contexts[c.liveTarget] = c
 				st.persistDrafts()
 				p.render("")
@@ -290,13 +371,15 @@ func (p *livePanel) render(note string) {
 		}))
 		return
 	}
-	p.actions.Append(space())
+
 	for _, action := range []string{"send", "enqueue"} {
-		if action == "send" && !s.CanSend || action == "enqueue" && (!s.CanEnqueue || s.TurnID == "") {
+		if action == "send" && !s.CanSend || action == "enqueue" && (!s.CanEnqueue || s.TurnID == "" || s.RewindTurnID != "") {
 			continue
 		}
 		c := s.command(action)
-		p.actions.Append(button(liveAction(action), func() { p.submit(c) }, "suggested-action"))
+		send := button(liveAction(action), func() { p.submit(c) }, "suggested-action")
+		send.SetSensitive(strings.TrimSpace(body(p.input)) != "")
+		p.actions.Append(send)
 	}
 }
 
@@ -320,45 +403,63 @@ func (p *livePanel) resizeInput() {
 func (p *livePanel) bindInput() {
 	s := p.session
 	target := s.liveTarget
-	if !s.canExecute() || (!s.CanSend && (!s.CanEnqueue || s.TurnID == "")) {
+	if !s.canCompose() {
+		p.w.historyIndex = 0
 		clear(p.editor)
 		p.input, p.inputScroll = nil, nil
 		p.preedit = false
 		return
 	}
+	if s.RewindTurnID == "" {
+		p.seeded = liveControl{}
+	}
+	if c := s.promptCommand(); s.RewindTurnID != "" && p.seeded != c && !p.state.locked() && !p.refreshing {
+		p.seeded = c
+		p.w.historyIndex = 0
+		if p.state.text[target] == "" {
+			p.state.edit(c, s.RewindPrompt)
+		}
+	}
 	if p.input != nil && p.bound == target {
+		if p.w.historyIndex > 0 {
+			return
+		}
 		if text := p.state.text[target]; body(p.input) != text {
+			p.previewing = true
 			p.input.Buffer().SetText(text)
+			p.previewing = false
 		}
 		return
 	}
 	clear(p.editor)
-	view, scroll := textArea(p.state.text[target], 24)
-	view.SetTopMargin(2)
-	view.SetBottomMargin(2)
+	p.w.historyIndex = 0
+	view, scroll := composerInput(p.state.text[target], &p.preedit)
 	p.inputScroll = scroll
 	p.input, p.bound, p.preedit = view, target, false
-	scroll.AddCSSClass("composer")
+	view.NotifyProperty("has-focus", func() {
+		if view.HasFocus() {
+			p.w.hideOptions()
+		}
+	})
 	p.resizeInput()
-	scroll.SetPropagateNaturalHeight(true)
 	p.editor.Append(scroll)
-	view.SetTooltipText(tr("Text only  ·  Enter to send  ·  Shift+Enter for a new line"))
+	view.SetTooltipText(shortcutText(tr("Send"), "prompt.send") + "\n" + shortcutText(tr("New line"), "prompt.newline"))
+	if p.w.focusWhenReady || p.w.sideFocus() < 0 && !p.w.chatScroll.HasFocus() && p.w.search.FocusChild() == nil {
+		p.w.focusWhenReady = false
+		view.GrabFocus()
+	}
 	view.Buffer().ConnectChanged(func() {
-		if p.w.live == p && p.input == view && !p.state.busy && body(view) != p.state.text[target] {
+		if p.w.live == p && p.input == view && !p.state.busy && !p.previewing && body(view) != p.state.text[target] {
+			history := p.w.historyIndex > 0
+			p.w.historyIndex = 0
 			c := p.session.promptCommand()
 			wasStale := p.state.needsReview(c)
+			wasBlank := strings.TrimSpace(p.state.text[target]) == ""
 			p.state.edit(c, body(view))
-			if p.state.storageErr != nil || wasStale && !p.state.needsReview(c) {
+			if history || wasBlank != (strings.TrimSpace(body(view)) == "") || p.state.storageErr != nil || wasStale && !p.state.needsReview(c) {
 				p.render("")
 			}
 		}
-	})
-	bindPromptKeys(view, &p.preedit, func(k uint, _ gdk.ModifierType) bool {
-		if p.input != view || (k != gdk.KEY_Return && k != gdk.KEY_KP_Enter) {
-			return false
-		}
-		p.submit(p.session.promptCommand())
-		return true
 	})
 }
 
@@ -367,6 +468,14 @@ func (p *livePanel) submit(c liveControl) {
 		return
 	}
 	c.Prompt = body(p.input)
+	if p.w.historyIndex > 0 {
+		p.w.historyIndex = 0
+		p.state.edit(c, c.Prompt)
+	}
+	if c.Action == "send" && p.choice != nil && !sameAgent(*p.choice, p.session.agentDraft()) {
+		model, effort, fast := textValue(p.choice.Model), textValue(domain.StringValue(p.choice.Effort)), p.choice.Fast
+		c.Model, c.Effort, c.Fast = &model, &effort, &fast
+	}
 	if strings.TrimSpace(c.Prompt) == "" {
 		return
 	}
@@ -383,14 +492,17 @@ func (a liveApproval) card() *gtk.Box {
 	return card
 }
 
-func (p *livePanel) approval(a liveApproval, enabled bool) {
+func (p *livePanel) approval(box *gtk.Box, a liveApproval, enabled bool) {
 	card := a.card()
-	p.details.Append(card)
+	box.Append(card)
 	for _, o := range a.Options {
+		if !a.permits(o) {
+			continue
+		}
 		c := p.session.command("answer")
 		c.RequestID, c.OptionID = a.RequestID, o.OptionID
 		choice := o.label()
-		choose := button(tr("Choose…"), func() {
+		choose := permissionButton(choice, func() {
 			msg := c.description() + "\n" + a.description() + tr("\nAnswer: ") + choice
 			p.page().confirm(tr("Send this answer?"), msg, tr("Send answer"), func() {
 				for _, current := range p.session.Approvals {
@@ -403,13 +515,19 @@ func (p *livePanel) approval(a liveApproval, enabled bool) {
 			})
 		})
 		choose.SetSensitive(enabled && p.session.allows(c))
-		card.Append(row(6, paragraph(choice), choose))
+		card.Append(choose)
 	}
 }
 
 func (c liveControl) description() string {
 	target := peerTarget{Name: c.Name, MachineID: c.MachineID, DeviceID: c.DeviceID}
 	text := liveAction(c.Action) + "  ·  " + target.identity() + tr("\nSession ID: ") + c.ID + tr("\nTurn ID: ") + c.TurnID
+	if c.TargetTurnID != "" {
+		text += tr("\nRewind to turn: ") + c.TargetTurnID
+	}
+	if c.Model != nil && c.Effort != nil && c.Fast != nil {
+		text += "\n" + agentName(domain.Draft{Provider: c.Provider, Model: c.Model, Effort: effortValue(*c.Effort), Fast: *c.Fast})
+	}
 	if c.Action == "answer" {
 		text += tr("\nRequest ID: ") + c.RequestID + tr("\nOption ID: ") + c.OptionID
 	}
@@ -429,7 +547,7 @@ func (p peerPage) reviewPending(box *gtk.Box, st *liveState, device string, read
 	box.Append(paragraph(msg))
 	check := button(tr("I checked the outcome…"), func() {
 		p.confirm(tr("Clear this operation record?"), msg, tr("Clear record"), func() {
-			if st.busy || st.pending == nil || *st.pending != c || !ready() || root != p.w.localStatus.StateRoot {
+			if st.busy || st.pending == nil || !reflect.DeepEqual(*st.pending, c) || !ready() || root != p.w.localStatus.StateRoot {
 				return
 			}
 			st.clearPending(root, c)

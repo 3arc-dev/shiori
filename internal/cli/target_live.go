@@ -3,10 +3,12 @@ package cli
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/3arc-dev/shiori/internal/app"
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/remote"
 	"github.com/3arc-dev/shiori/internal/socketapi"
@@ -19,39 +21,60 @@ type liveRef struct {
 	ID        string `json:"id"`
 }
 
+type liveRequest struct {
+	liveRef
+	KnownTurnID   string `json:"knownTurnId,omitempty"`
+	IncludeModels bool   `json:"includeModels,omitempty"`
+}
+
 type liveTurn struct {
-	ID        string `json:"id"`
-	Prompt    string `json:"prompt"`
-	Output    string `json:"output"`
-	Status    string `json:"status"`
-	Error     string `json:"error,omitempty"`
-	Truncated bool   `json:"truncated"`
+	SentAt    string         `json:"sentAt"`
+	Events    []domain.Event `json:"events"`
+	ID        string         `json:"id"`
+	Prompt    string         `json:"prompt"`
+	Output    string         `json:"output"`
+	Status    string         `json:"status"`
+	Error     string         `json:"error,omitempty"`
+	Truncated bool           `json:"truncated"`
 }
 
 type liveSession struct {
 	liveRef
-	Name            string           `json:"name,omitempty"`
-	DeviceID        string           `json:"deviceId,omitempty"`
-	Online          bool             `json:"online"`
-	Scope           wire.Scope       `json:"scope,omitempty"`
-	Status          string           `json:"status,omitempty"`
-	Provider        string           `json:"provider,omitempty"`
-	PermissionMode  string           `json:"permissionMode"`
-	DraftGeneration uint64           `json:"draftGeneration"`
-	TurnID          string           `json:"turnId,omitempty"`
-	QueuedCount     int              `json:"queuedCount"`
-	CanSend         bool             `json:"canSend"`
-	CanEnqueue      bool             `json:"canEnqueue"`
-	CanStop         bool             `json:"canStop"`
-	CanAnswer       bool             `json:"canAnswer"`
-	Problem         string           `json:"problem,omitempty"`
-	Turns           []liveTurn       `json:"turns"`
-	Approvals       []targetApproval `json:"approvals"`
+	Model           string            `json:"model"`
+	Effort          string            `json:"effort"`
+	Fast            bool              `json:"fast"`
+	CanRewind       bool              `json:"canRewind"`
+	CanUndoRewind   bool              `json:"canUndoRewind"`
+	RewindTurnID    string            `json:"rewindTurnId,omitempty"`
+	RewindPrompt    string            `json:"rewindPrompt,omitempty"`
+	CanChangeModel  bool              `json:"canChangeModel"`
+	HasMoreTurns    bool              `json:"hasMoreTurns"`
+	Models          *app.ModelsResult `json:"models,omitempty"`
+	Name            string            `json:"name,omitempty"`
+	DeviceID        string            `json:"deviceId,omitempty"`
+	Online          bool              `json:"online"`
+	Scope           wire.Scope        `json:"scope,omitempty"`
+	Status          string            `json:"status,omitempty"`
+	Provider        string            `json:"provider,omitempty"`
+	PermissionMode  string            `json:"permissionMode"`
+	DraftGeneration uint64            `json:"draftGeneration"`
+	TurnID          string            `json:"turnId,omitempty"`
+	QueuedCount     int               `json:"queuedCount"`
+	CanSend         bool              `json:"canSend"`
+	CanEnqueue      bool              `json:"canEnqueue"`
+	CanStop         bool              `json:"canStop"`
+	CanAnswer       bool              `json:"canAnswer"`
+	Problem         string            `json:"problem,omitempty"`
+	Turns           []liveTurn        `json:"turns"`
+	Approvals       []targetApproval  `json:"approvals"`
 }
 
 type targetControl struct {
 	liveRef
 	targetRef
+	TargetTurnID                                                          string
+	Model, Effort                                                         *string
+	Fast                                                                  *bool
 	Action, TurnID, Provider, PermissionMode, Prompt, RequestID, OptionID string
 	DraftGeneration                                                       *uint64
 }
@@ -65,7 +88,7 @@ type controlResult struct {
 
 func registerLiveMethods(s *state.Store, methods socketapi.Methods) {
 	c := &liveController{store: s}
-	methods["targets.live"] = handle(func(ctx context.Context, p liveRef) (any, error) {
+	methods["targets.live"] = handle(func(ctx context.Context, p liveRequest) (any, error) {
 		live, _ := c.read(ctx, p)
 		return live, nil
 	})
@@ -122,15 +145,16 @@ func (c *liveController) resolve(p liveRef) (remote.Target, string) {
 	return t, ""
 }
 
-func (c *liveController) read(ctx context.Context, p liveRef) (liveSession, remote.Target) {
-	t, problem := c.resolve(p)
-	live := liveSession{liveRef: p, Name: t.Name, DeviceID: t.DeviceID, Problem: problem}
+func (c *liveController) read(ctx context.Context, p liveRequest) (liveSession, remote.Target) {
+	t, problem := c.resolve(p.liveRef)
+	live := liveSession{liveRef: p.liveRef, Name: t.Name, DeviceID: t.DeviceID, Problem: problem}
 	if problem != "" {
 		return live, t
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	snapshot, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	detail, err := readOwnerSession(ctx, c.connect(t), t, p.ID)
+	client := c.connect(t)
+	detail, err := readOwnerSession(snapshot, client, t, p.ID)
 	if err != nil {
 		live.Problem = "offline"
 		switch rpcError(err).Code {
@@ -143,17 +167,56 @@ func (c *liveController) read(ctx context.Context, p liveRef) (liveSession, remo
 		}
 		return live, t
 	}
+	if domain.ValidID(p.KnownTurnID) {
+		detail.fillGap(snapshot, client, p.KnownTurnID)
+	}
 	live.populate(detail)
+	if p.IncludeModels {
+		var models app.ModelsResult
+		if err := client.RPC(ctx, "models.list", nil, &models); err == nil {
+			live.Models = &models
+		}
+	}
 	return live, t
+}
+
+// Stop at the first overlapping page. A replaced anchor may no longer
+// exist, so bound the response and keep hasMoreTurns on partial reads.
+func (d *ownerSession) fillGap(ctx context.Context, client *remote.Client, known string) {
+	turns := d.Turns
+	size := 0
+	for d.HasMoreTurns && len(turns) > 0 && !slices.ContainsFunc(turns, func(t mobileTurn) bool { return t.ID == known }) {
+		var page mobileTurnPage
+		cursor := turns[0].ID
+		if err := client.RPC(ctx, "threads.getMobileTurns", map[string]string{"id": d.ID, "beforeTurnId": cursor}, &page); err != nil || page.ThreadID != d.ID || len(page.Turns) == 0 || page.Turns[0].ID == cursor {
+			break
+		}
+		n, err := mobileSize(page)
+		if err != nil || size+n > socketapi.ResponseLimit/3 {
+			break
+		}
+		size += n
+		turns = page.Turns
+		d.Turns = append(turns, d.Turns...)
+		d.HasMoreTurns = page.HasMoreTurns
+	}
 }
 
 func (l *liveSession) populate(d ownerSession) {
 	latest := d.latest()
+	l.Model, l.Effort, l.Fast, l.HasMoreTurns = d.Model, d.Effort, d.Fast, d.HasMoreTurns
 	l.Online, l.Scope, l.Status = true, d.DeviceScope, d.Status
 	l.Provider, l.PermissionMode, l.DraftGeneration = d.Provider, d.PermissionMode, d.DraftGeneration
 	l.TurnID, l.QueuedCount, l.Approvals = latest.TurnID, len(d.QueuedMessages), latest.Approvals
+	if d.RewindTurnID != "" && d.SupportsRewind && l.Scope.Covers(wire.Full) && d.ExecutionBlock != "project" {
+		l.TurnID = d.LatestTurnID
+		l.RewindTurnID = d.RewindTurnID
+		if d.Draft != nil {
+			l.RewindPrompt = d.Draft.Prompt
+		}
+	}
 	for _, turn := range d.Turns {
-		l.Turns = append(l.Turns, liveTurn{turn.ID, turn.Prompt, turn.output(), turn.Status, turn.Error, turn.Truncated})
+		l.Turns = append(l.Turns, liveTurn{ID: turn.ID, Prompt: turn.Prompt, Output: turn.output(), Status: turn.Status, Error: turn.Error, Truncated: turn.Truncated, SentAt: turn.SentAt, Events: turn.Events})
 	}
 	switch {
 	case !l.Scope.Covers(wire.ReadOnly):
@@ -165,7 +228,14 @@ func (l *liveSession) populate(d ownerSession) {
 	case !domain.ValidID(l.TurnID) || l.Status == "draft":
 		l.Problem = "no_turn"
 	case d.RewindTurnID != "":
-		l.Problem = "rewind"
+		if l.RewindTurnID == "" || d.Draft == nil || l.DraftGeneration == 0 {
+			l.Problem = "rewind"
+			break
+		}
+		l.CanUndoRewind = true
+		l.Problem = d.ExecutionBlock
+		l.CanSend = l.Problem == ""
+		l.CanChangeModel = l.CanSend && d.SupportsContinuationSettings
 	case d.CrashRecovery != nil:
 		l.Problem = "recovery"
 	case d.ExecutionBlock == "project":
@@ -178,6 +248,8 @@ func (l *liveSession) populate(d ownerSession) {
 		if l.Problem == "" {
 			l.CanEnqueue = l.CanStop
 			l.CanSend = !running
+			l.CanChangeModel = l.CanSend && d.SupportsContinuationSettings
+			l.CanRewind = l.CanSend && l.Scope.Covers(wire.Full) && d.SupportsRewind && l.QueuedCount == 0
 			if running && !l.CanStop {
 				l.Problem = "worker"
 			}
@@ -189,11 +261,25 @@ func (l liveSession) allows(p targetControl) bool {
 	if !l.Online || p.Name != l.Name || p.DeviceID != l.DeviceID || p.TurnID != l.TurnID || p.TurnID == "" {
 		return false
 	}
+	if (p.Model != nil || p.Effort != nil || p.Fast != nil) && (p.Action != "send" || !l.CanChangeModel) {
+		return false
+	}
+	if p.Action != "rewind" && p.TargetTurnID != "" {
+		return false
+	}
 	switch p.Action {
-	case "send", "enqueue":
+	case "rewind", "undoRewind", "send", "enqueue":
+		if p.DraftGeneration == nil || *p.DraftGeneration != l.DraftGeneration || p.Provider != l.Provider || p.PermissionMode != l.PermissionMode {
+			return false
+		}
+		if p.Action == "rewind" {
+			return l.CanRewind && domain.ValidID(p.TargetTurnID)
+		}
+		if p.Action == "undoRewind" {
+			return l.CanUndoRewind
+		}
 		return ((p.Action == "send" && l.CanSend) || (p.Action == "enqueue" && l.CanEnqueue)) &&
-			p.DraftGeneration != nil && *p.DraftGeneration == l.DraftGeneration && p.Provider == l.Provider &&
-			p.PermissionMode == l.PermissionMode && strings.TrimSpace(p.Prompt) != ""
+			strings.TrimSpace(p.Prompt) != ""
 	case "stop":
 		return l.CanStop
 	case "answer":
@@ -204,7 +290,7 @@ func (l liveSession) allows(p targetControl) bool {
 			if a.RequestID == p.RequestID {
 				for _, o := range a.Options {
 					if o.OptionID == p.OptionID {
-						return true
+						return !(a.Masked || a.ApprovalSource == "secret") || o.Kind == "reject_once"
 					}
 				}
 			}
@@ -214,7 +300,7 @@ func (l liveSession) allows(p targetControl) bool {
 }
 
 func (c *liveController) control(ctx context.Context, p targetControl) controlResult {
-	live, t := c.read(ctx, p.liveRef)
+	live, t := c.read(ctx, liveRequest{liveRef: p.liveRef})
 	if !live.allows(p) {
 		problem := live.Problem
 		if problem == "" {
@@ -229,8 +315,25 @@ func (c *liveController) control(ctx context.Context, p targetControl) controlRe
 	method := "threads." + p.Action
 	params := map[string]any{"id": p.ID, "turnId": p.TurnID}
 	switch p.Action {
+	case "rewind", "undoRewind":
+		params = map[string]any{"id": p.ID, "lastTurnId": p.TurnID, "provider": p.Provider, "permissionMode": p.PermissionMode, "expectedDraftGeneration": *p.DraftGeneration}
+		if p.Action == "rewind" {
+			params["turnId"] = p.TargetTurnID
+		}
 	case "send":
 		method = "threads.continue"
+		if p.Model != nil {
+			params["model"] = *p.Model
+		}
+		if p.Effort != nil {
+			params["effort"] = *p.Effort
+		}
+		if p.Fast != nil {
+			params["fast"] = *p.Fast
+		}
+		if live.RewindTurnID != "" {
+			params["rewindTurnId"] = live.RewindTurnID
+		}
 		params["prompt"], params["provider"] = p.Prompt, p.Provider
 		params["permissionMode"], params["expectedDraftGeneration"] = p.PermissionMode, *p.DraftGeneration
 	case "enqueue":
@@ -279,7 +382,7 @@ func controlOutcome(p targetControl, id, turnID, messageID string, err error) co
 		if !domain.ValidID(messageID) {
 			return unknown
 		}
-	case "stop", "answer":
+	case "stop", "answer", "rewind", "undoRewind":
 		if turnID != p.TurnID {
 			return unknown
 		}

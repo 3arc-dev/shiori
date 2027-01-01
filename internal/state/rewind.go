@@ -11,6 +11,7 @@ import (
 // previous session out of the active settings even if the provider is unchanged.
 type pendingRewind struct {
 	TurnID         string                    `json:"turnId"`
+	RestoreDraft   bool                      `json:"restoreDraft,omitempty"`
 	BaseGeneration uint64                    `json:"baseGeneration"`
 	Previous       domain.Draft              `json:"previous"`
 	HadDraft       bool                      `json:"hadDraft"`
@@ -110,4 +111,25 @@ func (tx *Tx) saveRewind(id string, local *localThread, now time.Time) (uint64, 
 		return 0, nil
 	}
 	return local.Generation, nil
+}
+
+// LatestTurnID is the committed tip even while the editor shows a rewind prefix.
+func (tx *Tx) LatestTurnID(id string) string {
+	turns := tx.history[id].thread.Turns
+	if len(turns) == 0 {
+		return ""
+	}
+	return turns[len(turns)-1].ID
+}
+
+// RestrictRemoteRewind keeps a local edit private from devices without Full
+// access to this project. Those devices can still read the committed history.
+func (tx *Tx) RestrictRemoteRewind(t *domain.Thread, deviceID string, scope domain.RemoteScope) bool {
+	if t.RewindTurnID == "" || (scope.Covers(domain.RemoteFull) && tx.ValidateRemoteAccess(*t, deviceID, domain.RemoteFull) == nil) {
+		return false
+	}
+	h := tx.history[t.ID].thread
+	t.Turns, t.Status, t.Error, t.ErrorKind, t.ErrorResetAt = h.Turns, h.Status, h.Error, h.ErrorKind, h.ErrorResetAt
+	t.RewindTurnID, t.Draft, t.DraftGeneration = "", nil, 0
+	return true
 }

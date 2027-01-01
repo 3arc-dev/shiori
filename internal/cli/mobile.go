@@ -49,10 +49,13 @@ type mobileTurn struct {
 }
 
 type mobileDetails struct {
-	DeviceScope    domain.RemoteScope `json:"deviceScope,omitempty"`
-	ExecutionBlock string             `json:"executionBlock,omitempty"`
-	HasMoreTurns   bool               `json:"hasMoreTurns,omitempty"`
-	NextCursor     string             `json:"nextCursor,omitempty"`
+	SupportsContinuationSettings bool               `json:"supportsContinuationSettings,omitempty"`
+	SupportsRewind               bool               `json:"supportsRewind,omitempty"`
+	LatestTurnID                 string             `json:"latestTurnId,omitempty"`
+	DeviceScope                  domain.RemoteScope `json:"deviceScope,omitempty"`
+	ExecutionBlock               string             `json:"executionBlock,omitempty"`
+	HasMoreTurns                 bool               `json:"hasMoreTurns,omitempty"`
+	NextCursor                   string             `json:"nextCursor,omitempty"`
 	domain.Thread
 	executionInfo
 	DraftGeneration   uint64             `json:"draftGeneration"`
@@ -361,11 +364,23 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 				continue
 			}
 			permission := domain.Event{"type": "permission"}
-			copyApprovalScores(permission, e)
+			masked := e["masked"] == true || e["approvalSource"] == "secret"
+			if masked {
+				permission["masked"] = true
+				if source, ok := e["approvalSource"].(string); ok && (source == "model" || source == "secret") {
+					permission["approvalSource"] = source
+				}
+			}
+			if !masked {
+				copyApprovalScores(permission, e)
+			}
 			if requestID, ok := e["requestId"].(string); ok && domain.ValidID(requestID) {
 				permission["requestId"] = requestID
 			}
 			for _, key := range []string{"title", "appName", "bundleId", "serverName", "command", "approvalSummary", "approvalReason"} {
+				if masked && key != "title" && key != "approvalReason" {
+					continue
+				}
 				if value, ok := e[key].(string); ok {
 					permission[key] = value
 				}
@@ -374,7 +389,7 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 			cleanOptions := make([]any, 0, len(options))
 			for _, raw := range options {
 				option, _ := raw.(map[string]any)
-				if e["masked"] == true && option["kind"] != "reject_once" {
+				if masked && option["kind"] != "reject_once" {
 					continue
 				}
 				clean := map[string]any{}

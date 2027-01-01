@@ -360,7 +360,45 @@ final class AppStore {
     var canFocusMessages: Bool {
         selectedThreadId != nil && selectedThread?.id == selectedThreadId && !isSelectingThread && detailError == nil
     }
+    func sessionStatus(_ thread: ThreadItem) -> SessionStatus? {
+        guard let control = liveControl(for: thread) else { return thread.desktopStatus }
+        return control.session?.online == true ? thread.displayStatus : nil
+    }
+
+    var selectedLiveControl: LiveControl? {
+        guard let thread = selectedThread, canFocusMessages else { return nil }
+        return liveControl(for: thread)
+    }
+
+    var canStopSelection: Bool {
+        guard canFocusMessages, let thread = selectedThread else { return false }
+        if thread.readOnly {
+            guard let control = selectedLiveControl, !control.locked, let live = control.session else { return false }
+            return LiveOperation(live, action: .stop) != nil
+        }
+        return thread.status.isActive && thread.canStop != false
+    }
+
+    func performLive(_ operation: LiveOperation, control: LiveControl, approval: PeerApproval? = nil) {
+        guard let api = liveClient else { return }
+        Task {
+            guard liveClient === api, selectedLiveControl === control else { return }
+            if let approval, control.session?.approvals?.contains(approval) != true { return }
+            await control.perform(operation, via: api)
+        }
+    }
+
+    func canRewindSelection(_ thread: ThreadItem) -> Bool {
+        guard thread.readOnly else { return thread.canRewind }
+        guard let control = liveControl(for: thread), !control.locked, let live = control.session else { return false }
+        return live.online == true && live.scope == "full" && live.canRewind == true
+    }
+
     var canTypePrompt: Bool {
+        if let control = selectedLiveControl {
+            guard !control.locked, let live = control.session, live.online == true, live.registration != nil else { return false }
+            return live.promptAction != nil
+        }
         guard canFocusMessages, let thread = selectedThread, !thread.readOnly, !thread.isArchived else { return false }
         return !isSending || outgoingDraft?.id == thread.id
     }
@@ -1489,6 +1527,14 @@ final class AppStore {
     }
 
     func changeRewind(in thread: ThreadItem, to turnId: String?) async {
+        if thread.readOnly {
+            guard let control = liveControl(for: thread), selectedLiveControl === control,
+                  let live = control.session, live.turnId == thread.currentTurnId,
+                  live.draftGeneration == thread.draftGeneration,
+                  let operation = LiveOperation(live, action: turnId == nil ? .undoRewind : .rewind, targetTurnId: turnId) else { return }
+            performLive(operation, control: control)
+            return
+        }
         guard let api, selectedThreadId == thread.id, let current = selectedThread,
               current.id == thread.id, current.canChangeRewind, current.rewindTurnId == thread.rewindTurnId,
               current.turns.last?.id == thread.turns.last?.id,
@@ -2821,6 +2867,10 @@ final class AppStore {
     }
 
     func stopCurrentThread() {
+        if let control = selectedLiveControl, let live = control.session {
+            if let op = LiveOperation(live, action: .stop) { performLive(op, control: control) }
+            return
+        }
         guard let thread = selectedThread, selectedThreadId == thread.id, !thread.readOnly, thread.canStop != false else { return }
         Task { await stopThread(id: thread.id) }
     }

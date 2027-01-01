@@ -1171,6 +1171,7 @@ struct SessionLocation: View {
     let ownerName: String?
     let language: UILanguage
     let canHandoff: Bool
+    @State private var showConnection = false
     @State private var branch = ""
     @State private var reload = 0
 
@@ -1227,6 +1228,14 @@ struct SessionLocation: View {
                 .menuStyle(.borderlessButton)
                 .lineLimit(1).frame(maxWidth: 180, alignment: .leading).help(machine)
                 .disabled(store.isSending || store.isSelectingThread)
+            } else if let control = store.liveControl(for: thread) {
+                Button { showConnection.toggle() } label: {
+                    Label(machine, systemImage: "desktopcomputer").lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showConnection) {
+                    LiveConnectionDetails(store: store, control: control, language: language).padding()
+                }
             } else {
                 Label(machine, systemImage: "desktopcomputer").lineLimit(1).help(machine)
             }

@@ -13,9 +13,13 @@ import (
 )
 
 type turnView struct {
-	turn                domain.Turn
-	view                *gtk.Box
-	editable, canRewind bool
+	turnFlags
+	turn domain.Turn
+	view *gtk.Box
+}
+
+type turnFlags struct {
+	editable, canRewind, live, truncated, gap bool
 }
 
 type readingPosition struct {
@@ -208,8 +212,39 @@ func (w *window) earlier(jump bool) {
 	w.renderConversation()
 }
 
+// Project the live suffix only for presentation. Keep the replica intact
+// for pagination, sync and recovery after disconnects.
+func (w *window) conversationSession() *session {
+	s, p := w.detail, w.live
+	if s == nil || p == nil || !s.ReadOnly || p.ref != (liveRef{s.OwnerMachineID, s.ID}) || !p.session.Online {
+		return s
+	}
+	view := *s
+	owner := p.session
+	view.Provider, view.Status = owner.Provider, owner.Status
+	turns, gap := owner.merge(s.Turns)
+	view.Turns = turns
+	view.FinishedTurnCount = view.loadedFinished()
+	if len(turns) > 0 && len(s.Turns) > 0 && turns[0].ID == s.Turns[0].ID {
+		view.FinishedTurnCount += s.earlierCount()
+	}
+	view.liveTurns = make(map[string]liveTurn, len(owner.Turns))
+	for _, t := range owner.Turns {
+		view.liveTurns[t.ID] = t
+	}
+	for _, t := range s.Turns {
+		if t.Status != "running" {
+			delete(view.liveTurns, t.ID)
+		}
+	}
+	if gap >= 0 && gap < len(turns) {
+		view.gapBefore = turns[gap].ID
+	}
+	return &view
+}
+
 func (w *window) renderConversation() {
-	s := w.detail
+	s := w.conversationSession()
 	e := w.edits[w.sel]
 	adj := w.chatScroll.VAdjustment()
 	bottom := !w.positioned || adj.Value()+adj.PageSize()+35 >= adj.Upper()
@@ -238,10 +273,16 @@ func (w *window) renderConversation() {
 	}
 	w.jumpButtons.SetVisible(missing+len(turns) > 0)
 	// Keep stable widgets for earlier turns, including selections and expanders.
+	canRewind := w.canRewind()
+	flags := func(t domain.Turn) turnFlags {
+		owner, live := s.liveTurns[t.ID]
+		return turnFlags{editable: s.writable(), canRewind: canRewind, live: live, truncated: owner.Truncated, gap: s.gapBefore != "" && s.gapBefore == t.ID}
+	}
 	i := 0
 	for j := w.first; j < len(turns) && i < len(w.visible); j++ {
 		v := w.visible[i]
-		if !reflect.DeepEqual(v.turn, turns[j]) || v.editable != s.writable() || v.canRewind != s.canRewind() {
+		f := flags(turns[j])
+		if !reflect.DeepEqual(v.turn, turns[j]) || v.turnFlags != f {
 			break
 		}
 		i++
@@ -259,9 +300,10 @@ func (w *window) renderConversation() {
 	}
 	w.visible = slices.Delete(w.visible, i, len(w.visible))
 	for j := w.first + i; j < len(turns); j++ {
-		v := w.renderTurn(*s, j)
-		w.turns.Append(v)
-		w.visible = append(w.visible, turnView{turns[j], v, s.writable(), s.canRewind()})
+		v := turnView{turn: turns[j], turnFlags: flags(turns[j])}
+		v.view = w.renderTurn(*s, j, v.turnFlags)
+		w.turns.Append(v.view)
+		w.visible = append(w.visible, v)
 	}
 	if len(w.liveLogs) > 0 && (len(turns) == 0 || turns[len(turns)-1].Status != "running") {
 		w.liveLogs = map[string]logPosition{}
@@ -290,13 +332,13 @@ func (w *window) renderConversation() {
 		if s.RewindTurnID != "" && s.writable() {
 			w.tail.Append(row(8, line(tr("Rewound to an earlier prompt."), "accent"), button(tr("Undo rewind"), w.undoRewind)))
 		}
-		if s.CrashRecovery != nil {
+		if !s.ReadOnly && s.CrashRecovery != nil {
 			w.recovery(*s)
 		}
-		if len(s.QueuedMessages) > 0 {
+		if !s.ReadOnly && len(s.QueuedMessages) > 0 {
 			w.queue(*s)
 		}
-		if s.ReadOnly || s.archived() {
+		if s.liveTurns == nil && (s.ReadOnly || s.archived()) {
 			msg := tr("Archived session")
 			if s.ReadOnly {
 				msg = tr("End of local history")
@@ -580,14 +622,21 @@ func (w *window) question(author, text string, files []domain.Attachment, when s
 	return b
 }
 
-func (w *window) renderTurn(s session, i int) *gtk.Box {
+func (w *window) renderTurn(s session, i int, flags turnFlags) *gtk.Box {
 	t := s.Turns[i]
 	// Streaming replaces the entire turn on every change.
 	remaining := 4
 	if t.Status == "running" {
 		remaining = 0
 	}
-	b := column(10, w.question(tr("You"), t.Prompt, t.Attachments, t.SentAt, &remaining))
+	b := column(10)
+	if flags.gap {
+		b.Append(paragraph(tr("Some turns are missing. Sync history on this computer."), "warning"))
+	}
+	if flags.truncated {
+		b.Append(paragraph(tr("This turn is shortened. Open it on the other computer for full details."), "muted"))
+	}
+	b.Append(w.question(tr("You"), t.Prompt, t.Attachments, t.SentAt, &remaining))
 	response := domain.TurnText(t)
 	id := t.ID
 	header := row(6, label(providerName(s.Provider), "strong", "accent"), line(usageText(t), "muted", "small"))
@@ -598,16 +647,17 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 	if s.writable() && t.Status == "completed" && strings.TrimSpace(response) != "" {
 		controls = append(controls, action{tr("Fork from this reply"), func() { w.fork(s, id) }})
 	}
-	if s.canRewind() {
+	if flags.canRewind && !subsessionResult(t.Prompt) {
 		controls = append(controls, action{tr("Rewind to this prompt…"), func() { w.rewind(id) }})
 	}
 	if len(controls) > 0 {
 		header.Append(menu("view-more-symbolic", tr("Turn actions"), controls...))
 	}
 	b.Append(header)
-	running := !s.ReadOnly && t.Status == "running"
+	synced := s.ReadOnly && !flags.live
+	running := !synced && t.Status == "running"
 	if !running {
-		w.activity(b, t, s.ReadOnly)
+		w.activity(b, t, synced)
 	}
 	var chunk strings.Builder
 	flush := func() {
@@ -634,7 +684,7 @@ func (w *window) renderTurn(s session, i int) *gtk.Box {
 	flush()
 	// Keep the current activity visible when following a streaming reply.
 	if running {
-		w.activity(b, t, s.ReadOnly)
+		w.activity(b, t, synced)
 	}
 	kind, message, reset := domain.ResolveTurnError(t)
 	if message != "" || t.Status == "error" {

@@ -34,14 +34,126 @@ func TestSyncedActivityPreservesEventsWithoutRunningIndicator(t *testing.T) {
 }
 
 func TestLiveSyncedWindow(t *testing.T) {
-	s := liveSession{Turns: []liveTurn{{ID: "earlier"}, {ID: "a", Prompt: "old", Output: "abcdef"}, {ID: "b"}, {ID: "c"}}}
-	prior := []domain.Turn{{ID: "a", Status: "running", Events: []domain.Event{{"type": "text", "text": "abc"}}}}
-	if got := s.updates(prior); len(got) != 3 || got[0].ID != "c" || got[1].ID != "b" || got[2].Output != "def" || got[2].Prompt != "" {
+	s := liveSession{Online: true, HasMoreTurns: true, Turns: []liveTurn{{ID: "earlier"}, {ID: "a", Prompt: "old", Output: "abcdef", SentAt: "stamp", Events: []domain.Event{{"type": "tool"}, {"type": "text", "text": "abcdef"}}}, {ID: "b", Output: "reply"}, {ID: "c"}}}
+	prior := []domain.Turn{{ID: "first"}, {ID: "a", Status: "running", Attachments: []domain.Attachment{{Text: "file"}}, Events: []domain.Event{{"type": "text", "text": "abc"}}}}
+	got, gap := s.merge(prior)
+	if gap != -1 || len(got) != 4 || got[0].ID != "first" || got[1].ID != "a" || got[2].ID != "b" || got[3].ID != "c" || domain.TurnText(got[1]) != "abcdef" || got[1].SentAt != "stamp" || len(got[1].Events) != 2 || len(got[1].Attachments) != 1 || domain.TurnText(got[2]) != "reply" || domain.TurnText(prior[1]) != "abc" {
+		t.Fatal(got, gap)
+	}
+	prior[1].Status = "completed"
+	if got, _ := s.merge(prior); domain.TurnText(got[1]) != "abc" {
 		t.Fatal(got)
 	}
-	prior[0].Status = "completed"
-	if got := s.updates(prior); len(got) != 2 {
+	s.Turns = s.Turns[2:]
+	s.Turns[0].SentAt, s.Turns[1].SentAt = "2026-01-01T00:01:00Z", "2026-01-01T00:02:00Z"
+	if got, _ := s.merge(prior); len(got) != 2 || got[1].ID != "a" {
+		t.Fatal("replaced history without a valid timestamp", got)
+	}
+	prior[1].SentAt = "2026-01-01T00:00:00Z"
+	if got, gap := s.merge(prior); gap != 2 || len(got) != 4 || got[2].ID != "b" {
+		t.Fatal(got, gap)
+	}
+	s.HasMoreTurns = false
+	if got, gap := s.merge(prior); gap != -1 || len(got) != 2 || got[0].ID != "b" {
+		t.Fatal(got, gap)
+	}
+	s.RewindTurnID = "first"
+	s.Turns = nil
+	if got, _ := s.merge(prior); len(got) != 0 {
 		t.Fatal(got)
+	}
+}
+
+func TestLivePollKeepsSyncedEventsAndChronology(t *testing.T) {
+	synced := []domain.Turn{{ID: "a"}, {ID: "b", SentAt: "2026-01-01T00:02:00Z", Status: "running",
+		Events: []domain.Event{{"type": "tool", "name": "shell"}, {"type": "text", "text": "abcdef"}}}}
+	s := liveSession{Online: true, Turns: []liveTurn{{ID: "a"}}}
+	if got, _ := s.merge(synced); len(got) != 2 {
+		t.Fatal("stale poll hid the tail", got)
+	}
+	for _, tc := range []struct {
+		update liveTurn
+		want   string
+	}{
+		{liveTurn{ID: "b", Output: "abc", Truncated: true}, "abcdef"},
+		{liveTurn{ID: "b", Output: "other"}, "abcdef"},
+		{liveTurn{ID: "b", Output: "abcdefg"}, "abcdefg"},
+	} {
+		s.Turns = []liveTurn{tc.update}
+		got, _ := s.merge(synced)
+		if len(got) != 2 || domain.TurnText(got[1]) != tc.want || got[1].Events[0]["name"] != "shell" {
+			t.Fatal(got)
+		}
+	}
+	for _, page := range [][]liveTurn{{{ID: "b"}, {ID: "a"}}, {{ID: "b"}, {ID: "b"}}, {{ID: "b"}, {}}} {
+		s.Turns = page
+		if got, _ := s.merge(synced); len(got) != 2 || got[1].ID != "b" || got[1].Status != "running" {
+			t.Fatal("invalid page changed synced history", got)
+		}
+	}
+	s.HasMoreTurns = true
+	s.Turns = []liveTurn{{ID: "c", SentAt: "2026-01-01T00:01:00Z"}, {ID: "d", SentAt: "2026-01-01T00:03:00Z"}}
+	if got, gap := s.merge(synced); len(got) != 2 || got[0].ID != "c" || gap != 0 {
+		t.Fatal(got, gap)
+	}
+	s.RewindTurnID = "earlier"
+	s.Turns = s.Turns[:1]
+	if got, gap := s.merge(synced); len(got) != 1 || got[0].ID != "c" || gap != 0 {
+		t.Fatal(got, gap)
+	}
+}
+
+func TestLiveModelAndRewindControls(t *testing.T) {
+	s := liveFixture()
+	s.Scope = "execute"
+	s.CanSend, s.CanChangeModel, s.CanRewind = true, true, true
+	s.CanEnqueue = false
+	model, effort, fast := "", "", false
+	send := s.command("send")
+	send.Prompt = "next"
+	send.Model, send.Effort, send.Fast = &model, &effort, &fast
+	raw, err := json.Marshal(send)
+	if err != nil || !s.allows(send) || !strings.Contains(string(raw), `"model":"","effort":"","fast":false`) {
+		t.Fatal(string(raw), err)
+	}
+	root := t.TempDir()
+	if err := send.save(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := send.remove(root); err != nil {
+		t.Fatal(err)
+	}
+	rewind := s.command("rewind")
+	rewind.TargetTurnID = "earlier"
+	if s.allows(rewind) {
+		t.Fatal("execute allowed rewind")
+	}
+	s.Scope = "full"
+	if !s.allows(rewind) || rewind.TurnID != "turn" {
+		t.Fatal(rewind)
+	}
+	s.RewindTurnID = "earlier"
+	s.CanUndoRewind = true
+	s.CanEnqueue = true
+	if s.allows(send) || s.allows(rewind) || s.allows(s.command("stop")) || s.promptCommand().Action != "send" {
+		t.Fatal("unexpected pending capability")
+	}
+	replacement := s.command("send")
+	if s.allows(replacement) || replacement.liveTarget == send.liveTarget || !s.canEditModel() {
+		t.Fatal("rewound input must be nonempty, independent and editable")
+	}
+	replacement.Model, replacement.Effort, replacement.Fast = &model, &effort, &fast
+	replacement.Prompt = "edited"
+	if !s.allows(replacement) || !s.allows(s.command("undoRewind")) {
+		t.Fatal("first-turn rewind")
+	}
+	s.Scope = "execute"
+	if s.allows(replacement) || s.allows(s.command("undoRewind")) {
+		t.Fatal("execute changed pending rewind")
+	}
+	s.Scope, s.TurnID = "full", ""
+	if s.canCompose() || s.allows(s.command("undoRewind")) {
+		t.Fatal("missing pre-rewind tip")
 	}
 }
 
@@ -50,7 +162,7 @@ func TestLiveWireAndCapabilities(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"machineId":"owner","id":"session","name":"host","deviceId":"device","online":true,"scope":"execute","canSend":true,"turnId":"turn","provider":"codex","permissionMode":"inherit","queuedCount":0,"turns":[{"output":"old"},{"output":"latest","truncated":true}]}`), &s); err != nil {
 		t.Fatal(err)
 	}
-	if last := s.updates(nil); len(last) != 2 || last[0].Output != "latest" || !last[0].Truncated {
+	if last := s.Turns; len(last) != 2 || last[1].Output != "latest" || !last[1].Truncated {
 		t.Fatal("wrong live reply", last)
 	}
 	send := s.command("send")
@@ -361,5 +473,53 @@ func TestLiveApprovalDanger(t *testing.T) {
 		if heading := liveApprovalHeading([]liveApproval{{}, a}); strings.Contains(heading, "⚠") != tc.high {
 			t.Fatal(tc.fields, heading)
 		}
+	}
+}
+
+func TestMaskedOwnerApprovalLimits(t *testing.T) {
+	s := liveFixture()
+	a := &s.Approvals[0]
+	a.Masked = true
+	a.Command = "sensitive command"
+	a.Options = []liveOption{{Kind: "allow_once", OptionID: "allow"}, {Kind: "reject_always", OptionID: "always"}, {Kind: "reject_once", OptionID: "deny"}}
+	c := s.command("answer")
+	c.RequestID = a.RequestID
+	for _, o := range a.Options {
+		c.OptionID = o.OptionID
+		if s.allows(c) != (o.OptionID == "deny") || strings.Contains(a.description(), a.Command) {
+			t.Fatal(o)
+		}
+	}
+}
+
+func TestLiveQueryAndPresentation(t *testing.T) {
+	s := liveFixture()
+	s.Status = "running"
+	s.Turns = []liveTurn{{ID: "turn", Status: "running", Output: "reply"}}
+	q := liveQuery{liveRef: s.liveRef, KnownTurnID: "synced"}
+	raw, err := json.Marshal(q)
+	if err != nil || string(raw) != `{"machineId":"owner","id":"session","knownTurnId":"synced"}` {
+		t.Fatal(string(raw), err)
+	}
+	q.IncludeModels = true
+	if raw, err := json.Marshal(q); err != nil || !strings.Contains(string(raw), `"includeModels":true`) {
+		t.Fatal(string(raw), err)
+	}
+	w := &window{detail: &session{Thread: domain.Thread{ID: s.ID, ReadOnly: true, OwnerMachineID: s.MachineID}}}
+	w.live = &livePanel{ref: s.liveRef, session: s, state: &liveState{}}
+	view := w.conversationSession()
+	_, _, _, running := w.statusSession(*w.detail).displayStatus()
+	if !running || view.writable() || len(w.detail.Turns) != 0 || len(view.Turns) != 1 || len(w.requestCards()) != 1 {
+		t.Fatal(view)
+	}
+	w.detail.FinishedTurnCount = 20
+	w.live.session.RewindTurnID = "first"
+	w.live.session.Turns = nil
+	if w.conversationSession().earlierCount() != 0 {
+		t.Fatal("rewound conversation retained stale page count")
+	}
+	w.live.session.Online = false
+	if w.conversationSession() != w.detail {
+		t.Fatal("offline live events")
 	}
 }

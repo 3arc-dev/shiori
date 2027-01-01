@@ -239,9 +239,9 @@ func (a *approvalEditor) drawAssistant() {
 		}
 		setModel := func(m string) {
 			*model = m
-			*effort = textValue(domain.StringValue(a.w.modelEffort(draft())))
+			*effort = textValue(domain.StringValue(a.w.models.modelEffort(draft())))
 		}
-		options, _ := a.w.modelChoices(draft(), tr("Choose model"))
+		options, _ := a.w.models.modelChoices(draft(), tr("Choose model"))
 		if len(options) > 1 {
 			b.Append(namedField(tr("Models"), dropdown(a.w.modelMenu(*provider, options), *model, func(id string) string {
 				if id == "" {
@@ -259,7 +259,7 @@ func (a *approvalEditor) drawAssistant() {
 		b.Append(effortRow)
 		drawEffort := func() {
 			clear(effortRow)
-			efforts := a.w.effortChoices(draft())
+			efforts := a.w.models.effortChoices(draft())
 			effortRow.SetVisible(len(efforts) > 1)
 			if len(efforts) > 1 {
 				effortRow.Append(namedField(tr("Effort"), dropdown(efforts, *effort, func(k string) string {

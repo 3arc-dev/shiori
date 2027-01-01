@@ -3968,6 +3968,24 @@ public nonisolated struct Shiori_Local_V1_TargetApproval: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  public var masked: Bool {
+    get {_masked ?? false}
+    set {_masked = newValue}
+  }
+  /// Returns true if `masked` has been explicitly set.
+  public var hasMasked: Bool {self._masked != nil}
+  /// Clears the value of `masked`. Subsequent reads from it will return its default value.
+  public mutating func clearMasked() {self._masked = nil}
+
+  public var approvalSource: String {
+    get {_approvalSource ?? String()}
+    set {_approvalSource = newValue}
+  }
+  /// Returns true if `approvalSource` has been explicitly set.
+  public var hasApprovalSource: Bool {self._approvalSource != nil}
+  /// Clears the value of `approvalSource`. Subsequent reads from it will return its default value.
+  public mutating func clearApprovalSource() {self._approvalSource = nil}
+
   public var approvalDanger: Int32 {
     get {_approvalDanger ?? 0}
     set {_approvalDanger = newValue}
@@ -4037,6 +4055,8 @@ public nonisolated struct Shiori_Local_V1_TargetApproval: Sendable {
 
   public init() {}
 
+  fileprivate var _masked: Bool? = nil
+  fileprivate var _approvalSource: String? = nil
   fileprivate var _approvalDanger: Int32? = nil
   fileprivate var _approvalDangerThreshold: Int32? = nil
   fileprivate var _requestID: String? = nil
@@ -4069,12 +4089,32 @@ public nonisolated struct Shiori_Local_V1_GetLiveSessionRequest: Sendable {
   /// Clears the value of `id`. Subsequent reads from it will return its default value.
   public mutating func clearID() {self._id = nil}
 
+  public var knownTurnID: String {
+    get {_knownTurnID ?? String()}
+    set {_knownTurnID = newValue}
+  }
+  /// Returns true if `knownTurnID` has been explicitly set.
+  public var hasKnownTurnID: Bool {self._knownTurnID != nil}
+  /// Clears the value of `knownTurnID`. Subsequent reads from it will return its default value.
+  public mutating func clearKnownTurnID() {self._knownTurnID = nil}
+
+  public var includeModels: Bool {
+    get {_includeModels ?? false}
+    set {_includeModels = newValue}
+  }
+  /// Returns true if `includeModels` has been explicitly set.
+  public var hasIncludeModels: Bool {self._includeModels != nil}
+  /// Clears the value of `includeModels`. Subsequent reads from it will return its default value.
+  public mutating func clearIncludeModels() {self._includeModels = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _machineID: String? = nil
   fileprivate var _id: String? = nil
+  fileprivate var _knownTurnID: String? = nil
+  fileprivate var _includeModels: Bool? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_LiveTurn: Sendable {
@@ -4136,6 +4176,17 @@ public nonisolated struct Shiori_Local_V1_LiveTurn: Sendable {
   /// Clears the value of `truncated`. Subsequent reads from it will return its default value.
   public mutating func clearTruncated() {self._truncated = nil}
 
+  public var sentAt: String {
+    get {_sentAt ?? String()}
+    set {_sentAt = newValue}
+  }
+  /// Returns true if `sentAt` has been explicitly set.
+  public var hasSentAt: Bool {self._sentAt != nil}
+  /// Clears the value of `sentAt`. Subsequent reads from it will return its default value.
+  public mutating func clearSentAt() {self._sentAt = nil}
+
+  public var events: [Shiori_Session_V1_MobileEvent] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4146,6 +4197,7 @@ public nonisolated struct Shiori_Local_V1_LiveTurn: Sendable {
   fileprivate var _status: String? = nil
   fileprivate var _error: String? = nil
   fileprivate var _truncated: Bool? = nil
+  fileprivate var _sentAt: String? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_GetLiveSessionResponse: @unchecked Sendable {
@@ -4316,6 +4368,96 @@ public nonisolated struct Shiori_Local_V1_GetLiveSessionResponse: @unchecked Sen
     set {_uniqueStorage()._approvals = newValue}
   }
 
+  public var model: String {
+    get {_storage._model ?? String()}
+    set {_uniqueStorage()._model = newValue}
+  }
+  /// Returns true if `model` has been explicitly set.
+  public var hasModel: Bool {_storage._model != nil}
+  /// Clears the value of `model`. Subsequent reads from it will return its default value.
+  public mutating func clearModel() {_uniqueStorage()._model = nil}
+
+  public var effort: String {
+    get {_storage._effort ?? String()}
+    set {_uniqueStorage()._effort = newValue}
+  }
+  /// Returns true if `effort` has been explicitly set.
+  public var hasEffort: Bool {_storage._effort != nil}
+  /// Clears the value of `effort`. Subsequent reads from it will return its default value.
+  public mutating func clearEffort() {_uniqueStorage()._effort = nil}
+
+  public var fast: Bool {
+    get {_storage._fast ?? false}
+    set {_uniqueStorage()._fast = newValue}
+  }
+  /// Returns true if `fast` has been explicitly set.
+  public var hasFast: Bool {_storage._fast != nil}
+  /// Clears the value of `fast`. Subsequent reads from it will return its default value.
+  public mutating func clearFast() {_uniqueStorage()._fast = nil}
+
+  public var canRewind: Bool {
+    get {_storage._canRewind ?? false}
+    set {_uniqueStorage()._canRewind = newValue}
+  }
+  /// Returns true if `canRewind` has been explicitly set.
+  public var hasCanRewind: Bool {_storage._canRewind != nil}
+  /// Clears the value of `canRewind`. Subsequent reads from it will return its default value.
+  public mutating func clearCanRewind() {_uniqueStorage()._canRewind = nil}
+
+  public var canUndoRewind: Bool {
+    get {_storage._canUndoRewind ?? false}
+    set {_uniqueStorage()._canUndoRewind = newValue}
+  }
+  /// Returns true if `canUndoRewind` has been explicitly set.
+  public var hasCanUndoRewind: Bool {_storage._canUndoRewind != nil}
+  /// Clears the value of `canUndoRewind`. Subsequent reads from it will return its default value.
+  public mutating func clearCanUndoRewind() {_uniqueStorage()._canUndoRewind = nil}
+
+  public var rewindTurnID: String {
+    get {_storage._rewindTurnID ?? String()}
+    set {_uniqueStorage()._rewindTurnID = newValue}
+  }
+  /// Returns true if `rewindTurnID` has been explicitly set.
+  public var hasRewindTurnID: Bool {_storage._rewindTurnID != nil}
+  /// Clears the value of `rewindTurnID`. Subsequent reads from it will return its default value.
+  public mutating func clearRewindTurnID() {_uniqueStorage()._rewindTurnID = nil}
+
+  public var rewindPrompt: String {
+    get {_storage._rewindPrompt ?? String()}
+    set {_uniqueStorage()._rewindPrompt = newValue}
+  }
+  /// Returns true if `rewindPrompt` has been explicitly set.
+  public var hasRewindPrompt: Bool {_storage._rewindPrompt != nil}
+  /// Clears the value of `rewindPrompt`. Subsequent reads from it will return its default value.
+  public mutating func clearRewindPrompt() {_uniqueStorage()._rewindPrompt = nil}
+
+  public var canChangeModel: Bool {
+    get {_storage._canChangeModel ?? false}
+    set {_uniqueStorage()._canChangeModel = newValue}
+  }
+  /// Returns true if `canChangeModel` has been explicitly set.
+  public var hasCanChangeModel: Bool {_storage._canChangeModel != nil}
+  /// Clears the value of `canChangeModel`. Subsequent reads from it will return its default value.
+  public mutating func clearCanChangeModel() {_uniqueStorage()._canChangeModel = nil}
+
+  public var hasMoreTurns_p: Bool {
+    get {_storage._hasMoreTurns_p ?? false}
+    set {_uniqueStorage()._hasMoreTurns_p = newValue}
+  }
+  /// Returns true if `hasMoreTurns_p` has been explicitly set.
+  public var hasHasMoreTurns_p: Bool {_storage._hasMoreTurns_p != nil}
+  /// Clears the value of `hasMoreTurns_p`. Subsequent reads from it will return its default value.
+  public mutating func clearHasMoreTurns_p() {_uniqueStorage()._hasMoreTurns_p = nil}
+
+  public var models: Shiori_Observation_V1_ListModelsResponse {
+    get {_storage._models ?? Shiori_Observation_V1_ListModelsResponse()}
+    set {_uniqueStorage()._models = newValue}
+  }
+  /// Returns true if `models` has been explicitly set.
+  public var hasModels: Bool {_storage._models != nil}
+  /// Clears the value of `models`. Subsequent reads from it will return its default value.
+  public mutating func clearModels() {_uniqueStorage()._models = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4436,6 +4578,42 @@ public nonisolated struct Shiori_Local_V1_ControlTargetSessionRequest: Sendable 
   /// Clears the value of `optionID`. Subsequent reads from it will return its default value.
   public mutating func clearOptionID() {self._optionID = nil}
 
+  public var targetTurnID: String {
+    get {_targetTurnID ?? String()}
+    set {_targetTurnID = newValue}
+  }
+  /// Returns true if `targetTurnID` has been explicitly set.
+  public var hasTargetTurnID: Bool {self._targetTurnID != nil}
+  /// Clears the value of `targetTurnID`. Subsequent reads from it will return its default value.
+  public mutating func clearTargetTurnID() {self._targetTurnID = nil}
+
+  public var model: String {
+    get {_model ?? String()}
+    set {_model = newValue}
+  }
+  /// Returns true if `model` has been explicitly set.
+  public var hasModel: Bool {self._model != nil}
+  /// Clears the value of `model`. Subsequent reads from it will return its default value.
+  public mutating func clearModel() {self._model = nil}
+
+  public var effort: String {
+    get {_effort ?? String()}
+    set {_effort = newValue}
+  }
+  /// Returns true if `effort` has been explicitly set.
+  public var hasEffort: Bool {self._effort != nil}
+  /// Clears the value of `effort`. Subsequent reads from it will return its default value.
+  public mutating func clearEffort() {self._effort = nil}
+
+  public var fast: Bool {
+    get {_fast ?? false}
+    set {_fast = newValue}
+  }
+  /// Returns true if `fast` has been explicitly set.
+  public var hasFast: Bool {self._fast != nil}
+  /// Clears the value of `fast`. Subsequent reads from it will return its default value.
+  public mutating func clearFast() {self._fast = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4452,6 +4630,10 @@ public nonisolated struct Shiori_Local_V1_ControlTargetSessionRequest: Sendable 
   fileprivate var _prompt: String? = nil
   fileprivate var _requestID: String? = nil
   fileprivate var _optionID: String? = nil
+  fileprivate var _targetTurnID: String? = nil
+  fileprivate var _model: String? = nil
+  fileprivate var _effort: String? = nil
+  fileprivate var _fast: Bool? = nil
 }
 
 public nonisolated struct Shiori_Local_V1_ControlTargetSessionResponse: Sendable {
@@ -10008,7 +10190,7 @@ nonisolated extension Shiori_Local_V1_TargetOption: SwiftProtobuf.Message, Swift
 
 nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TargetApproval"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}title\0\u{1}command\0\u{1}options\0\u{3}approval_summary\0\u{3}approval_reason\0\u{3}approval_danger\0\u{3}approval_danger_threshold\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}title\0\u{1}command\0\u{1}options\0\u{3}approval_summary\0\u{3}approval_reason\0\u{3}approval_danger\0\u{3}approval_danger_threshold\0\u{1}masked\0\u{3}approval_source\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10024,6 +10206,8 @@ nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, Swi
       case 6: try { try decoder.decodeSingularStringField(value: &self._approvalReason) }()
       case 7: try { try decoder.decodeSingularInt32Field(value: &self._approvalDanger) }()
       case 8: try { try decoder.decodeSingularInt32Field(value: &self._approvalDangerThreshold) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self._masked) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self._approvalSource) }()
       default: break
       }
     }
@@ -10058,10 +10242,18 @@ nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, Swi
     try { if let v = self._approvalDangerThreshold {
       try visitor.visitSingularInt32Field(value: v, fieldNumber: 8)
     } }()
+    try { if let v = self._masked {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 9)
+    } }()
+    try { if let v = self._approvalSource {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 10)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_TargetApproval, rhs: Shiori_Local_V1_TargetApproval) -> Bool {
+    if lhs._masked != rhs._masked {return false}
+    if lhs._approvalSource != rhs._approvalSource {return false}
     if lhs._approvalDanger != rhs._approvalDanger {return false}
     if lhs._approvalDangerThreshold != rhs._approvalDangerThreshold {return false}
     if lhs._requestID != rhs._requestID {return false}
@@ -10077,7 +10269,7 @@ nonisolated extension Shiori_Local_V1_TargetApproval: SwiftProtobuf.Message, Swi
 
 nonisolated extension Shiori_Local_V1_GetLiveSessionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetLiveSessionRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{1}id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{1}id\0\u{3}known_turn_id\0\u{3}include_models\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10087,6 +10279,8 @@ nonisolated extension Shiori_Local_V1_GetLiveSessionRequest: SwiftProtobuf.Messa
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self._machineID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self._id) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._knownTurnID) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self._includeModels) }()
       default: break
       }
     }
@@ -10103,12 +10297,20 @@ nonisolated extension Shiori_Local_V1_GetLiveSessionRequest: SwiftProtobuf.Messa
     try { if let v = self._id {
       try visitor.visitSingularStringField(value: v, fieldNumber: 2)
     } }()
+    try { if let v = self._knownTurnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._includeModels {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 4)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Shiori_Local_V1_GetLiveSessionRequest, rhs: Shiori_Local_V1_GetLiveSessionRequest) -> Bool {
     if lhs._machineID != rhs._machineID {return false}
     if lhs._id != rhs._id {return false}
+    if lhs._knownTurnID != rhs._knownTurnID {return false}
+    if lhs._includeModels != rhs._includeModels {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -10116,7 +10318,7 @@ nonisolated extension Shiori_Local_V1_GetLiveSessionRequest: SwiftProtobuf.Messa
 
 nonisolated extension Shiori_Local_V1_LiveTurn: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LiveTurn"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}prompt\0\u{1}output\0\u{1}status\0\u{1}error\0\u{1}truncated\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}prompt\0\u{1}output\0\u{1}status\0\u{1}error\0\u{1}truncated\0\u{3}sent_at\0\u{1}events\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10130,6 +10332,8 @@ nonisolated extension Shiori_Local_V1_LiveTurn: SwiftProtobuf.Message, SwiftProt
       case 4: try { try decoder.decodeSingularStringField(value: &self._status) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self._error) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self._truncated) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self._sentAt) }()
+      case 8: try { try decoder.decodeRepeatedMessageField(value: &self.events) }()
       default: break
       }
     }
@@ -10158,6 +10362,12 @@ nonisolated extension Shiori_Local_V1_LiveTurn: SwiftProtobuf.Message, SwiftProt
     try { if let v = self._truncated {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 6)
     } }()
+    try { if let v = self._sentAt {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+    } }()
+    if !self.events.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.events, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10168,6 +10378,8 @@ nonisolated extension Shiori_Local_V1_LiveTurn: SwiftProtobuf.Message, SwiftProt
     if lhs._status != rhs._status {return false}
     if lhs._error != rhs._error {return false}
     if lhs._truncated != rhs._truncated {return false}
+    if lhs._sentAt != rhs._sentAt {return false}
+    if lhs.events != rhs.events {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -10175,7 +10387,7 @@ nonisolated extension Shiori_Local_V1_LiveTurn: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Shiori_Local_V1_GetLiveSessionResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetLiveSessionResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{1}id\0\u{1}name\0\u{3}device_id\0\u{1}online\0\u{1}scope\0\u{1}status\0\u{1}provider\0\u{3}permission_mode\0\u{3}draft_generation\0\u{3}turn_id\0\u{3}queued_count\0\u{3}can_send\0\u{3}can_enqueue\0\u{3}can_stop\0\u{3}can_answer\0\u{1}problem\0\u{1}turns\0\u{1}approvals\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{1}id\0\u{1}name\0\u{3}device_id\0\u{1}online\0\u{1}scope\0\u{1}status\0\u{1}provider\0\u{3}permission_mode\0\u{3}draft_generation\0\u{3}turn_id\0\u{3}queued_count\0\u{3}can_send\0\u{3}can_enqueue\0\u{3}can_stop\0\u{3}can_answer\0\u{1}problem\0\u{1}turns\0\u{1}approvals\0\u{1}model\0\u{1}effort\0\u{1}fast\0\u{3}can_rewind\0\u{3}can_undo_rewind\0\u{3}rewind_turn_id\0\u{3}rewind_prompt\0\u{3}can_change_model\0\u{3}has_more_turns\0\u{1}models\0")
 
   fileprivate class _StorageClass {
     var _machineID: String? = nil
@@ -10197,6 +10409,16 @@ nonisolated extension Shiori_Local_V1_GetLiveSessionResponse: SwiftProtobuf.Mess
     var _problem: String? = nil
     var _turns: [Shiori_Local_V1_LiveTurn] = []
     var _approvals: [Shiori_Local_V1_TargetApproval] = []
+    var _model: String? = nil
+    var _effort: String? = nil
+    var _fast: Bool? = nil
+    var _canRewind: Bool? = nil
+    var _canUndoRewind: Bool? = nil
+    var _rewindTurnID: String? = nil
+    var _rewindPrompt: String? = nil
+    var _canChangeModel: Bool? = nil
+    var _hasMoreTurns_p: Bool? = nil
+    var _models: Shiori_Observation_V1_ListModelsResponse? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -10226,6 +10448,16 @@ nonisolated extension Shiori_Local_V1_GetLiveSessionResponse: SwiftProtobuf.Mess
       _problem = source._problem
       _turns = source._turns
       _approvals = source._approvals
+      _model = source._model
+      _effort = source._effort
+      _fast = source._fast
+      _canRewind = source._canRewind
+      _canUndoRewind = source._canUndoRewind
+      _rewindTurnID = source._rewindTurnID
+      _rewindPrompt = source._rewindPrompt
+      _canChangeModel = source._canChangeModel
+      _hasMoreTurns_p = source._hasMoreTurns_p
+      _models = source._models
     }
   }
 
@@ -10263,6 +10495,16 @@ nonisolated extension Shiori_Local_V1_GetLiveSessionResponse: SwiftProtobuf.Mess
         case 17: try { try decoder.decodeSingularStringField(value: &_storage._problem) }()
         case 18: try { try decoder.decodeRepeatedMessageField(value: &_storage._turns) }()
         case 19: try { try decoder.decodeRepeatedMessageField(value: &_storage._approvals) }()
+        case 20: try { try decoder.decodeSingularStringField(value: &_storage._model) }()
+        case 21: try { try decoder.decodeSingularStringField(value: &_storage._effort) }()
+        case 22: try { try decoder.decodeSingularBoolField(value: &_storage._fast) }()
+        case 23: try { try decoder.decodeSingularBoolField(value: &_storage._canRewind) }()
+        case 24: try { try decoder.decodeSingularBoolField(value: &_storage._canUndoRewind) }()
+        case 25: try { try decoder.decodeSingularStringField(value: &_storage._rewindTurnID) }()
+        case 26: try { try decoder.decodeSingularStringField(value: &_storage._rewindPrompt) }()
+        case 27: try { try decoder.decodeSingularBoolField(value: &_storage._canChangeModel) }()
+        case 28: try { try decoder.decodeSingularBoolField(value: &_storage._hasMoreTurns_p) }()
+        case 29: try { try decoder.decodeSingularMessageField(value: &_storage._models) }()
         default: break
         }
       }
@@ -10332,6 +10574,36 @@ nonisolated extension Shiori_Local_V1_GetLiveSessionResponse: SwiftProtobuf.Mess
       if !_storage._approvals.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._approvals, fieldNumber: 19)
       }
+      try { if let v = _storage._model {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 20)
+      } }()
+      try { if let v = _storage._effort {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 21)
+      } }()
+      try { if let v = _storage._fast {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 22)
+      } }()
+      try { if let v = _storage._canRewind {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 23)
+      } }()
+      try { if let v = _storage._canUndoRewind {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 24)
+      } }()
+      try { if let v = _storage._rewindTurnID {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 25)
+      } }()
+      try { if let v = _storage._rewindPrompt {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 26)
+      } }()
+      try { if let v = _storage._canChangeModel {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 27)
+      } }()
+      try { if let v = _storage._hasMoreTurns_p {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 28)
+      } }()
+      try { if let v = _storage._models {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 29)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -10360,6 +10632,16 @@ nonisolated extension Shiori_Local_V1_GetLiveSessionResponse: SwiftProtobuf.Mess
         if _storage._problem != rhs_storage._problem {return false}
         if _storage._turns != rhs_storage._turns {return false}
         if _storage._approvals != rhs_storage._approvals {return false}
+        if _storage._model != rhs_storage._model {return false}
+        if _storage._effort != rhs_storage._effort {return false}
+        if _storage._fast != rhs_storage._fast {return false}
+        if _storage._canRewind != rhs_storage._canRewind {return false}
+        if _storage._canUndoRewind != rhs_storage._canUndoRewind {return false}
+        if _storage._rewindTurnID != rhs_storage._rewindTurnID {return false}
+        if _storage._rewindPrompt != rhs_storage._rewindPrompt {return false}
+        if _storage._canChangeModel != rhs_storage._canChangeModel {return false}
+        if _storage._hasMoreTurns_p != rhs_storage._hasMoreTurns_p {return false}
+        if _storage._models != rhs_storage._models {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -10371,7 +10653,7 @@ nonisolated extension Shiori_Local_V1_GetLiveSessionResponse: SwiftProtobuf.Mess
 
 nonisolated extension Shiori_Local_V1_ControlTargetSessionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ControlTargetSessionRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{1}id\0\u{1}name\0\u{3}device_id\0\u{1}action\0\u{3}turn_id\0\u{1}provider\0\u{3}permission_mode\0\u{3}draft_generation\0\u{1}prompt\0\u{3}request_id\0\u{3}option_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{1}id\0\u{1}name\0\u{3}device_id\0\u{1}action\0\u{3}turn_id\0\u{1}provider\0\u{3}permission_mode\0\u{3}draft_generation\0\u{1}prompt\0\u{3}request_id\0\u{3}option_id\0\u{3}target_turn_id\0\u{1}model\0\u{1}effort\0\u{1}fast\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10391,6 +10673,10 @@ nonisolated extension Shiori_Local_V1_ControlTargetSessionRequest: SwiftProtobuf
       case 10: try { try decoder.decodeSingularStringField(value: &self._prompt) }()
       case 11: try { try decoder.decodeSingularStringField(value: &self._requestID) }()
       case 12: try { try decoder.decodeSingularStringField(value: &self._optionID) }()
+      case 13: try { try decoder.decodeSingularStringField(value: &self._targetTurnID) }()
+      case 14: try { try decoder.decodeSingularStringField(value: &self._model) }()
+      case 15: try { try decoder.decodeSingularStringField(value: &self._effort) }()
+      case 16: try { try decoder.decodeSingularBoolField(value: &self._fast) }()
       default: break
       }
     }
@@ -10437,6 +10723,18 @@ nonisolated extension Shiori_Local_V1_ControlTargetSessionRequest: SwiftProtobuf
     try { if let v = self._optionID {
       try visitor.visitSingularStringField(value: v, fieldNumber: 12)
     } }()
+    try { if let v = self._targetTurnID {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 13)
+    } }()
+    try { if let v = self._model {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 14)
+    } }()
+    try { if let v = self._effort {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 15)
+    } }()
+    try { if let v = self._fast {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 16)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10453,6 +10751,10 @@ nonisolated extension Shiori_Local_V1_ControlTargetSessionRequest: SwiftProtobuf
     if lhs._prompt != rhs._prompt {return false}
     if lhs._requestID != rhs._requestID {return false}
     if lhs._optionID != rhs._optionID {return false}
+    if lhs._targetTurnID != rhs._targetTurnID {return false}
+    if lhs._model != rhs._model {return false}
+    if lhs._effort != rhs._effort {return false}
+    if lhs._fast != rhs._fast {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

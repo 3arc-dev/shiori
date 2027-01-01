@@ -160,7 +160,7 @@ func (u *UI) SendCLI(id string, generation uint64, hook string, notification ...
 	return u.send(id, generation, "", hook, nil, notification...)
 }
 
-// ContinueRemote uses an independent prompt, never the owner's editor contents.
+// ContinueRemote uses an independent prompt except for a Full device replacing a pending rewind.
 func (u *UI) ContinueRemote(id string, generation uint64, deviceID string, next state.Continuation) (string, error) {
 	if deviceID == "" {
 		return "", state.ErrRemoteForbidden
@@ -196,6 +196,19 @@ func (u *UI) send(id string, generation uint64, deviceID, hook string, next *sta
 		if deviceID != "" {
 			if err := tx.ValidateRemoteExecution(t, deviceID); err != nil {
 				return err
+			}
+			if t.RewindTurnID != "" {
+				if next == nil || next.RewindTurnID != t.RewindTurnID {
+					return state.ErrRemoteForbidden
+				}
+				if err := tx.ValidateRemoteAccess(t, deviceID, domain.RemoteFull); err != nil {
+					return err
+				}
+			}
+			if next != nil {
+				if err := next.ApplySettings(&t); err != nil {
+					return err
+				}
 			}
 		}
 		if err := u.Lookup.checkQuota(t.Provider, t.Model, time.Now()); err != nil {
