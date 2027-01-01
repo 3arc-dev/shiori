@@ -13,9 +13,13 @@ final class ThreadConversationTests: XCTestCase {
     }
 
     func testMarkdownReturnBeforeExistingNewline() {
-        XCTAssertEqual(continuingMarkdownList(from: "- a\n- b", to: "- a\n\n- b"), "- a\n- \n- b")
-        XCTAssertEqual(continuingMarkdownList(from: "1. a\nnext", to: "1. a\n\nnext"), "1. a\n2. \nnext")
-        XCTAssertEqual(continuingMarkdownList(from: "- a\n- \nnext", to: "- a\n- \n\nnext"), "- a\n\nnext")
+        for (old, expected) in [("- a\n- b", "- a\n- \n- b"), ("1. a\nnext", "1. a\n2. \nnext"),
+                                ("- a\n- \nnext", "- a\n\nnext")] {
+            let caret = old.lastIndex(of: "\n")!
+            var new = old
+            new.insert("\n", at: caret)
+            XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: caret), expected)
+        }
     }
 
     func testMarkdownReturnAfterEndingListKeepsBlankLine() {
@@ -26,6 +30,17 @@ final class ThreadConversationTests: XCTestCase {
         let lineEnd = old.firstIndex(of: "\n")!
         XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: lineEnd), ended + "- \nnext")
         XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: old.index(after: lineEnd)), new)
+    }
+
+    func testMarkdownCaretAfterEmptyItemPreservesMarker() {
+        let old = "- 🍎\n- \nnext"
+        let new = "- 🍎\n- \n\nnext"
+        let offset = "- 🍎\n- \n".utf16.count
+        let caret = markdownCaret(in: old, utf16Offset: offset)
+        XCTAssertEqual(caret, old.range(of: "next")?.lowerBound)
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: caret), new)
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new), new)
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: markdownCaret(in: old, utf16Offset: offset - 1)), "- 🍎\n\nnext")
     }
 
     func testMarkdownListEndsOnEmptyItemAndIgnoresUnrelatedEdits() {

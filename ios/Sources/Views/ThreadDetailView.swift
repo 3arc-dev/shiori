@@ -418,14 +418,31 @@ struct MarkdownPromptField: View {
     let title: String
     @Binding var text: String
     var prompt: Text?
+    @State private var editor = ActiveEditor()
+
+    // iOS 17 lacks TextSelection. Read the active multiline field's selection at edit time.
+    private final class ActiveEditor {
+        weak var view: UITextView?
+    }
 
     var body: some View {
         if #available(iOS 18, *) {
             SelectionField(title: title, text: $text, prompt: prompt)
         } else {
-            TextField(title, text: Binding(get: { text }, set: {
-                text = continuingMarkdownList(from: text, to: $0)
+            TextField(title, text: Binding(get: { text }, set: { value in
+                guard value.utf8.count == text.utf8.count + 1,
+                      let view = editor.view, view.isFirstResponder,
+                      view.selectedRange.length == 0 else {
+                    text = continuingMarkdownList(from: text, to: value)
+                    return
+                }
+                let offset = view.selectedRange.location - (view.text == value ? 1 : 0)
+                let caret = markdownCaret(in: text, utf16Offset: offset)
+                text = continuingMarkdownList(from: text, to: value, caret: caret)
             }), prompt: prompt, axis: .vertical)
+            .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) {
+                editor.view = $0.object as? UITextView
+            }
         }
     }
 
@@ -449,14 +466,19 @@ struct MarkdownPromptField: View {
     }
 }
 
+func markdownCaret(in text: String, utf16Offset: Int) -> String.Index? {
+    guard utf16Offset >= 0, utf16Offset <= text.utf16.count else { return nil }
+    return String.Index(utf16Offset: utf16Offset, in: text)
+}
+
 func continuingMarkdownList(from old: String, to new: String, caret: String.Index? = nil) -> String {
     guard new.utf8.count == old.utf8.count + 1 else { return new }
-    var prefix = old.commonPrefix(with: new, options: .literal)
-    if let caret {
-        while prefix.endIndex > caret, prefix.last == "\n" { prefix.removeLast() }
-    } else if prefix != old, prefix.last == "\n" {
-        // iOS 17 has no selection binding. Prefer a list line's end only before more text.
-        prefix.removeLast()
+    let prefix: String
+    if let caret, caret <= old.endIndex {
+        prefix = String(old[..<caret])
+        guard new.hasPrefix(prefix) else { return new }
+    } else {
+        prefix = old.commonPrefix(with: new, options: .literal)
     }
     let inserted = new.dropFirst(prefix.count)
     guard inserted.first == "\n", inserted.dropFirst() == old.dropFirst(prefix.count) else { return new }
