@@ -434,6 +434,34 @@ final class ShioriTests: XCTestCase {
     }
 
     @MainActor
+    func testPromptSuggestionTabEditsWithoutSendingAndEscapeDismisses() throws {
+        _ = NSApplication.shared
+        let editor = PasteTextView()
+        editor.placeholder = "⇥ Tab  ·  Review changes"
+        var dismissals = 0
+        var moves = 0
+        editor.onDismissSuggestion = { dismissals += 1 }
+        editor.onTab = { _ in moves += 1 }
+        editor.onSubmit = { XCTFail("Adoption must not submit") }
+        func press(_ code: UInt16) throws {
+            editor.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code
+            )))
+        }
+        editor.suggestion = "Review changes"
+        try press(53)
+        XCTAssertEqual(editor.string, "")
+        XCTAssertEqual(dismissals, 1)
+        editor.suggestion = "Review changes"
+        try press(48)
+        XCTAssertEqual(editor.string, "Review changes")
+        XCTAssertEqual(moves, 0)
+        try press(48)
+        XCTAssertEqual(moves, 1)
+    }
+
+    @MainActor
     func testTabDismissesRewindBeforeMovingFocus() throws {
         _ = NSApplication.shared
         for backwards in [false, true] {
@@ -1883,6 +1911,11 @@ final class ShioriTests: XCTestCase {
     /// Uses mise when it is installed, so a local pin is honored. CI puts Go
     /// on PATH with setup-go and does not install mise.
     private func buildGoBinary(repoRoot: URL, output: URL) throws {
+        // CI has already built the core. Keep an isolated copy for each fixture.
+        if let core = ProcessInfo.processInfo.environment["SHIORI_TEST_CORE"] {
+            try FileManager.default.copyItem(atPath: core, toPath: output.path)
+            return
+        }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         let goBuild = ["go", "build", "-o", output.path, "./cmd/shiori"]

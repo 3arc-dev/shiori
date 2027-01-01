@@ -6,6 +6,7 @@ option go_package = "github.com/3arc-dev/shiori/internal/gen/shiori/session/v1;s
 
 service SessionService {
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse);
+  rpc SuggestNext(SuggestNextRequest) returns (SuggestNextResponse);
   rpc GetThread(GetThreadRequest) returns (GetThreadResponse);
   rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
   rpc GetMobileThread(GetMobileThreadRequest) returns (GetMobileThreadResponse);
@@ -35,6 +36,15 @@ service SessionService {
   rpc AcceptHandoff(AcceptHandoffRequest) returns (AcceptHandoffResponse);
   rpc GetHandoffAcceptance(GetHandoffAcceptanceRequest) returns (GetHandoffAcceptanceResponse);
   rpc InspectHandoffProject(InspectHandoffProjectRequest) returns (InspectHandoffProjectResponse);
+}
+
+message SuggestNextRequest {
+  optional string id = 1;
+  optional string turn_id = 2;
+}
+
+message SuggestNextResponse {
+  optional string text = 1;
 }
 
 message ListThreadsRequest {}

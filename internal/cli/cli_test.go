@@ -338,6 +338,48 @@ func TestOpenReturnsReconciliationError(t *testing.T) {
 	}
 }
 
+func TestDraftSuggestNext(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	var out bytes.Buffer
+	draft := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		if err := Run(context.Background(), append([]string{"draft", "prompt"}, args...), nil, &out, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimPrefix(strings.TrimSpace(out.String()), "shiori://thread/")
+	}
+	id := draft("--provider", "codex", "--cwd", t.TempDir())
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		if err := store.Read(func(tx *state.Tx) error {
+			next, err := tx.SuggestNext(id)
+			if err != nil {
+				return err
+			}
+			got, _ := json.Marshal(next)
+			if string(got) != want {
+				t.Fatalf("suggestNext = %s, want %s", got, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("null")
+	draft("--session", id, "--no-suggest-next")
+	check("false")
+	draft("--session", id)
+	check("false")
+	draft("--session", id, "--suggest-next")
+	check("true")
+}
+
 func TestAgyIsDisabledForEveryCLIEntry(t *testing.T) {
 	// Disable agy explicitly for this test.
 	previous := domain.DisabledProviders

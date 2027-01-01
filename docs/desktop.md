@@ -76,7 +76,7 @@ The part before the dot identifies the context. Session keys follow the prefix. 
 | Ctrl+B, f | Go forward to the next session |
 | Ctrl+B, u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
 | Esc | Focus the conversation from the prompt. Esc dismisses suggestions first. Press Esc twice quickly to open the rewind picker when available. |
-| Tab / Shift+Tab | Move forward / backward through the session list, conversation, prompt, provider, model and reasoning effort. Unavailable controls are skipped. Tab accepts a highlighted completion first. |
+| Tab / Shift+Tab | Move forward / backward through the session list, conversation, prompt, provider, model and reasoning effort. Unavailable controls are skipped. Tab accepts a highlighted completion first. With prompt suggestions enabled in [Assistant Model](keyboard/assistant-model.png), Tab inserts the gray suggestion in an empty prompt without sending. Esc dismisses it. |
 | j / k | Scroll down / up one line while the conversation has focus |
 | Shift+K / Shift+J | Jump to your previous / next prompt while the conversation has focus, just like the ↑ / ↓ buttons in the lower-right corner. |
 | Ctrl+D / Ctrl+U | Move down / up about half a screen in the session list or conversation |

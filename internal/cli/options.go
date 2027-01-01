@@ -7,12 +7,13 @@ import (
 )
 
 type options struct {
-	args   []string
-	values map[string][]string
-	flags  map[string]bool
-	help   bool
-	fast   *bool
-	mode   string
+	args        []string
+	values      map[string][]string
+	flags       map[string]bool
+	help        bool
+	fast        *bool
+	suggestNext *bool
+	mode        string
 }
 
 func helpRequested(args []string) bool {
@@ -51,6 +52,9 @@ func parse(args []string, permittedValues, permittedFlags string) (options, erro
 			case "fast", "no-fast":
 				fast := key == "fast"
 				result.fast = &fast
+			case "suggest-next", "no-suggest-next":
+				suggestNext := key == "suggest-next"
+				result.suggestNext = &suggestNext
 			case "last", "all", "json":
 				result.mode = key
 			}

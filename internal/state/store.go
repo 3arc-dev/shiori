@@ -86,6 +86,7 @@ type localThread struct {
 	Model             *string                   `json:"model"`
 	Effort            json.RawMessage           `json:"effort,omitempty"`
 	Fast              *bool                     `json:"fast,omitempty"`
+	SuggestNext       *bool                     `json:"suggestNext,omitempty"`
 	SessionID         *string                   `json:"providerSessionId"`
 	Draft             *domain.Draft             `json:"draft"`
 	Generation        uint64                    `json:"generation"`

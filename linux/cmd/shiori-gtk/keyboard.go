@@ -455,6 +455,17 @@ func (w *window) shortcuts() {
 				return true
 			}
 		}
+		if hint := w.nextSuggestion; hint != nil && hint.text != "" && w.prompt.HasFocus() &&
+			stroke(key, state).mod == 0 && (key == gdk.KEY_Tab || key == gdk.KEY_Escape) && w.suggestionTurn() == hint.turnID {
+			if C.filterPromptKey(C.guintptr(w.prompt.Object.Native()), C.guintptr(control.Object.Native())) != 0 {
+				return true
+			}
+			w.dismissSuggestion()
+			if key == gdk.KEY_Tab && w.suggestionTurn() == hint.turnID {
+				w.prompt.Buffer().InsertAtCursor(hint.text)
+			}
+			return true
+		}
 		if command := bindings.action("app", key, state); command != "" {
 			w.runShortcut(command)
 			return true

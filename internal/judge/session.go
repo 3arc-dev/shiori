@@ -14,6 +14,9 @@ import (
 	"github.com/3arc-dev/shiori/internal/provider"
 )
 
+// ErrEmptyOutput indicates a successful CLI run without a response.
+var ErrEmptyOutput = errors.New("empty judge CLI output")
+
 // RunSession uses the CLI's own login. The caller checks consent, sets the
 // deadline and validates the returned text against the decision protocol.
 func RunSession(ctx context.Context, name, model, effort, prompt string) (string, error) {
@@ -61,7 +64,10 @@ func RunSession(ctx context.Context, name, model, effort, prompt string) (string
 		return "", errors.New("judge CLI failed")
 	}
 	text := strings.TrimSpace(out.buf.String())
-	if text == "" || !utf8.ValidString(text) {
+	if text == "" {
+		return "", ErrEmptyOutput
+	}
+	if !utf8.ValidString(text) {
 		return "", errors.New("invalid judge CLI output")
 	}
 	return text, nil

@@ -378,6 +378,11 @@ message JudgeEvidenceList {
 // for judge objects and their fields (including overrides, candidates and
 // evidence) before decoding, since ProtoJSON treats null as absence.
 message JudgeSettings {
+  optional bool suggest_next = 16;
+  optional string suggest_consent_provider = 17;
+  optional string assistant_provider = 18;
+  optional string assistant_model = 19;
+  optional string assistant_effort = 20;
   optional int32 danger_threshold = 15;
   optional bool enabled = 1;
   optional string preset = 2;

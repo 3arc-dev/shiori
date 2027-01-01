@@ -35,9 +35,11 @@ shiori projects update NAME|ID [--name NAME] [--cwd DIR] [--repo-key KEY]
 shiori projects remove NAME|ID [--json]
 shiori draft [--project NAME|ID] [--provider codex|pi|agy|claude|grok|cursor]
              [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast | --no-fast]
+             [--suggest-next | --no-suggest-next]
              [--permission-mode MODE] [--cwd DIR] [--session ID] [--additional-dir DIR | --add-dir DIR]... "prompt"
 shiori run [--project NAME|ID] [--provider codex|pi|agy|claude|grok|cursor]
            [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent] [--fast | --no-fast]
+           [--suggest-next | --no-suggest-next]
            [--permission-mode MODE] [--cwd DIR] [--session ID] [--additional-dir DIR | --add-dir DIR]...
            [--json] [--background | -b] [--notify] [--notify-webhook URL]
            [--on-done COMMAND] "prompt"
@@ -46,6 +48,7 @@ shiori handoff <ID> --provider codex|pi|agy|claude|grok|cursor --model MODEL
                [--turns N] [--new] [--cancel] [--json] "next instruction"
 shiori subsession spawn --parent <ID> [--provider codex|pi|agy|claude|grok|cursor]
                         [--model MODEL] [--effort off|minimal|low|medium|high|xhigh|max|ultra|persistent]
+                        [--suggest-next | --no-suggest-next]
                         [--title TITLE] [--request-id ID] [--json] "prompt"
 shiori subsession wait <ID>... [--timeout SECONDS] [--json]
 shiori watch [--since CURSOR] [--timeout 50s] [--types TYPES] [--project NAME_OR_ID] [--session ID] [--include-result]
@@ -62,6 +65,8 @@ shiori doctor [--json]
 shiori settings list | get KEY | set KEY VALUE
 shiori config export [--include-approvals]
 shiori config import [FILE|-] --confirm [--confirm-approvals] [--allow-review DEST]...
+shiori suggest SESSION
+shiori config assistant [--provider NAME --model MODEL --effort LEVEL] [--suggestions on|off] [--allow-suggestions PROVIDER] [--allow-review PROVIDER]
 shiori config approvals
 shiori config judge-key set PRESET HTTPS_URL | shiori config judge-key clear --confirm
 shiori config test-approval [--project ID] [--allow-review PROVIDER]
@@ -153,6 +158,7 @@ Example: shiori run --provider codex --background --json "Review the diff"`,
 		"draft": `Save a prompt without starting a turn. Use --session to edit a draft.
 Read stdin with - and repeat --additional-dir for extra directories.
 Example: shiori draft --provider codex "Review the diff"`,
+		"suggest": `Print the next prompt suggestion from the running daemon, if available. Does not edit or send the draft.`,
 		"show": `Read a session by ID or unique prefix. Use --last for the latest reply or --all for history.
 --json excludes tool logs, raw events and thoughts unless --with-tool-logs is set.
 --waiting --json lists pending requests and excludes --since and --with-tool-logs.
@@ -275,11 +281,11 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return Run(ctx, args[1:], in, out, stderr)
 	case "stop-stale":
 		return c.stopStale(args[1:])
-	case "settings", "config", "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
+	case "suggest", "settings", "config", "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
 	default:
 		return fmt.Errorf("unknown subcommand: %s", args[0])
 	}
-	if len(args) == 3 && args[0] == "config" && (args[1] == "export" || args[1] == "import" || args[1] == "approvals" || args[1] == "judge-key" || args[1] == "test-approval") && (args[2] == "--help" || args[2] == "-h") {
+	if len(args) == 3 && args[0] == "config" && (args[1] == "assistant" || args[1] == "export" || args[1] == "import" || args[1] == "approvals" || args[1] == "judge-key" || args[1] == "test-approval") && (args[2] == "--help" || args[2] == "-h") {
 		args = []string{"config", args[2]}
 	}
 	if len(args) > 1 && (args[1] == "--help" || args[1] == "-h") {
@@ -287,6 +293,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return err
 	}
 	switch args[0] {
+	case "suggest":
+		return c.suggest(args[1:])
 	case "settings":
 		return c.settings(args[1:])
 	case "config":
@@ -582,7 +590,7 @@ func (c *commandLine) migrate(args []string) error {
 
 func (c *commandLine) draft(args []string, run bool) error {
 	values := "project provider model effort cwd session additional-dir permission-mode"
-	flags := "fast no-fast"
+	flags := "fast no-fast suggest-next no-suggest-next"
 	if run {
 		values += " on-done notify-webhook"
 		flags += " json background notify"
@@ -615,7 +623,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 	input := state.DraftInput{
 		ID: opts.get("session"), Cwd: opts.get("cwd"), AdditionalDirs: opts.values["additional-dir"],
 		Draft: domain.Draft{Provider: opts.get("provider"), Prompt: prompt},
-		Fast:  opts.fast,
+		Fast:  opts.fast, SuggestNext: opts.suggestNext,
 	}
 	if opts.has("session") && !domain.ValidThreadRef(input.ID) {
 		return errors.New("Invalid ID for --session")
@@ -649,7 +657,7 @@ func (c *commandLine) draft(args []string, run bool) error {
 				return err
 			}
 			if run && opts.flag("background") && !t.ReadOnly && (t.Running() || (t.Status == "idle" && len(t.QueuedMessages) > 0)) {
-				if len(opts.values) != 1 || opts.fast != nil || opts.flag("notify") {
+				if len(opts.values) != 1 || opts.fast != nil || opts.suggestNext != nil || opts.flag("notify") {
 					return errors.New("Queued prompts only support --session, --background and --json")
 				}
 				// An idle backlog may have stalled after a restart or quota

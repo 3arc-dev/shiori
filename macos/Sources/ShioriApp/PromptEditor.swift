@@ -25,6 +25,8 @@ struct PromptEditor: NSViewRepresentable {
     var isEditable: Bool
     var maximumHeight: CGFloat? = nil
     var placeholder = ""
+    var suggestion: String?
+    var onDismissSuggestion: () -> Void = {}
     var onFocusChange: (Bool) -> Void = { _ in }
     var onTab: ((Bool) -> Void)? = nil
     var pendingCursorUTF16: Int? = nil
@@ -100,7 +102,9 @@ struct PromptEditor: NSViewRepresentable {
         guard let editor = scroll.documentView as? PasteTextView else { return }
         let coordinator = context.coordinator
         editor.setAccessibilityLabel(UIString.message.text(language))
-        editor.placeholder = placeholder
+        editor.placeholder = suggestion.map { "⇥ Tab  ·  " + $0 } ?? placeholder
+        editor.suggestion = suggestion
+        editor.onDismissSuggestion = onDismissSuggestion
         coordinator.parent = self
         if editor.markdownFontFamily != fontFamily || editor.markdownFontSize != CGFloat(fontSize) || editor.palette != palette {
             editor.palette = palette
@@ -247,6 +251,9 @@ struct PromptEditor: NSViewRepresentable {
 }
 
 final class PasteTextView: NSTextView {
+    var suggestion: String?
+    var onDismissSuggestion: () -> Void = {}
+
     var placeholder = "" {
         didSet {
             guard placeholder != oldValue else { return }
@@ -462,6 +469,14 @@ final class PasteTextView: NSTextView {
         let rewind = map.action("rewind", stroke).flatMap(RewindKey.init(rawValue:))
         let completion = map.action("completion", stroke).flatMap(PromptCompletionKey.init(rawValue:))
         if event.isARepeat && (action == "send" || action == "messages" || action == "nextField" || action == "previousField") {
+            return
+        }
+        if let suggestion, showsPlaceholder, stroke == KeyStroke(.tab, []) || stroke == KeyStroke(.escape, []) {
+            self.suggestion = nil
+            onDismissSuggestion()
+            if stroke == KeyStroke(.tab, []) {
+                insertText(suggestion, replacementRange: selectedRange())
+            }
             return
         }
         if let rewind, onRewindKey?(rewind) == true { return }

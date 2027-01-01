@@ -26,7 +26,11 @@ if [[ ${1:-} == --frontend-only ]]; then
   fi
 fi
 
-swift build -c "$configuration" --package-path macos
+if [[ "$configuration" == debug && "${GITHUB_ACTIONS:-}" == true ]]; then
+  swift build --disable-sandbox --package-path macos --build-tests -debug-info-format none
+else
+  swift build -c "$configuration" --package-path macos
+fi
 if [[ ! -f "$products/shiori" ]]; then
   echo "Built binary not found: $products/shiori" >&2
   exit 1

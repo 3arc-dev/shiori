@@ -100,41 +100,56 @@ func ResolveProject(projects []domain.Project, query string) (domain.Project, er
 
 // ProjectMatcher resolves a working directory to a registered project.
 type ProjectMatcher struct {
-	projects []domain.Project
-	cache    map[string]*domain.ProjectRef
+	projects   []domain.Project
+	cache      map[string]*domain.ProjectRef
+	commonDirs map[string]string
 }
 
 func NewProjectMatcher(projects []domain.Project) *ProjectMatcher {
-	return &ProjectMatcher{projects: projects, cache: map[string]*domain.ProjectRef{}}
+	return &ProjectMatcher{
+		projects:   projects,
+		cache:      map[string]*domain.ProjectRef{},
+		commonDirs: map[string]string{},
+	}
 }
 
 func (m *ProjectMatcher) Find(cwd string) *domain.ProjectRef {
+	if len(m.projects) == 0 || cwd == "" {
+		return nil
+	}
 	if result, ok := m.cache[cwd]; ok {
 		return result
 	}
 	var match *domain.ProjectRef
 	for _, project := range m.projects {
-		if filepath.Clean(cwd) == filepath.Clean(project.Cwd) && cwd != "" {
+		if filepath.Clean(cwd) == filepath.Clean(project.Cwd) {
 			match = &domain.ProjectRef{ID: project.ID, Name: project.Name}
 			break
 		}
 	}
-	if match == nil && cwd != "" {
+	if match == nil {
 		// Archived sessions can outlive their worktrees. Both git -C probes
 		// would fail if the directory no longer exists.
 		if _, err := os.Stat(cwd); errors.Is(err, os.ErrNotExist) {
 			m.cache[cwd] = nil
 			return nil
 		}
-		common := gitCommonDir(cwd)
-		key := RepoKey(cwd)
-		for _, project := range m.projects {
-			if common != "" && common == gitCommonDir(project.Cwd) {
-				match = &domain.ProjectRef{ID: project.ID, Name: project.Name}
-				break
+		if common := gitCommonDir(cwd); common != "" {
+			for _, project := range m.projects {
+				dir, ok := m.commonDirs[project.Cwd]
+				if !ok {
+					dir = gitCommonDir(project.Cwd)
+					m.commonDirs[project.Cwd] = dir
+				}
+				if dir == common {
+					match = &domain.ProjectRef{ID: project.ID, Name: project.Name}
+					break
+				}
 			}
 		}
-		if match == nil && key != "" {
+	}
+	if match == nil {
+		if key := RepoKey(cwd); key != "" {
 			for _, project := range m.projects {
 				if project.RepoKey == key {
 					if match != nil {

@@ -2630,19 +2630,24 @@ func (x *JudgeEvidenceList) GetItems() []*JudgeEvidence {
 // for judge objects and their fields (including overrides, candidates and
 // evidence) before decoding, since ProtoJSON treats null as absence.
 type JudgeSettings struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	DangerThreshold *int32                 `protobuf:"varint,15,opt,name=danger_threshold,json=dangerThreshold,proto3,oneof" json:"danger_threshold,omitempty"`
-	Enabled         *bool                  `protobuf:"varint,1,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
-	Preset          *string                `protobuf:"bytes,2,opt,name=preset,proto3,oneof" json:"preset,omitempty"`
-	BaseUrl         *string                `protobuf:"bytes,3,opt,name=base_url,json=baseURL,proto3,oneof" json:"base_url,omitempty"`
-	Model           *string                `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Provider        *string                `protobuf:"bytes,5,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
-	Effort          *string                `protobuf:"bytes,6,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
-	Prompt          *string                `protobuf:"bytes,7,opt,name=prompt,proto3,oneof" json:"prompt,omitempty"`
-	ConsentProvider *string                `protobuf:"bytes,8,opt,name=consent_provider,json=consentProvider,proto3,oneof" json:"consent_provider,omitempty"`
-	TimeoutSeconds  *int64                 `protobuf:"varint,9,opt,name=timeout_seconds,json=timeoutSeconds,proto3,oneof" json:"timeout_seconds,omitempty"`
-	MinConfidence   *float64               `protobuf:"fixed64,10,opt,name=min_confidence,json=minConfidence,proto3,oneof" json:"min_confidence,omitempty"`
-	Exclusions      *StringList            `protobuf:"bytes,11,opt,name=exclusions,proto3" json:"exclusions,omitempty"`
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	SuggestNext            *bool                  `protobuf:"varint,16,opt,name=suggest_next,json=suggestNext,proto3,oneof" json:"suggest_next,omitempty"`
+	SuggestConsentProvider *string                `protobuf:"bytes,17,opt,name=suggest_consent_provider,json=suggestConsentProvider,proto3,oneof" json:"suggest_consent_provider,omitempty"`
+	AssistantProvider      *string                `protobuf:"bytes,18,opt,name=assistant_provider,json=assistantProvider,proto3,oneof" json:"assistant_provider,omitempty"`
+	AssistantModel         *string                `protobuf:"bytes,19,opt,name=assistant_model,json=assistantModel,proto3,oneof" json:"assistant_model,omitempty"`
+	AssistantEffort        *string                `protobuf:"bytes,20,opt,name=assistant_effort,json=assistantEffort,proto3,oneof" json:"assistant_effort,omitempty"`
+	DangerThreshold        *int32                 `protobuf:"varint,15,opt,name=danger_threshold,json=dangerThreshold,proto3,oneof" json:"danger_threshold,omitempty"`
+	Enabled                *bool                  `protobuf:"varint,1,opt,name=enabled,proto3,oneof" json:"enabled,omitempty"`
+	Preset                 *string                `protobuf:"bytes,2,opt,name=preset,proto3,oneof" json:"preset,omitempty"`
+	BaseUrl                *string                `protobuf:"bytes,3,opt,name=base_url,json=baseURL,proto3,oneof" json:"base_url,omitempty"`
+	Model                  *string                `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Provider               *string                `protobuf:"bytes,5,opt,name=provider,proto3,oneof" json:"provider,omitempty"`
+	Effort                 *string                `protobuf:"bytes,6,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	Prompt                 *string                `protobuf:"bytes,7,opt,name=prompt,proto3,oneof" json:"prompt,omitempty"`
+	ConsentProvider        *string                `protobuf:"bytes,8,opt,name=consent_provider,json=consentProvider,proto3,oneof" json:"consent_provider,omitempty"`
+	TimeoutSeconds         *int64                 `protobuf:"varint,9,opt,name=timeout_seconds,json=timeoutSeconds,proto3,oneof" json:"timeout_seconds,omitempty"`
+	MinConfidence          *float64               `protobuf:"fixed64,10,opt,name=min_confidence,json=minConfidence,proto3,oneof" json:"min_confidence,omitempty"`
+	Exclusions             *StringList            `protobuf:"bytes,11,opt,name=exclusions,proto3" json:"exclusions,omitempty"`
 	// Supplied projects replace the entire set of project overrides.
 	Projects      *JudgeProjectOverrides `protobuf:"bytes,12,opt,name=projects,proto3" json:"projects,omitempty"`
 	Candidates    *JudgeCandidateList    `protobuf:"bytes,13,opt,name=candidates,proto3" json:"candidates,omitempty"`
@@ -2679,6 +2684,41 @@ func (x *JudgeSettings) ProtoReflect() protoreflect.Message {
 // Deprecated: Use JudgeSettings.ProtoReflect.Descriptor instead.
 func (*JudgeSettings) Descriptor() ([]byte, []int) {
 	return file_shiori_local_v1_local_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *JudgeSettings) GetSuggestNext() bool {
+	if x != nil && x.SuggestNext != nil {
+		return *x.SuggestNext
+	}
+	return false
+}
+
+func (x *JudgeSettings) GetSuggestConsentProvider() string {
+	if x != nil && x.SuggestConsentProvider != nil {
+		return *x.SuggestConsentProvider
+	}
+	return ""
+}
+
+func (x *JudgeSettings) GetAssistantProvider() string {
+	if x != nil && x.AssistantProvider != nil {
+		return *x.AssistantProvider
+	}
+	return ""
+}
+
+func (x *JudgeSettings) GetAssistantModel() string {
+	if x != nil && x.AssistantModel != nil {
+		return *x.AssistantModel
+	}
+	return ""
+}
+
+func (x *JudgeSettings) GetAssistantEffort() string {
+	if x != nil && x.AssistantEffort != nil {
+		return *x.AssistantEffort
+	}
+	return ""
 }
 
 func (x *JudgeSettings) GetDangerThreshold() int32 {
@@ -8718,21 +8758,26 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\x12JudgeCandidateList\x125\n" +
 	"\x05items\x18\x01 \x03(\v2\x1f.shiori.local.v1.JudgeCandidateR\x05items\"I\n" +
 	"\x11JudgeEvidenceList\x124\n" +
-	"\x05items\x18\x01 \x03(\v2\x1e.shiori.local.v1.JudgeEvidenceR\x05items\"\xc3\x06\n" +
-	"\rJudgeSettings\x12.\n" +
-	"\x10danger_threshold\x18\x0f \x01(\x05H\x00R\x0fdangerThreshold\x88\x01\x01\x12\x1d\n" +
-	"\aenabled\x18\x01 \x01(\bH\x01R\aenabled\x88\x01\x01\x12\x1b\n" +
-	"\x06preset\x18\x02 \x01(\tH\x02R\x06preset\x88\x01\x01\x12\x1e\n" +
-	"\bbase_url\x18\x03 \x01(\tH\x03R\abaseURL\x88\x01\x01\x12\x19\n" +
-	"\x05model\x18\x04 \x01(\tH\x04R\x05model\x88\x01\x01\x12\x1f\n" +
-	"\bprovider\x18\x05 \x01(\tH\x05R\bprovider\x88\x01\x01\x12\x1b\n" +
-	"\x06effort\x18\x06 \x01(\tH\x06R\x06effort\x88\x01\x01\x12\x1b\n" +
-	"\x06prompt\x18\a \x01(\tH\aR\x06prompt\x88\x01\x01\x12.\n" +
-	"\x10consent_provider\x18\b \x01(\tH\bR\x0fconsentProvider\x88\x01\x01\x12,\n" +
-	"\x0ftimeout_seconds\x18\t \x01(\x03H\tR\x0etimeoutSeconds\x88\x01\x01\x12*\n" +
+	"\x05items\x18\x01 \x03(\v2\x1e.shiori.local.v1.JudgeEvidenceR\x05items\"\xaa\t\n" +
+	"\rJudgeSettings\x12&\n" +
+	"\fsuggest_next\x18\x10 \x01(\bH\x00R\vsuggestNext\x88\x01\x01\x12=\n" +
+	"\x18suggest_consent_provider\x18\x11 \x01(\tH\x01R\x16suggestConsentProvider\x88\x01\x01\x122\n" +
+	"\x12assistant_provider\x18\x12 \x01(\tH\x02R\x11assistantProvider\x88\x01\x01\x12,\n" +
+	"\x0fassistant_model\x18\x13 \x01(\tH\x03R\x0eassistantModel\x88\x01\x01\x12.\n" +
+	"\x10assistant_effort\x18\x14 \x01(\tH\x04R\x0fassistantEffort\x88\x01\x01\x12.\n" +
+	"\x10danger_threshold\x18\x0f \x01(\x05H\x05R\x0fdangerThreshold\x88\x01\x01\x12\x1d\n" +
+	"\aenabled\x18\x01 \x01(\bH\x06R\aenabled\x88\x01\x01\x12\x1b\n" +
+	"\x06preset\x18\x02 \x01(\tH\aR\x06preset\x88\x01\x01\x12\x1e\n" +
+	"\bbase_url\x18\x03 \x01(\tH\bR\abaseURL\x88\x01\x01\x12\x19\n" +
+	"\x05model\x18\x04 \x01(\tH\tR\x05model\x88\x01\x01\x12\x1f\n" +
+	"\bprovider\x18\x05 \x01(\tH\n" +
+	"R\bprovider\x88\x01\x01\x12\x1b\n" +
+	"\x06effort\x18\x06 \x01(\tH\vR\x06effort\x88\x01\x01\x12\x1b\n" +
+	"\x06prompt\x18\a \x01(\tH\fR\x06prompt\x88\x01\x01\x12.\n" +
+	"\x10consent_provider\x18\b \x01(\tH\rR\x0fconsentProvider\x88\x01\x01\x12,\n" +
+	"\x0ftimeout_seconds\x18\t \x01(\x03H\x0eR\x0etimeoutSeconds\x88\x01\x01\x12*\n" +
 	"\x0emin_confidence\x18\n" +
-	" \x01(\x01H\n" +
-	"R\rminConfidence\x88\x01\x01\x12;\n" +
+	" \x01(\x01H\x0fR\rminConfidence\x88\x01\x01\x12;\n" +
 	"\n" +
 	"exclusions\x18\v \x01(\v2\x1b.shiori.local.v1.StringListR\n" +
 	"exclusions\x12B\n" +
@@ -8740,7 +8785,12 @@ const file_shiori_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"candidates\x18\r \x01(\v2#.shiori.local.v1.JudgeCandidateListR\n" +
 	"candidates\x12>\n" +
-	"\bevidence\x18\x0e \x01(\v2\".shiori.local.v1.JudgeEvidenceListR\bevidenceB\x13\n" +
+	"\bevidence\x18\x0e \x01(\v2\".shiori.local.v1.JudgeEvidenceListR\bevidenceB\x0f\n" +
+	"\r_suggest_nextB\x1b\n" +
+	"\x19_suggest_consent_providerB\x15\n" +
+	"\x13_assistant_providerB\x12\n" +
+	"\x10_assistant_modelB\x13\n" +
+	"\x11_assistant_effortB\x13\n" +
 	"\x11_danger_thresholdB\n" +
 	"\n" +
 	"\b_enabledB\t\n" +

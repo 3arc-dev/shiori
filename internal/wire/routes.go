@@ -60,6 +60,7 @@ var Routes = map[string]Route{
 	"threads.createDraft":               {session.SessionServiceCreateDraftProcedure, UI | HTTPS, Execute},
 	"threads.saveDraft":                 {session.SessionServiceSaveDraftProcedure, UI | HTTPS, Execute},
 	"threads.send":                      {session.SessionServiceSendProcedure, UI | HTTPS, Execute},
+	"threads.suggestNext":               {session.SessionServiceSuggestNextProcedure, UI | HTTPS, Execute},
 	"threads.continue":                  {session.SessionServiceContinueThreadProcedure, HTTPS, Execute},
 	"threads.enqueue":                   {session.SessionServiceEnqueueProcedure, UI | HTTPS, Execute},
 	"threads.stop":                      {session.SessionServiceStopProcedure, UI | HTTPS, Execute},

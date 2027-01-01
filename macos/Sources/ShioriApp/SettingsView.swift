@@ -49,6 +49,7 @@ struct SettingsView: View {
         case notifications = "Notifications"
         case computers = "Device Sharing"
         case approvals = "Permissions & Approvals"
+        case assistantModel = "Assistant Model"
         case autoApproval = "Auto-approval"
         case quota = "AI Quotas"
         case providers = "Provider CLIs"
@@ -62,6 +63,7 @@ struct SettingsView: View {
             case .notifications: .notifications
             case .computers: .computers
             case .approvals: .permissionsApprovals
+            case .assistantModel: .assistantModel
             case .autoApproval: .autoApproval
             case .quota: .aiQuotas
             case .providers: .providerCLIs
@@ -77,6 +79,7 @@ struct SettingsView: View {
             case .notifications: "bell"
             case .computers: "desktopcomputer"
             case .approvals: "checkmark.shield"
+            case .assistantModel: "sparkles"
             case .autoApproval: "checkmark.circle"
             case .quota: "chart.bar"
             case .providers: "terminal"
@@ -259,8 +262,10 @@ struct SettingsView: View {
                                 EmptyView()
                             case .approvals:
                                 defaultPermissionModesSection
-                            case .autoApproval:
-                                JudgeSettingsView(store: store, language: language, form: autoApproval)
+                            case .autoApproval, .assistantModel:
+                                JudgeSettingsView(store: store, language: language, form: autoApproval,
+                                                  assistantOnly: category == .assistantModel,
+                                                  openAssistant: { selection = .assistantModel })
                             case .quota:
                                 quotaSettings
                             case .updates:

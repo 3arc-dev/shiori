@@ -300,6 +300,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case approvalPreviewInfo, approvalMatchCounts, approvalLines, approvalSelect, approvalSelectUnmatched
     case approvalDeniedMatch, approvalMatch, approvalDenied, approvalPending
     case approvalSecret
+    case assistantModel, suggestNext, suggestionConsent, suggestionHelp
     case judgeLimits, autoApproval, judgeSession, judgePrompt, judgeAppend, judgeConsented, judgeConfirm, judgeConfirmTitle, judgeTest, judgeTestInfo, judgeAllow, judgeAsk
     case judgeProject, judgeGlobalSettings, judgeEffectiveProject, judgeEnable, judgeEnabled, judgePreset, judgeBaseURL, judgeModel, judgeModelID, judgeTimeout, judgeDangerThreshold, judgeExclusions, judgeEffectiveDestination, judgeNoInheritedKey, judgeConsent, judgeTitle, judgeKeyConfigured, judgeKeyMissing, judgeNewKey, judgeReplaceKey, judgeClearKey, judgeKeyInfo, judgeCredential, judgeNotSet, judgeOverride, judgeSettingsError, judgeCustom
     case editorColors, loadPalette, invalidPalette
@@ -900,6 +901,10 @@ public enum UIString: String, CaseIterable, Sendable {
     public func text(_ language: UILanguage, preferredLanguages: [String] = Locale.preferredLanguages) -> String {
         if language.resolved(preferredLanguages: preferredLanguages) == .japanese {
             return switch self {
+            case .assistantModel: "補助モデル"
+            case .suggestNext: "次の指示を提案"
+            case .suggestionHelp: "空の入力欄に候補を表示します。Tab で下書きに挿入できます。"
+            case .suggestionConsent: "次の指示を提案するため、直近最大3ターンの指示と回答を次のプロバイダに送信します。モデルの利用枠を消費します。"
             case .autoApproval: "自動承認"
             case .approvalRules: "全体の許可（1 行に 1 正規表現）"
             case .approvalProjectRules: "このプロジェクトの追加許可（1 行に 1 正規表現）"
@@ -1769,6 +1774,10 @@ public enum UIString: String, CaseIterable, Sendable {
             }
         } else {
             return switch self {
+            case .assistantModel: "Assistant Model"
+            case .suggestNext: "Suggest the next prompt"
+            case .suggestionHelp: "Show a suggestion in the empty prompt field. Press Tab to insert it as a draft."
+            case .suggestionConsent: "Send up to three recent prompts and replies to the following provider to suggest the next prompt? This uses your model quota."
             case .autoApproval: "Auto-approval"
             case .approvalRules: "Global allow rules (one regex per line)"
             case .approvalProjectRules: "Additional allow rules for this project (one regex per line)"

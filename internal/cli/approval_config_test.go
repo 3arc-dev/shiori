@@ -118,3 +118,31 @@ func TestApprovalConfig(t *testing.T) {
 		t.Fatal("partial export with detected secret")
 	}
 }
+
+func TestApprovalImportPreservesLocalSuggestionConsent(t *testing.T) {
+	for _, preset := range []string{"session", "openRouter"} {
+		config := preferences{"autoApprove": []byte(`{"judge":{"preset":"session","provider":"pi","model":"local","suggestNext":true,"suggestConsentProvider":"pi"}}`)}
+		update := judgeUpdate{}
+		err := update.importApprovals(config, preferences{"judge": []byte(`{"preset":"` + preset + `","provider":"codex","model":"imported"}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, got, _, err := judgeSections(config)
+		if err != nil || got.SuggestConsentProvider != "pi" || got.SuggestNext != (preset == "openRouter") {
+			t.Fatal(preset, got, err)
+		}
+		if preset == "openRouter" {
+			if provider, model, _ := got.Assistant(); provider != "pi" || model != "local" {
+				t.Fatal(provider, model)
+			}
+			err = update.importApprovals(config, preferences{"judge": []byte(`{"preset":"session","provider":"","model":""}`)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, got, _, err = judgeSections(config)
+			if err != nil || got.Provider != "pi" || got.Model != "local" || !got.SuggestNext {
+				t.Fatal(got, err)
+			}
+		}
+	}
+}

@@ -263,6 +263,20 @@ shiori doctor --json
 
 The report covers Codex, Grok Build, Pi, Antigravity, and Claude. It shows each executable path, its resolved path when available, its version, and any reason the executable or version could not be obtained. When the daemon is running, the report uses the daemon's environment and provider resolution settings, which can differ from the current shell's `PATH`. When the daemon is stopped, the report identifies its results as local and uses the CLI's environment instead. The Mac app's settings also show this information and offer a refresh button. The CLI also reports the local machine ID, replayed history sequences, gaps and damaged or unexpected files, with recovery guidance, and missing or ambiguous project mappings for remote sessions. History inspection is read-only. Duplicate identities without observable conflicts cannot be reliably detected.
 
+## Next prompt suggestions
+
+Run `shiori config assistant` to inspect the shared CLI model and the default for [prompt suggestions](configuration.md#assistant-model). Use a model ID available from your CLI login.
+
+```sh
+shiori config assistant --provider claude --model haiku --suggestions on --allow-suggestions claude
+shiori suggest SESSION
+shiori config assistant --suggestions off
+```
+
+Changing the provider for an enabled session reviewer also requires `--allow-review PROVIDER`. The suggestion consent covers recent prompts and replies. The two features have independent consent. Use `--effort LEVEL` for models with reasoning controls. `shiori suggest SESSION` asks the running daemon for a suggestion and prints nothing if none is available.
+
+On `run`, `draft` and `subsession spawn`, use `--no-suggest-next` for unattended reviews or `--suggest-next` to explicitly enable suggestions for a session. MCP `create_draft` and `spawn_subsession` accept the optional boolean `suggest_next`. Omission follows the global preference on creation and preserves any existing override on continuation.
+
 ## Run and draft options
 
 - `--project NAME_OR_ID` uses the registered working directory and additional directories.

@@ -810,6 +810,10 @@ final class AppStore: ObservableObject, Identifiable {
         }
     }
 
+    func loadSuggestion(_ suggestion: PromptSuggestion, for target: PromptSuggestion.Target?) async {
+        await suggestion.load(for: target, using: client)
+    }
+
     func previewFile(threadID: String, path: String) async throws -> MobileFilePreview {
         guard let client else { throw URLError(.notConnectedToInternet) }
         return try await client.previewFile(threadID: threadID, path: path)

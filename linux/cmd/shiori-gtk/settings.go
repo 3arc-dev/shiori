@@ -129,6 +129,8 @@ func (w *window) openSettings(sectionName string) {
 			leavePeer = nil
 		}
 	}
+	// Keep the two views of judgeSettings in sync without discarding unsaved edits.
+	var previousEditor *approvalEditor
 	sections := []section{
 		{"Display", w.displaySettings},
 		{"Color themes", w.themeSettings},
@@ -137,7 +139,13 @@ func (w *window) openSettings(sectionName string) {
 		{"Auto-archive", w.archiveSettings},
 		{"AI quotas", w.quotaSettings},
 		{"Permissions", w.permissionSettings},
-		{"Auto-approval", w.approvalSettings},
+		{"Assistant Model", func(win *gtk.Window, panel *gtk.Box) {
+			previousEditor = w.approvalSettings(win, panel, true, previousEditor)
+		}},
+		{"Auto-approval", func(win *gtk.Window, panel *gtk.Box) {
+			previousEditor = w.approvalSettings(win, panel, false, previousEditor)
+			previousEditor.openAssistant = func() { stack.SetVisibleChildName("Assistant Model") }
+		}},
 		{"Device Sharing", func(win *gtk.Window, panel *gtk.Box) { leavePeer = w.peerSettings(win, panel) }},
 		{"Updates", w.updateSettings},
 		{"About", w.about},

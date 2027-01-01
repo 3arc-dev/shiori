@@ -246,6 +246,12 @@ public actor APIClient {
         try await transport.changes()
     }
 
+    public func suggestNext(id: String, turnId: String) async throws -> String? {
+        struct Suggestion: Decodable { let text: String? }
+        let response: Suggestion = try await callDecode(method: "threads.suggestNext", params: ["id": id, "turnId": turnId])
+        return response.text
+    }
+
     public func rewindThread(id: String, turnId: String, expectedDraftGeneration: UInt64 = 0, lastTurnId: String) async throws -> MutationResult {
         try await callDecode(method: "threads.rewind", params: [
             "id": id, "turnId": turnId, "expectedDraftGeneration": expectedDraftGeneration, "lastTurnId": lastTurnId
