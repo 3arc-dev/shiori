@@ -370,6 +370,7 @@ func TestMobilePendingPermissionsAndAuditValidation(t *testing.T) {
 	pending := domain.Event{
 		"type": "permission", "requestId": requestID,
 		"title": "Run tests", "command": "go test ./internal/app",
+		"approvalContext": map[string]any{"justification": "Verify changes", "steps": []any{"test"}, "script": "local-only", "scriptNote": "local-only", "scriptSteps": []any{"local-only"}},
 		"options": []any{
 			map[string]any{"optionId": allowID, "name": "Allow", "kind": "allow_once"},
 			map[string]any{"optionId": denyID, "name": "Deny", "kind": "reject_once"},
@@ -381,7 +382,7 @@ func TestMobilePendingPermissionsAndAuditValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(result.Turns[0])
-	for _, want := range []string{`"title":"Run tests"`, `"command":"go test ./internal/app"`, `"optionId":"` + allowID + `"`, `"optionId":"` + denyID + `"`, `"kind":"allow_once"`, `"kind":"reject_once"`} {
+	for _, want := range []string{`"approvalContext":{"justification":"Verify changes","steps":["test"]}`, `"title":"Run tests"`, `"command":"go test ./internal/app"`, `"optionId":"` + allowID + `"`, `"optionId":"` + denyID + `"`, `"kind":"allow_once"`, `"kind":"reject_once"`} {
 		if !bytes.Contains(data, []byte(want)) {
 			t.Fatalf("missing %s: %s", want, data)
 		}
@@ -394,7 +395,7 @@ func TestMobilePendingPermissionsAndAuditValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ = json.Marshal(result.Turns[0])
-	if bytes.Contains(data, []byte("go test")) || bytes.Contains(data, []byte(allowID)) || !bytes.Contains(data, []byte(denyID)) {
+	if bytes.Contains(data, []byte("approvalContext")) || bytes.Contains(data, []byte("go test")) || bytes.Contains(data, []byte(allowID)) || !bytes.Contains(data, []byte(denyID)) {
 		t.Fatalf("masked choices: %s", data)
 	}
 	owner := ownerSession{targetSession: targetSession{Status: "waiting_permission"}, Turns: result.Turns}

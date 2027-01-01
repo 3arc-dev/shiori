@@ -373,6 +373,18 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 			}
 			if !masked {
 				copyApprovalScores(permission, e)
+				if context := e["approvalContext"]; context != nil {
+					// Live events use a typed context, while replayed events use JSON maps.
+					// Project both through the same allowlist without forwarding local script details.
+					var hints struct {
+						Justification string   `json:"justification,omitempty"`
+						Steps         []string `json:"steps,omitempty"`
+					}
+					if data, err := json.Marshal(context); err == nil && json.Unmarshal(data, &hints) == nil &&
+						(hints.Justification != "" || len(hints.Steps) > 0) {
+						permission["approvalContext"] = hints
+					}
+				}
 			}
 			if requestID, ok := e["requestId"].(string); ok && domain.ValidID(requestID) {
 				permission["requestId"] = requestID

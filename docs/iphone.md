@@ -160,6 +160,12 @@ If Shiori cannot confirm that the receiving computer created a session, refresh 
 
 Unsent queue text stays with its session while you review an approval. After the run ends, choose **Append Unsent Queue Text** to add it to the current draft.
 
+## Review an approval
+
+Update both the receiving computer and the iPhone app to see the purpose, provider justification and actions for pending commands when available. Scroll through the request details before choosing an answer. The buttons indicate whether an answer applies once, for the turn or permanently when the provider specifies a scope. Local script analysis stays on the computer.
+
+<img src="iphone-approval.png" alt="Pending command with purpose, provider justification and actions" width="260">
+
 ## Model decision status and activity
 
 The iPhone app is read-only for model-assisted approvals; configure them on the receiving computer.

@@ -8,6 +8,7 @@ struct PermissionApprovalItem: Identifiable, Equatable, Sendable {
     let appName: String?
     let bundleId: String?
     let serverName: String?
+    let context: ApprovalContext?
     let approvalSummary: String?
     let approvalReason: String?
     let danger: ApprovalDanger?
@@ -66,10 +67,11 @@ enum PermissionApprovalState: Equatable, Sendable {
             return PermissionApprovalItem(
                 turnID: turn.id,
                 requestID: requestID,
-                title: title,
+                title: language.approvalTitle(title),
                 appName: normalized(event.appName),
                 bundleId: normalized(event.bundleId),
                 serverName: normalized(event.serverName),
+                context: event.approvalContext,
                 approvalSummary: normalized(event.approvalSummary),
                 approvalReason: normalized(event.approvalReason),
                 danger: event.danger,
@@ -220,14 +222,6 @@ struct PermissionApprovalCard: View {
                 }
             }
 
-            ScrollView {
-                Text(item.title)
-                    .font(.headline)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: total == 1 ? 130 : 96)
-
             if let danger = item.danger {
                 if danger.warns {
                     Label(language.approvalInsight(danger), systemImage: "exclamationmark.triangle.fill")
@@ -236,20 +230,27 @@ struct PermissionApprovalCard: View {
                     Text(verbatim: language.approvalInsight(danger)).font(.subheadline)
                 }
             }
-            if let reason = item.approvalReason {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let summary = item.approvalSummary {
-                        Text(verbatim: language.approvalMessage(summary))
-                            .font(.caption.weight(.medium))
-                            .textSelection(.enabled)
+            let details = item.context.map(language.approvalDetails) ?? []
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: item.title).font(.headline)
+                    ForEach(details.indices, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: details[index].label).font(.caption.bold()).foregroundStyle(.secondary)
+                            Text(verbatim: details[index].value).font(.subheadline)
+                        }
                     }
-                    Text(verbatim: language.approvalMessage(reason))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                    if let summary = item.approvalSummary {
+                        Text(verbatim: language.approvalMessage(summary)).font(.subheadline.weight(.medium))
+                    }
+                    if let reason = item.approvalReason {
+                        Text(verbatim: language.approvalMessage(reason)).font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
-                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxHeight: total == 1 ? 230 : 160)
 
             if item.options.isEmpty {
                 Text(japanese ? "選択肢を確認するには、パソコンでこのリクエストを開いてください。" : "Review this request on your computer to see the available choices.")
@@ -291,7 +292,7 @@ struct PermissionApprovalCard: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-                Text(option.approvalLabel(language, among: item.options))
+                Text(verbatim: option.remoteLabel(language, among: item.options))
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
