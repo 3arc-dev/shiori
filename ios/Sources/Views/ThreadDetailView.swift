@@ -414,19 +414,50 @@ private struct OwnerSessionView: View {
     }
 }
 
-extension Binding where Value == String {
-    var continuingMarkdownLists: Binding<String> {
-        Binding(get: { wrappedValue }, set: { value in
-            wrappedValue = continuingMarkdownList(from: wrappedValue, to: value)
-        })
+struct MarkdownPromptField: View {
+    let title: String
+    @Binding var text: String
+    var prompt: Text?
+
+    var body: some View {
+        if #available(iOS 18, *) {
+            SelectionField(title: title, text: $text, prompt: prompt)
+        } else {
+            TextField(title, text: Binding(get: { text }, set: {
+                text = continuingMarkdownList(from: text, to: $0)
+            }), prompt: prompt, axis: .vertical)
+        }
+    }
+
+    @available(iOS 18, *)
+    private struct SelectionField: View {
+        let title: String
+        @Binding var text: String
+        let prompt: Text?
+        @State private var selection: TextSelection?
+
+        var body: some View {
+            TextField(title, text: Binding(get: { text }, set: { value in
+                if case let .selection(range) = selection?.indices {
+                    guard range.isEmpty else { text = value; return }
+                    text = continuingMarkdownList(from: text, to: value, caret: range.lowerBound)
+                } else {
+                    text = continuingMarkdownList(from: text, to: value)
+                }
+            }), selection: $selection, prompt: prompt, axis: .vertical)
+        }
     }
 }
 
-func continuingMarkdownList(from old: String, to new: String) -> String {
+func continuingMarkdownList(from old: String, to new: String, caret: String.Index? = nil) -> String {
     guard new.utf8.count == old.utf8.count + 1 else { return new }
     var prefix = old.commonPrefix(with: new, options: .literal)
-    // Adjacent newlines are indistinguishable in a text binding. Prefer the preceding line's end.
-    while prefix.last == "\n" { prefix.removeLast() }
+    if let caret {
+        while prefix.endIndex > caret, prefix.last == "\n" { prefix.removeLast() }
+    } else if prefix != old, prefix.last == "\n" {
+        // iOS 17 has no selection binding. Prefer a list line's end only before more text.
+        prefix.removeLast()
+    }
     let inserted = new.dropFirst(prefix.count)
     guard inserted.first == "\n", inserted.dropFirst() == old.dropFirst(prefix.count) else { return new }
 
@@ -463,7 +494,7 @@ private struct FollowUpField: View {
         let target = self.target
         let text = suggestion.visible(for: target)
         let title = store.language == .japanese ? "追加の指示" : "Follow-up prompt"
-        TextField(title, text: $prompt.continuingMarkdownLists, prompt: Text(text == nil ? title : ""), axis: .vertical)
+        MarkdownPromptField(title: title, text: $prompt, prompt: Text(text == nil ? title : ""))
             .textFieldStyle(.roundedBorder)
             .lineLimit(2...5)
             .focused($focused)
@@ -590,7 +621,7 @@ private struct ReplacementComposer: View {
                     SessionSettingsButton(provider: current.provider, settings: edit.settings)
                 }
                 TurnAttachmentsSummaryView(attachments: draft.attachments)
-                TextField("Replacement prompt", text: edit.text.continuingMarkdownLists, axis: .vertical)
+                MarkdownPromptField(title: "Replacement prompt", text: edit.text)
                     .textFieldStyle(.roundedBorder).lineLimit(2...5)
                 Button("Send replacement") {
                     let value = edit.wrappedValue

@@ -18,6 +18,16 @@ final class ThreadConversationTests: XCTestCase {
         XCTAssertEqual(continuingMarkdownList(from: "- a\n- \nnext", to: "- a\n- \n\nnext"), "- a\n\nnext")
     }
 
+    func testMarkdownReturnAfterEndingListKeepsBlankLine() {
+        let ended = "- item\n"
+        XCTAssertEqual(continuingMarkdownList(from: ended, to: ended + "\n"), ended + "\n")
+        let old = ended + "next"
+        let new = ended + "\nnext"
+        let lineEnd = old.firstIndex(of: "\n")!
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: lineEnd), ended + "- \nnext")
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: old.index(after: lineEnd)), new)
+    }
+
     func testMarkdownListEndsOnEmptyItemAndIgnoresUnrelatedEdits() {
         XCTAssertEqual(continuingMarkdownList(from: "- item\n  - ", to: "- item\n  - \n"), "- item\n")
         XCTAssertEqual(continuingMarkdownList(from: "2. ", to: "2. \n"), "")

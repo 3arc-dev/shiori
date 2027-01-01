@@ -57,7 +57,7 @@ struct NewThreadView: View {
                 if let error = store.modelLoadError {
                     Text(error).font(.footnote).foregroundStyle(.secondary)
                 }
-                TextField(language == .japanese ? "指示" : "Prompt", text: $prompt.continuingMarkdownLists, axis: .vertical).lineLimit(4...10)
+                MarkdownPromptField(title: language == .japanese ? "指示" : "Prompt", text: $prompt).lineLimit(4...10)
                 Section(language == .japanese ? "画像の添付" : "Image Attachments") {
                     ImageAttachmentComposerView(
                         state: $attachmentState,
