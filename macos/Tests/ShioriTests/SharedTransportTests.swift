@@ -57,6 +57,8 @@ private actor StubTransport: TestRPCTransport {
             result = [String: Any]()
         } else if method == "remote.sharing" {
             result = ["enabled": true, "machineName": "Desk", "handoffWrites": false] as [String: Any]
+        } else if method == "remote.decide", let id = params["id"] as? String, ["not_found", "conflict"].contains(id) {
+            throw APIError.rpc(code: id, message: "Stale request")
         } else if method == "remote.handoffWrites" {
             result = ["enabled": params["action"] as? String == "enable"]
         } else if method == "targets.prepareHandoff" {
@@ -1461,6 +1463,51 @@ final class SharedTransportTests: XCTestCase {
         } catch {}
         let methods = await transport.methods()
         XCTAssertTrue(methods.isEmpty)
+    }
+
+    @MainActor
+    func testPairingConfirmationEndsWhenSameNameReplacesRequest() throws {
+        let work = PeerWork()
+        let requests = try JSONDecoder().decode([PendingPairing].self, from: Data("""
+        [{"id":"original","name":"iPhone","expiresAt":"soon"},{"id":"new","name":"iPhone","expiresAt":"later"}]
+        """.utf8))
+        work.confirm("Allow", "iPhone", pairingID: "original") { XCTFail("Approved a stale request") }
+        work.updatePairingConfirmation(pending: [requests[0]], devices: [], language: .english)
+        XCTAssertNotNil(work.confirmation)
+        work.updatePairingConfirmation(pending: [requests[1]], devices: [], language: .english)
+        XCTAssertNil(work.confirmation)
+        XCTAssertEqual(work.error, UIString.peerRequestEnded.text(.english))
+    }
+
+    @MainActor
+    func testExternalApprovalAndUnrelatedConfirmationDoNotReportInterruption() {
+        let work = PeerWork()
+        work.confirm("Allow", "Phone", pairingID: "id") {}
+        work.updatePairingConfirmation(pending: [], devices: [RemoteDevice(id: "id", name: "Phone")], language: .english)
+        XCTAssertNil(work.confirmation)
+        XCTAssertNil(work.error)
+        work.confirm("Revoke", "Phone") {}
+        work.updatePairingConfirmation(pending: [], devices: [], language: .english)
+        XCTAssertEqual(work.confirmation?.title, "Revoke")
+        XCTAssertNil(work.error)
+    }
+
+    @MainActor
+    func testStaleApprovalDoesNotEnableWrites() async throws {
+        let work = PeerWork()
+        let transport = StubTransport()
+        let client = APIClient(transport: transport)
+        for code in ["not_found", "conflict"] {
+            do {
+                try await work.approvePairing(id: code, client: client, enableWrites: true, language: .japanese)
+                XCTFail("Approved a stale request")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, UIString.peerRequestEnded.text(.japanese))
+            }
+        }
+        try await work.approvePairing(id: "live", client: client, enableWrites: true, language: .english)
+        let methods = await transport.methods()
+        XCTAssertEqual(methods, ["remote.decide", "remote.decide", "remote.decide", "remote.handoffWrites"])
     }
 
     func testSharingApprovesOnlyTheSelectedRequestWithoutChangingProjectFlags() async throws {

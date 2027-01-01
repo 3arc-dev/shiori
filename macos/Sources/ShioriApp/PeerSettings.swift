@@ -113,6 +113,7 @@ struct PeerConfirmation: Identifiable {
     let title: String
     let detail: String
     let destructive: Bool
+    var pairingID: String? = nil
     let action: @MainActor () -> Void
 }
 
@@ -124,10 +125,27 @@ final class PeerWork {
     var confirmation: PeerConfirmation?
     var revision = 0
 
-    func confirm(_ title: String, _ detail: String, destructive: Bool = false,
+    func confirm(_ title: String, _ detail: String, destructive: Bool = false, pairingID: String? = nil,
                  action: @escaping @MainActor () -> Void) {
         guard !busy, confirmation == nil else { return }
-        confirmation = PeerConfirmation(title: title, detail: detail, destructive: destructive, action: action)
+        confirmation = PeerConfirmation(title: title, detail: detail, destructive: destructive, pairingID: pairingID, action: action)
+    }
+
+    func approvePairing(id: String, client: APIClient, enableWrites: Bool, language: UILanguage) async throws {
+        do {
+            try await client.approveSharing(id: id)
+        } catch APIError.rpc("not_found", _), APIError.rpc("conflict", _) {
+            throw APIError.transport(UIString.peerRequestEnded.text(language))
+        }
+        if enableWrites { try await client.enableHandoffWrites() }
+    }
+
+    func updatePairingConfirmation(pending: [PendingPairing], devices: [RemoteDevice], language: UILanguage) {
+        guard let id = confirmation?.pairingID, !pending.contains(where: { $0.id == id }) else { return }
+        confirmation = nil
+        if !devices.contains(where: { $0.id == id }) {
+            error = UIString.peerRequestEnded.text(language)
+        }
     }
 
     // Until the daemon returns a receipt, navigating away must not drop a
@@ -389,8 +407,12 @@ private struct ReceiveSettings: View {
         }
         .task(id: phase) {
             guard phase == .active else { return }
+            var refreshImmediately = work.confirmation?.pairingID != nil
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                if !refreshImmediately {
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                }
+                refreshImmediately = false
                 guard !work.busy else { continue }
                 let revision = work.revision
                 do { try await refresh() }
@@ -415,7 +437,8 @@ private struct ReceiveSettings: View {
                     if sharing?.handoffWrites == true {
                         approve(request, enableWrites: false)
                     } else {
-                        work.confirm(UIString.peerApprove.text(language), UIString.peerWriterNote.text(language)) {
+                        work.confirm(UIString.peerApprove.text(language),
+                                     "\(request.name)\n\n\(UIString.peerWriterNote.text(language))", pairingID: request.id) {
                             approve(request, enableWrites: true)
                         }
                     }
@@ -425,10 +448,12 @@ private struct ReceiveSettings: View {
     }
 
     private func approve(_ request: PendingPairing, enableWrites: Bool) {
-        guard pending.contains(where: { $0.id == request.id }) else { return }
+        guard pending.contains(where: { $0.id == request.id }) else {
+            work.error = UIString.peerRequestEnded.text(language)
+            return
+        }
         change { client in
-            if enableWrites { try await client.enableHandoffWrites() }
-            try await client.approveSharing(id: request.id)
+            try await work.approvePairing(id: request.id, client: client, enableWrites: enableWrites, language: language)
         }
     }
 
@@ -493,6 +518,7 @@ private struct ReceiveSettings: View {
             if !status.enabled || requests.contains(where: { item in !pending.contains(where: { $0.id == item.id }) }) {
                 offer = nil
             }
+            work.updatePairingConfirmation(pending: requests, devices: registered, language: language)
             pending = requests
             devices = registered
             pollError = nil
