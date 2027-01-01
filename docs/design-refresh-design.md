@@ -99,7 +99,7 @@ Keep quick actions limited to the existing typed `allow_once` and `reject_once` 
 | Receiver | Visible cue | Effect of the next key |
 | --- | --- | --- |
 | Session list | Outline around the scrolling list below the filter, even when selection is offscreen. | Plain ↑ / ↓ moves between visible sessions and keeps list focus. |
-| Sidebar filter (⌘F) | Outline and caret in the search field. The selected session retains its fill. | Text edits the filter. The list does not consume arrows. |
+| Sidebar filter (⌘F) | Outline and caret in the search field. The selected session retains its fill. | Return applies the edited filter. The list does not consume arrows. |
 | [Session switcher](../macos/Sources/ShioriApp/SessionSearchView.swift) (prefix → Space) | Focused query field and a separate highlight for the candidate. Hide the underlying focus ring. | Return applies edits. Arrows change the candidate. Return again opens it. Cancel returns to the previous receiver if still available. |
 | [Composer](../macos/Sources/ShioriApp/PromptEditor.swift) | Outline on the editor while its AppKit text view is first responder, including when empty. | Preserve native editing, IME composition, skill completion and empty-prompt history. A focused toolbar control gets its own ring instead. |
 

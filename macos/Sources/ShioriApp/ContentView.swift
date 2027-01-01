@@ -240,11 +240,9 @@ private struct PinnedProjectRowBoundsKey: PreferenceKey {
 private struct SidebarSearchField: View {
     @Binding var query: String
     let focused: FocusState<Bool>.Binding
-    let focusTrigger: Int
     let language: UILanguage
     let onTab: () -> Void
     @State private var draft = ""
-    @State private var lastSearchFocusTrigger = 0
 
     var body: some View {
         TextField(UIString.searchThreadsEllipsis.text(language), text: $draft)
@@ -254,11 +252,6 @@ private struct SidebarSearchField: View {
             .focused(focused)
             .onSubmit { query = draft }
             .onChange(of: query, initial: true) { draft = query }
-            .task(id: focusTrigger) {
-                guard lastSearchFocusTrigger != focusTrigger else { return }
-                lastSearchFocusTrigger = focusTrigger
-                focused.wrappedValue = true
-            }
             .onKeyPress { press in
                 if press.key == .tab && press.modifiers.isEmpty {
                     onTab()
@@ -364,6 +357,7 @@ struct ContentView: View {
     @FocusState private var isSidebarSessionListFocused: Bool
     @State private var pendingShortcutFocus: SessionShortcut?
     @State private var sidebarFocusTrigger = 0
+    @State private var lastSearchFocusTrigger = 0
     @State private var lastSidebarFocusTrigger = 0
     @State private var renameSheet: RenameThreadSheetTarget?
     @State private var showArchivedSection = false
@@ -766,9 +760,13 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
                     .shioriFont(.caption)
                     .help(UIString.searchThreadsPlain.text(language))
-                SidebarSearchField(query: $store.searchQuery, focused: $isSearchFocused,
-                                   focusTrigger: store.searchFocusTrigger, language: language) {
+                SidebarSearchField(query: $store.searchQuery, focused: $isSearchFocused, language: language) {
                     runSessionShortcut(.sidebar)
+                }
+                .task(id: store.searchFocusTrigger) {
+                    guard lastSearchFocusTrigger != store.searchFocusTrigger else { return }
+                    lastSearchFocusTrigger = store.searchFocusTrigger
+                    isSearchFocused = true
                 }
                 Group {
                     sidebarLevelButton(expanding: false)
