@@ -424,7 +424,9 @@ extension Binding where Value == String {
 
 func continuingMarkdownList(from old: String, to new: String) -> String {
     guard new.utf8.count == old.utf8.count + 1 else { return new }
-    let prefix = old.commonPrefix(with: new, options: .literal)
+    var prefix = old.commonPrefix(with: new, options: .literal)
+    // Adjacent newlines are indistinguishable in a text binding. Prefer the preceding line's end.
+    while prefix.last == "\n" { prefix.removeLast() }
     let inserted = new.dropFirst(prefix.count)
     guard inserted.first == "\n", inserted.dropFirst() == old.dropFirst(prefix.count) else { return new }
 

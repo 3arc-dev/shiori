@@ -12,6 +12,12 @@ final class ThreadConversationTests: XCTestCase {
         XCTAssertEqual(continuingMarkdownList(from: "1) ab", to: "1) a\nb"), "1) a\n2) b")
     }
 
+    func testMarkdownReturnBeforeExistingNewline() {
+        XCTAssertEqual(continuingMarkdownList(from: "- a\n- b", to: "- a\n\n- b"), "- a\n- \n- b")
+        XCTAssertEqual(continuingMarkdownList(from: "1. a\nnext", to: "1. a\n\nnext"), "1. a\n2. \nnext")
+        XCTAssertEqual(continuingMarkdownList(from: "- a\n- \nnext", to: "- a\n- \n\nnext"), "- a\n\nnext")
+    }
+
     func testMarkdownListEndsOnEmptyItemAndIgnoresUnrelatedEdits() {
         XCTAssertEqual(continuingMarkdownList(from: "- item\n  - ", to: "- item\n  - \n"), "- item\n")
         XCTAssertEqual(continuingMarkdownList(from: "2. ", to: "2. \n"), "")
