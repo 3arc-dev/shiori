@@ -3598,7 +3598,7 @@ private struct PermissionActions: View {
 
     private var buttons: some View {
         ForEach(options) { option in
-            Button(option.approvalLabel(language, among: options)) {
+            Button(option.approvalLabel(language, among: request.options)) {
                 store.answerPermission(request, optionId: option.optionId)
             }
             .buttonStyle(.bordered)
