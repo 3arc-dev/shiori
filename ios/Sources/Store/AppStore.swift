@@ -245,6 +245,17 @@ final class AppStore: ObservableObject, Identifiable {
         try activate([chosen] + ordered)
     }
 
+    func whileWaitingForApproval<T>(_ operation: @MainActor () async throws -> T) async rethrows -> T {
+        waitingForApproval = true
+        let idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
+            waitingForApproval = false
+        }
+        return try await operation()
+    }
+
     func pair(uri: String) async -> String? {
         guard !busy, autosavingIDs.isEmpty else { return japanese ? "処理の完了を待ってください。" : "Wait for the current operation to finish." }
         busy = true; defer { busy = false }
@@ -253,14 +264,9 @@ final class AppStore: ObservableObject, Identifiable {
             if devices.contains(where: { $0.origin == offer.origin && $0.pin == offer.pin }) {
                 return japanese ? "登録済みの接続先です。再登録するには先に解除してください。" : "Already paired. Unpair this computer before pairing again."
             }
-            waitingForApproval = true
-            let idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
-            UIApplication.shared.isIdleTimerDisabled = true
-            defer {
-                UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
-                waitingForApproval = false
+            let device = try await whileWaitingForApproval {
+                try await HTTPTransport.pair(offer, name: UIDevice.current.name)
             }
-            let device = try await HTTPTransport.pair(offer, name: UIDevice.current.name)
             do {
                 guard !devices.contains(where: { $0.machineID.lowercased() == device.machineID.lowercased() }) else {
                     throw PairingError.invalidResponse

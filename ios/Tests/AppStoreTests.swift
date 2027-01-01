@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import ShioriShared
 @testable import ShioriIOS
@@ -344,6 +345,31 @@ private actor OwnerTransport: TestRPCTransport {
 }
 
 @MainActor final class AppStoreTests: XCTestCase {
+    func testPairingRestoresIdleTimerAfterSuccessAndFailure() async throws {
+        let store = AppStore(client: APIClient(transport: FakeTransport()))
+        let app = UIApplication.shared
+        let original = app.isIdleTimerDisabled
+        defer { app.isIdleTimerDisabled = original }
+        for disabled in [false, true] {
+            app.isIdleTimerDisabled = disabled
+            await store.whileWaitingForApproval {
+                XCTAssertTrue(store.waitingForApproval)
+                XCTAssertTrue(app.isIdleTimerDisabled)
+            }
+            XCTAssertFalse(store.waitingForApproval)
+            XCTAssertEqual(app.isIdleTimerDisabled, disabled)
+            do {
+                try await store.whileWaitingForApproval {
+                    XCTAssertTrue(app.isIdleTimerDisabled)
+                    throw CancellationError()
+                }
+                XCTFail("Expected cancellation")
+            } catch is CancellationError {}
+            XCTAssertFalse(store.waitingForApproval)
+            XCTAssertEqual(app.isIdleTimerDisabled, disabled)
+        }
+    }
+
     func testOwnerContinuationQueueAndApprovalUseLiveGrants() async throws {
         let transport = OwnerTransport()
         let store = AppStore(client: APIClient(transport: transport), ownerRef: .init(machineId: "owner", threadId: "t"))

@@ -131,6 +131,15 @@ final class PeerWork {
         confirmation = PeerConfirmation(title: title, detail: detail, destructive: destructive, pairingID: pairingID, action: action)
     }
 
+    func approvePairing(id: String, client: APIClient, enableWrites: Bool, language: UILanguage) async throws {
+        do {
+            try await client.approveSharing(id: id)
+        } catch APIError.rpc("not_found", _), APIError.rpc("conflict", _) {
+            throw APIError.transport(UIString.peerRequestEnded.text(language))
+        }
+        if enableWrites { try await client.enableHandoffWrites() }
+    }
+
     func updatePairingConfirmation(pending: [PendingPairing], devices: [RemoteDevice], language: UILanguage) {
         guard let id = confirmation?.pairingID, !pending.contains(where: { $0.id == id }) else { return }
         confirmation = nil
@@ -398,8 +407,12 @@ private struct ReceiveSettings: View {
         }
         .task(id: phase) {
             guard phase == .active else { return }
+            var refreshImmediately = work.confirmation?.pairingID != nil
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                if !refreshImmediately {
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                }
+                refreshImmediately = false
                 guard !work.busy else { continue }
                 let revision = work.revision
                 do { try await refresh() }
@@ -440,8 +453,7 @@ private struct ReceiveSettings: View {
             return
         }
         change { client in
-            if enableWrites { try await client.enableHandoffWrites() }
-            try await client.approveSharing(id: request.id)
+            try await work.approvePairing(id: request.id, client: client, enableWrites: enableWrites, language: language)
         }
     }
 
