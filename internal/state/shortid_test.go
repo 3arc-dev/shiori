@@ -2,6 +2,7 @@ package state
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,30 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 )
+
+func BenchmarkReadThread4096(b *testing.B) {
+	s, err := Open(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	tx := &Tx{store: s, history: make(map[string]historyThread, 4096)}
+	for i := range 4096 {
+		id := fmt.Sprintf("%03x00000-1111-4111-8111-111111111111", i)
+		tx.history[id] = historyThread{thread: domain.Thread{ID: id, OwnerMachineID: s.MachineID()}}
+	}
+	const target = "abc00000-1111-4111-8111-111111111111"
+	for _, tc := range []struct{ name, ref string }{{"full", target}, {"short", "#:ABC"}} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				got, _, err := tx.ReadThread(tc.ref)
+				if err != nil || got.ID != target || got.ShortID != "abc" {
+					b.Fatalf("got %q (%q), %v", got.ID, got.ShortID, err)
+				}
+			}
+		})
+	}
+}
 
 func TestResolveThreadIDAndShortIDs(t *testing.T) {
 	store, err := Open(t.TempDir())
@@ -164,15 +189,19 @@ func TestResolveThreadIDAmbiguousCaseInsensitiveExact(t *testing.T) {
 	tx := &Tx{
 		store: store,
 		history: map[string]historyThread{
-			"Ab12": {thread: domain.Thread{ID: "Ab12", Title: "Upper"}},
-			"ab12": {thread: domain.Thread{ID: "ab12", Title: "Lower"}},
+			"Ab12":   {thread: domain.Thread{ID: "Ab12", Title: "Upper"}},
+			"ab12":   {thread: domain.Thread{ID: "ab12", Title: "Lower"}},
+			"Ab12XY": {thread: domain.Thread{ID: "Ab12XY", Title: "Longer"}},
 		},
 	}
-	if _, err := tx.ResolveThreadID("AB12"); !errors.Is(err, domain.ErrInvalid) {
+	if _, _, err := tx.ReadThread("AB12"); !errors.Is(err, domain.ErrInvalid) ||
+		!strings.Contains(err.Error(), "#:ab12 (Upper), #:ab12x (Longer), #:ab12 (Lower)") {
 		t.Fatalf("expected ambiguous error for AB12 when both Ab12 and ab12 exist, got %v", err)
 	}
-	if got, err := tx.ResolveThreadID("Ab12"); err != nil || got != "Ab12" {
-		t.Fatalf("exact case match should still resolve: (%q, %v)", got, err)
+	for ref, want := range map[string]string{"Ab12": "ab12", "ab12": "ab12", "Ab12XY": "ab12x"} {
+		if got, _, err := tx.ReadThread(ref); err != nil || got.ID != ref || got.ShortID != want {
+			t.Fatalf("ReadThread(%q) = %q (%q), %v", ref, got.ID, got.ShortID, err)
+		}
 	}
 }
 
@@ -200,8 +229,12 @@ func TestMachineScopedShortIDs(t *testing.T) {
 		t.Fatal(shorts, err)
 	}
 	for ref, want := range map[string]string{"M#:AB": "ab01", "d2#:ab": "ab02", "ab02": "ab02", "cd": "cd03"} {
-		if got, err := tx.ResolveThreadID(ref); err != nil || got != want {
-			t.Fatalf("%s: %q %v", ref, got, err)
+		prefix := "d2"
+		if want == "ab01" {
+			prefix = "m"
+		}
+		if got, _, err := tx.ReadThread(ref); err != nil || got.ID != want || got.ShortID != want[:2] || got.OwnerPrefix != prefix {
+			t.Fatalf("%s: %q %s#:%s %v", ref, got.ID, got.OwnerPrefix, got.ShortID, err)
 		}
 	}
 	for _, ref := range []string{"#:ab", "x#:ab", "x#:ab01", "m#:cd", "m#:ab02", "開#:ab", "abc#:ab", "m#:"} {

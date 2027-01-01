@@ -532,6 +532,75 @@ func (h *historyThread) updatePermissionStatus(last *domain.Turn, at string) {
 	h.thread.Status = "running"
 }
 
+// The caller owns the turns slice, but the last turn still shares its
+// events and indexes with readers and the pre-write rollback snapshot.
+func (h *historyThread) applyEvents(at string, events []Event, pending bool) error {
+	if h.deleted || h.thread.ID == "" || len(events) == 0 || !h.thread.Running() {
+		return errInvalidHistory
+	}
+	last := &h.thread.Turns[len(h.thread.Turns)-1]
+	values := make([]domain.Event, len(last.Events), len(last.Events)+len(events))
+	copy(values, last.Events)
+	var index map[string]int
+	copiedTimes := false
+	for _, entry := range events {
+		if !domain.ValidID(entry.ID) || !validEvent(entry.Value) {
+			return errInvalidHistory
+		}
+		if entry.ID == promptAttachmentEventID && entry.Value["type"] == "raw" {
+			data, ok := entry.Value["attachments"].(string)
+			if !ok || last.Attachments != nil || decodeJSON([]byte(data), &last.Attachments, true) != nil ||
+				len(last.Attachments) == 0 || !domain.ValidAttachments(last.Attachments) {
+				return errInvalidHistory
+			}
+			continue
+		}
+		finished := toolFinished(entry.Value)
+		i, exists := h.eventIndex[entry.ID]
+		if !exists && index != nil {
+			i, exists = index[entry.ID]
+		}
+		if exists {
+			if values[i]["type"] != entry.Value["type"] ||
+				entry.Value["type"] == "permission" && values[i]["requestId"] != entry.Value["requestId"] {
+				return errInvalidHistory
+			}
+			finished = finished && !toolFinished(values[i])
+			values[i] = entry.Value
+		} else {
+			// Pending views only need to track new IDs within this batch.
+			if index == nil {
+				if pending || len(h.eventIndex) == 0 {
+					index = make(map[string]int, len(events))
+				} else {
+					index = maps.Clone(h.eventIndex)
+				}
+			}
+			i = len(values)
+			index[entry.ID] = i
+			values = append(values, entry.Value)
+		}
+		if entry.Value["type"] == "permission" {
+			if !copiedTimes {
+				times := make(map[int]string, len(last.ApprovalTimes)+1)
+				maps.Copy(times, last.ApprovalTimes)
+				last.ApprovalTimes = times
+				copiedTimes = true
+			}
+			last.ApprovalTimes[i] = at
+		}
+		if finished {
+			last.ThinkingSince = at
+		}
+	}
+	last.Events = values
+	if index != nil && !pending {
+		h.eventIndex = index
+	}
+	h.updatePermissionStatus(last, at)
+	return nil
+}
+
 func (h *historyThread) applyChange(item batch, c change) error {
 	if h.deleted || h.thread.ID == "" && c.Kind != "create" {
 		return errInvalidHistory
@@ -586,56 +655,7 @@ func (h *historyThread) applyChange(item batch, c change) error {
 		h.thread.ErrorResetAt = ""
 		h.finish = nil
 	case "events":
-		if len(c.Events) == 0 || !h.thread.Running() {
-			return errInvalidHistory
-		}
-		last := &h.thread.Turns[len(h.thread.Turns)-1]
-		// Apply a batch to copies until every change has been validated.
-		last.Events = append([]domain.Event{}, last.Events...)
-		index := make(map[string]int, len(h.eventIndex)+len(c.Events))
-		for id, i := range h.eventIndex {
-			index[id] = i
-		}
-		copiedTimes := false
-		for _, entry := range c.Events {
-			if !domain.ValidID(entry.ID) || !validEvent(entry.Value) {
-				return errInvalidHistory
-			}
-			if entry.ID == promptAttachmentEventID && entry.Value["type"] == "raw" {
-				data, ok := entry.Value["attachments"].(string)
-				if !ok || last.Attachments != nil || decodeJSON([]byte(data), &last.Attachments, true) != nil ||
-					len(last.Attachments) == 0 || !domain.ValidAttachments(last.Attachments) {
-					return errInvalidHistory
-				}
-				continue
-			}
-			finished := toolFinished(entry.Value)
-			if i, exists := index[entry.ID]; exists {
-				if last.Events[i]["type"] != entry.Value["type"] ||
-					entry.Value["type"] == "permission" && last.Events[i]["requestId"] != entry.Value["requestId"] {
-					return errInvalidHistory
-				}
-				finished = finished && !toolFinished(last.Events[i])
-				last.Events[i] = entry.Value
-			} else {
-				index[entry.ID] = len(last.Events)
-				last.Events = append(last.Events, entry.Value)
-			}
-			if entry.Value["type"] == "permission" {
-				if !copiedTimes {
-					times := make(map[int]string, len(last.ApprovalTimes)+1)
-					maps.Copy(times, last.ApprovalTimes)
-					last.ApprovalTimes = times
-					copiedTimes = true
-				}
-				last.ApprovalTimes[index[entry.ID]] = item.At
-			}
-			if finished {
-				last.ThinkingSince = item.At
-			}
-		}
-		h.eventIndex = index
-		h.updatePermissionStatus(last, item.At)
+		return h.applyEvents(item.At, c.Events, false)
 	case "finish":
 		if c.Finish == nil || !h.thread.Running() || c.Finish.ExitCode < 0 {
 			return errInvalidHistory

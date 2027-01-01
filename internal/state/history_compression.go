@@ -61,9 +61,21 @@ func gzipBatch(f *os.File) (bool, error) {
 	return magic == [2]byte{0x1f, 0x8b}, nil
 }
 
+// Reuse scratch space only within a sequential scan. Each batch still
+// starts at its own descriptor and must pass all length and EOF checks.
+type historyBatchReader struct {
+	buf   []byte
+	input *bufio.Reader
+	z     *gzip.Reader
+}
+
+func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int64) (int64, error) {
+	return new(historyBatchReader).copy(ctx, f, dst, limit)
+}
+
 // A zero limit preserves local replay of oversized legacy JSON. Always bound
 // gzip expansion, and read through EOF to validate the trailer before success.
-func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int64) (int64, error) {
+func (b *historyBatchReader) copy(ctx context.Context, f *os.File, dst io.Writer, limit int64) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -76,7 +88,6 @@ func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int6
 		return 0, err
 	}
 	var r io.Reader = f
-	var input *bufio.Reader
 	if compressed {
 		if st.Size() > MaxBatchSize {
 			return 0, errInvalidHistory
@@ -84,14 +95,17 @@ func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int6
 		if limit == 0 {
 			limit = MaxBatchSize
 		}
-		input = bufio.NewReader(f)
-		z, err := gzip.NewReader(input)
-		if err != nil {
+		if b.input == nil {
+			b.input = new(bufio.Reader)
+			b.z = new(gzip.Reader)
+		}
+		b.input.Reset(f)
+		if err := b.z.Reset(b.input); err != nil {
 			return 0, err
 		}
-		defer z.Close()
-		z.Multistream(false)
-		r = z
+		defer b.z.Close()
+		b.z.Multistream(false)
+		r = b.z
 	} else {
 		if limit > 0 && st.Size() > limit {
 			return st.Size(), errInvalidHistory
@@ -102,7 +116,10 @@ func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int6
 	if compressed {
 		size = min(size, 32<<10)
 	}
-	buf := make([]byte, size)
+	if int64(cap(b.buf)) < size {
+		b.buf = make([]byte, size)
+	}
+	buf := b.buf[:size]
 	var total int64
 	for {
 		if err := ctx.Err(); err != nil {
@@ -129,7 +146,7 @@ func copyHistoryBatch(ctx context.Context, f *os.File, dst io.Writer, limit int6
 		return 0, errInvalidHistory
 	}
 	if compressed {
-		if _, err := input.ReadByte(); err != io.EOF {
+		if _, err := b.input.ReadByte(); err != io.EOF {
 			if err != nil {
 				return 0, err
 			}

@@ -344,7 +344,7 @@ func (p peerPage) receive(b *gtk.Box) {
 			}
 			return
 		}
-		p.confirm(tr("Have you updated all readers?"), handoffWriteWarning(), tr("I updated all readers — enable"), func() {
+		p.confirm(tr("Is Shiori up to date on all your devices?"), handoffWriteWarning(), tr("All devices updated — enable handoffs"), func() {
 			if begin() {
 				changeWrites(true, finish)
 			}

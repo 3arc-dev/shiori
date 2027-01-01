@@ -11,6 +11,80 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
+func TestAutoArchiveAndSweepListsOnceWhenUnchanged(t *testing.T) {
+	s := newTestStore(t)
+	now := time.Now()
+	stale := now.Add(-31 * 24 * time.Hour)
+	expired, _ := makeDraftAt(t, s, s.root, stale)
+	bad, _ := makeDraftAt(t, s, s.root, now)
+	update(t, s, func(tx *Tx) error {
+		if err := tx.SetArchive(expired, true, stale); err != nil {
+			return err
+		}
+		// Each List reports the malformed draft once.
+		if err := os.WriteFile(tx.localFile(bad), []byte("{"), 0600); err != nil {
+			return err
+		}
+		if err := tx.AutoArchiveAndSweep(now, 30); err != nil {
+			return err
+		}
+		if len(tx.Diagnostics) != 1 {
+			t.Fatalf("expected one diagnostic, got %v", tx.Diagnostics)
+		}
+		return nil
+	})
+	requireMissing(t, s, expired)
+}
+
+func TestAutoArchiveAndSweepExpiresDraftDespitePinError(t *testing.T) {
+	s := newTestStore(t)
+	now := time.Now()
+	stale := now.Add(-31 * 24 * time.Hour)
+	id, _ := makeDraftAt(t, s, s.root, stale)
+	update(t, s, func(tx *Tx) error { return tx.SetArchive(id, true, stale) })
+	if err := os.WriteFile(filepath.Join(s.root, "local", "pinned-threads.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(func(tx *Tx) error { return tx.AutoArchiveAndSweep(now, 30) }); err == nil {
+		t.Fatal("expected a pin read error")
+	}
+	requireMissing(t, s, id)
+}
+
+func BenchmarkAutoArchiveAndSweep(b *testing.B) {
+	s, err := Open(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := s.Update(func(tx *Tx) error {
+		input := DraftInput{Draft: domain.Draft{Prompt: "hello", Provider: "codex"}, Cwd: s.root}
+		for i := range 300 {
+			if _, _, err := tx.SaveDraft(input, now.Add(-time.Duration(i)*time.Minute)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+	for _, mode := range []string{"separate", "combined"} {
+		b.Run(mode, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := s.Update(func(tx *Tx) error {
+					if mode == "separate" {
+						return errors.Join(tx.AutoArchive(now), tx.Sweep(now, 30))
+					}
+					return tx.AutoArchiveAndSweep(now, 30)
+				}); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // Keep the newest five threads and any thread updated in the past 24 hours.
 func TestAutoArchiveKeepsFiveNewestOrRecent(t *testing.T) {
 	s := newTestStore(t)

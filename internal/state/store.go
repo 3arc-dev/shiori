@@ -21,6 +21,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/statepath"
+	"golang.org/x/sys/unix"
 )
 
 type Store struct {
@@ -59,17 +60,20 @@ type Tx struct {
 }
 
 type dirStamp struct {
-	exists  bool
-	modNano int64
-	size    int64
+	exists     bool
+	modNano    int64
+	changeNano int64
+	dev, ino   uint64
+	size       int64
 }
 
 type historySnapshot struct {
-	rootStamp   dirStamp
-	draftsStamp dirStamp
-	machines    map[string]dirStamp
-	verified    bool
-	hasRemote   bool
+	rootStamp       dirStamp
+	draftsStamp     dirStamp
+	machines        map[string]dirStamp
+	scanStartedNano int64
+	verified        bool
+	hasRemote       bool
 }
 
 type localThread struct {
@@ -445,14 +449,18 @@ func (s *Store) transaction(access transactionMode, operation func(*Tx) error) e
 const dirStatFreshWindow = 2 * time.Second
 
 func readDirStamp(path string) (dirStamp, error) {
-	info, err := os.Lstat(path)
+	var st unix.Stat_t
+	err := unix.Lstat(path, &st)
 	if errors.Is(err, os.ErrNotExist) {
 		return dirStamp{}, nil
 	}
 	if err != nil {
 		return dirStamp{}, err
 	}
-	return dirStamp{exists: true, modNano: info.ModTime().UnixNano(), size: info.Size()}, nil
+	return dirStamp{
+		exists: true, modNano: st.Mtim.Nano(), changeNano: st.Ctim.Nano(),
+		dev: uint64(st.Dev), ino: st.Ino, size: st.Size,
+	}, nil
 }
 
 func (d dirStamp) unchangedAndSettled(prev dirStamp, nowNano int64) bool {
@@ -462,7 +470,23 @@ func (d dirStamp) unchangedAndSettled(prev dirStamp, nowNano int64) bool {
 	if !d.exists {
 		return true
 	}
-	return nowNano-d.modNano > int64(dirStatFreshWindow)
+	return nowNano-max(d.modNano, d.changeNano) > int64(dirStatFreshWindow)
+}
+
+func (snap *historySnapshot) machineUnchanged(id string, st dirStamp, nowNano int64) bool {
+	prev, ok := snap.machines[id]
+	if !snap.verified || !ok || st != prev {
+		return false
+	}
+	if st.unchangedAndSettled(prev, nowNano) {
+		return true
+	}
+	// Linux can assign the same sub-millisecond timestamp throughout a
+	// kernel tick. Require a scan that *started* after that tick, not just
+	// a later read. Keep the full window for coarse or restored mtimes.
+	const tickGuard = 20 * time.Millisecond
+	return st.modNano == st.changeNano && st.changeNano%int64(time.Millisecond) != 0 &&
+		min(snap.scanStartedNano, nowNano)-st.changeNano > int64(tickGuard)
 }
 
 // localDraftConflictsWithRemote reports whether any local thread file collides
@@ -647,9 +671,9 @@ func (s *Store) fastUnchanged(nowNano int64) bool {
 			return false
 		}
 	}
-	for machineID, prev := range s.snap.machines {
+	for machineID := range s.snap.machines {
 		st, err := readDirStamp(filepath.Join(root, machineID))
-		if err != nil || !st.unchangedAndSettled(prev, nowNano) {
+		if err != nil || !s.snap.machineUnchanged(machineID, st, nowNano) {
 			return false
 		}
 	}
@@ -729,8 +753,7 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 	}
 	for _, machineID := range machineOrder {
 		st := seenMachines[machineID]
-		prevStamp, existed := s.snap.machines[machineID]
-		if s.snap.verified && existed && st.unchangedAndSettled(prevStamp, nowNano) {
+		if s.snap.machineUnchanged(machineID, st, nowNano) {
 			continue
 		}
 		dir := filepath.Join(root, machineID)
@@ -792,11 +815,12 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 		s.cached = next
 	}
 	s.snap = &historySnapshot{
-		rootStamp:   rootStamp,
-		draftsStamp: draftsStamp,
-		machines:    seenMachines,
-		verified:    true,
-		hasRemote:   hasRemote,
+		rootStamp:       rootStamp,
+		draftsStamp:     draftsStamp,
+		machines:        seenMachines,
+		scanStartedNano: nowNano,
+		verified:        true,
+		hasRemote:       hasRemote,
 	}
 	return true, nil
 }
@@ -1032,24 +1056,78 @@ func (tx *Tx) owned(id string) (historyThread, *localThread, error) {
 	return h, local, nil
 }
 
-func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
-	t, err := tx.get(id, projects)
-	if err == nil {
-		tx.applySharedHandoffs([]*domain.Thread{&t})
-		tx.applySubagentLinks([]*domain.Thread{&t})
+// ReadThread resolves a session reference and returns its detail and projects
+// using the same active IDs for resolution and display.
+func (tx *Tx) ReadThread(ref string) (domain.Thread, []domain.Project, error) {
+	lookup, err := tx.lookupThread(ref)
+	if err != nil {
+		return domain.Thread{}, nil, err
 	}
+	projects, err := tx.Projects()
+	if err != nil {
+		return domain.Thread{}, nil, err
+	}
+	t, err := tx.getThread(lookup, projects)
+	return t, projects, err
+}
+
+func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
+	return tx.getThread(threadLookup{id: id}, projects)
+}
+
+func (tx *Tx) getThread(lookup threadLookup, projects []domain.Project) (domain.Thread, error) {
+	t, err := tx.get(lookup.id, projects, listFiles{})
 	if err != nil {
 		return t, err
 	}
-	if ids, shortErr := tx.activeThreadIDs(); shortErr == nil {
-		prefixes := tx.store.uniquePrefixes()
-		t.OwnerPrefix = prefixes[t.OwnerMachineID]
-		t.ShortID = tx.shortIDs(ids, prefixes)[t.ID]
+	tx.applySharedHandoffs([]*domain.Thread{&t})
+	tx.applySubagentLinks([]*domain.Thread{&t})
+	if lookup.active == nil {
+		lookup.active, err = tx.activeThreadIDSet()
+		if err != nil {
+			return t, nil
+		}
 	}
+	if lookup.prefixes == nil {
+		lookup.prefixes = tx.store.uniquePrefixes()
+	}
+	t.OwnerPrefix = lookup.prefixes[t.OwnerMachineID]
+	t.ShortID = tx.shortID(lookup)
 	return t, nil
 }
 
-func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
+// A nil set means the directory was not checked or could not be searched.
+// In that case let the usual file read report any errors.
+type sessionFileSet map[string]bool
+
+func sessionFiles(dir string) sessionFileSet {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return sessionFileSet{}
+	}
+	if err != nil || unix.Access(dir, unix.X_OK) != nil {
+		return nil
+	}
+	files := make(sessionFileSet, len(entries))
+	for _, entry := range entries {
+		// Fold only for the presence check. Open the original path so the
+		// filesystem still decides whether a case mismatch is a match.
+		if id, ok := strings.CutSuffix(strings.ToLower(entry.Name()), ".json"); ok {
+			files[id] = true
+		}
+	}
+	return files
+}
+
+func (files sessionFileSet) mayContain(id string) bool {
+	return files == nil || files[strings.ToLower(id)]
+}
+
+type listFiles struct {
+	handoffs, children, queues, recovery sessionFileSet
+}
+
+func (tx *Tx) get(id string, projects []domain.Project, files listFiles) (domain.Thread, error) {
 	if !domain.ValidID(id) {
 		return domain.Thread{}, errors.New("Invalid session ID")
 	}
@@ -1121,24 +1199,28 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 		}
 	}
 	// Populate handoff links at read time from local files.
-	from, children, err := tx.handoffLinks(id)
+	from, children, err := tx.handoffLinks(id, files)
 	if err != nil {
 		return t, err
 	}
 	t.HandoffFrom, t.HandoffTo = from, children
 	// Populate the pending message queue at read time from local files.
-	queued, err := tx.loadQueue(id)
-	if err != nil {
-		return t, err
+	if files.queues.mayContain(id) {
+		queued, err := tx.loadQueue(id)
+		if err != nil {
+			return t, err
+		}
+		t.QueuedMessages = queued
 	}
-	t.QueuedMessages = queued
 	// Populate crash recovery state at read time from local files.
-	recovery, err := tx.crashRecovery(id)
-	if err != nil {
-		return t, err
-	}
-	if t.RewindTurnID == "" {
-		t.CrashRecovery = recovery
+	if files.recovery.mayContain(id) {
+		recovery, err := tx.crashRecovery(id)
+		if err != nil {
+			return t, err
+		}
+		if t.RewindTurnID == "" {
+			t.CrashRecovery = recovery
+		}
 	}
 	if t.Running() {
 		run, err := tx.run(id)
@@ -1169,9 +1251,15 @@ func (tx *Tx) List(projects []domain.Project) ([]domain.Thread, error) {
 	if err != nil {
 		return nil, err
 	}
+	files := listFiles{
+		handoffs: sessionFiles(tx.handoffDir()),
+		children: sessionFiles(filepath.Dir(tx.handoffChildFile("x"))),
+		queues:   sessionFiles(filepath.Dir(tx.queueFile("x"))),
+		recovery: sessionFiles(tx.crashRecoveryDir()),
+	}
 	threads := []domain.Thread{}
 	for _, id := range ids {
-		t, err := tx.get(id, projects)
+		t, err := tx.get(id, projects, files)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
@@ -1246,24 +1334,38 @@ type autoArchiveSettings struct {
 }
 
 func (tx *Tx) AutoArchive(now time.Time) error {
+	_, err := tx.autoArchive(now)
+	return err
+}
+
+func (tx *Tx) AutoArchiveAndSweep(now time.Time, days float64) error {
+	threads, err := tx.autoArchive(now)
+	if err != nil || threads == nil {
+		return errors.Join(err, tx.Sweep(now, days))
+	}
+	return tx.sweep(threads, now, days)
+}
+
+// autoArchive returns the list for reuse only if no archive writes were attempted.
+func (tx *Tx) autoArchive(now time.Time) ([]domain.Thread, error) {
 	var settings autoArchiveSettings
 	path := filepath.Join(tx.store.root, "local", "auto-archive.json")
 	if err := readJSON(path, &settings, true); errors.Is(err, os.ErrNotExist) {
 		settings = autoArchiveSettings{Keep: AutoArchiveKeep, Hours: int(AutoArchiveHours / time.Hour)}
 	} else if err != nil {
 		// Skip this check without blocking startup or applying more aggressive defaults.
-		return nil
+		return nil, nil
 	}
 	if settings.Keep < 1 || settings.Keep > 1000 || settings.Hours < 1 || settings.Hours > 8760 {
-		return nil
+		return nil, nil
 	}
 	threads, err := tx.List(nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ids, err := tx.threadPins()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pins := make(map[string]bool, len(ids))
 	for _, id := range ids {
@@ -1271,6 +1373,7 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 	}
 	// List sorts by descending UpdatedAt, so the first threads in each cwd group are the newest.
 	seen := map[string]int{}
+	reusable := threads
 	var failures []error
 	for _, t := range threads {
 		if pins[t.ID] || t.Running() || t.ReadOnly || domain.StringValue(t.ArchivedAt) != nil || len(t.QueuedMessages) > 0 {
@@ -1284,11 +1387,12 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 		if err != nil || now.Sub(updated) < time.Duration(settings.Hours)*time.Hour {
 			continue
 		}
+		reusable = nil // Even a failed write may have changed the archive state.
 		if err := tx.setArchive(t.ID, true, now); err != nil {
 			failures = append(failures, fmt.Errorf("Could not automatically archive session %s: %w", t.ID, err))
 		}
 	}
-	return errors.Join(failures...)
+	return reusable, errors.Join(failures...)
 }
 
 func historyMaintenanceEnabled(key string) bool {
@@ -1301,6 +1405,10 @@ func (tx *Tx) Sweep(now time.Time, days float64) error {
 	if err != nil {
 		return err
 	}
+	return tx.sweep(threads, now, days)
+}
+
+func (tx *Tx) sweep(threads []domain.Thread, now time.Time, days float64) error {
 	var failures []error
 	physical := historyMaintenanceEnabled("SHIORI_HISTORY_PURGE") && days >= 30
 	eligible := map[string]bool{}

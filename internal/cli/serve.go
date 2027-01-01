@@ -136,7 +136,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			}
 			if !tick.IsZero() {
 				if err := c.store.Update(func(tx *state.Tx) error {
-					return errors.Join(tx.AutoArchive(tick), tx.Sweep(tick, state.ArchiveDays()))
+					return tx.AutoArchiveAndSweep(tick, state.ArchiveDays())
 				}); err != nil {
 					warn(err)
 				}
@@ -868,15 +868,7 @@ func (c *commandLine) desktopReadMethods(ui *app.UI, warn func(error), desktop b
 				}
 			} else {
 				err = read(func(tx *state.Tx) error {
-					resolvedID, resolveErr := tx.ResolveThreadID(p.ID)
-					if resolveErr != nil {
-						return resolveErr
-					}
-					projects, err = tx.Projects()
-					if err != nil {
-						return err
-					}
-					detail.Thread, err = tx.Get(resolvedID, projects)
+					detail.Thread, projects, err = tx.ReadThread(p.ID)
 					detail.DraftGeneration = detail.Thread.DraftGeneration
 					return err
 				})

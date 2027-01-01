@@ -60,7 +60,12 @@ final class AppStore: ObservableObject, Identifiable {
         let generations: [String: UInt64]
     }
     private var inactiveInputs: [String: Inputs] = [:]
-    @Published var threads: [ThreadItem] = []
+    @Published var threads: [ThreadItem] = [] {
+        didSet {
+            if cachedInbox != nil && threads != oldValue { cachedInbox = nil }
+        }
+    }
+    private var cachedInbox: (filter: InboxFilter, sections: InboxFilter.Sections)?
     @Published var projects: [ProjectItem] = []
     @Published var details: MobileThreadDetails?
     @Published var detailError: String?
@@ -110,7 +115,9 @@ final class AppStore: ObservableObject, Identifiable {
     @Published private var modelSelections: ModelSelections
     private static let modelSelectionsKey = "shiori.ios.modelSelections.v1"
     private static let confirmedErrorsKey = "shiori.ios.confirmedErrorTurnCounts"
-    @Published private var confirmedErrorTurnCounts: [String: Int]
+    @Published private var confirmedErrorTurnCounts: [String: Int] {
+        didSet { cachedInbox = nil }
+    }
     private let defaults: UserDefaults
     var language: UILanguage { UILanguage.stored(in: defaults).resolved() }
     private var japanese: Bool { language == .japanese }
@@ -643,6 +650,13 @@ final class AppStore: ObservableObject, Identifiable {
     func resetJudgeStatus() {
         judgeStatus = nil
         judgeStatusUnavailable = false
+    }
+
+    func inboxSections(for filter: InboxFilter) -> InboxFilter.Sections {
+        if let cachedInbox, cachedInbox.filter == filter { return cachedInbox.sections }
+        let sections = filter.sections(in: threads, isErrorConfirmed: isErrorConfirmed)
+        cachedInbox = (filter, sections)
+        return sections
     }
 
     func isErrorConfirmed(_ thread: ThreadItem) -> Bool {

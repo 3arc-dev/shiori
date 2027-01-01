@@ -1,13 +1,6 @@
 import SwiftUI
 import ShioriShared
 
-func inboxFamilies(_ threads: [ThreadItem]) -> [SidebarThreadFamily] {
-    sidebarThreadFamilies(threads).map { family in
-        let latest = family.children.reduce(family.thread.updatedAt) { max($0, $1.updatedAt) }
-        return (family: family, latest: latest)
-    }.sorted { $0.latest > $1.latest }.map(\.family)
-}
-
 struct InboxView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,16 +10,10 @@ struct InboxView: View {
     @State private var showingSettings = false
     @State private var showingNew = false
 
-    private var filtered: [ThreadItem] {
-        store.threads.filter { InboxFilter.matches($0, query: searchQuery, projectID: projectID, scope: scope) }
-    }
     var body: some View {
         let language = store.language
         let japanese = language == .japanese
-        let families = inboxFamilies(filtered)
-        let sections = Dictionary(grouping: families) {
-            InboxSection.section(for: $0, errorConfirmed: store.isErrorConfirmed)
-        }
+        let sections = store.inboxSections(for: InboxFilter(query: searchQuery, projectID: projectID, scope: scope))
         NavigationStack(path: Binding(get: { store.sessionPath }, set: { store.popSessions(to: $0.count) })) {
             List {
                 Section {
@@ -63,12 +50,12 @@ struct InboxView: View {
                 }
                 if scope == .active {
                     ForEach(InboxSection.allCases, id: \.self) { section in
-                        threadSection(section.label(language), sections[section] ?? [])
+                        threadSection(section.label(language), sections.active[section] ?? [])
                     }
                 } else {
-                    threadSection(UIString.archiveTitle.text(language), families)
+                    threadSection(UIString.archiveTitle.text(language), sections.archived)
                 }
-                if families.isEmpty {
+                if sections.isEmpty {
                     Section {
                         Text(scope == .archived
                              ? (japanese ? "アーカイブ済みのセッションはありません" : "No archived sessions")

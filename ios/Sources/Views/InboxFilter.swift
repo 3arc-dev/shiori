@@ -43,22 +43,38 @@ enum InboxSection: String, CaseIterable {
     }
 }
 
-enum InboxFilter {
-    static func matches(_ thread: ThreadItem, query: String, projectID: String, scope: InboxScope) -> Bool {
-        switch scope {
-        case .active:
-            guard !thread.isArchived else { return false }
-        case .archived:
-            guard thread.isArchived else { return false }
-        }
-        if !projectID.isEmpty, thread.project?.id != projectID {
-            return false
-        }
+struct InboxFilter: Equatable {
+    let query: String
+    let projectID: String
+    let scope: InboxScope
+
+    struct Sections {
+        var active: [InboxSection: [SidebarThreadFamily]] = [:]
+        var archived: [SidebarThreadFamily] = []
+        var isEmpty: Bool { active.isEmpty && archived.isEmpty }
+    }
+
+    func sections(in threads: [ThreadItem], isErrorConfirmed: (ThreadItem) -> Bool) -> Sections {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return true }
-        if !term.hasPrefix("#") && (thread.displayShortId.localizedCaseInsensitiveContains(term)
-            || thread.id.localizedCaseInsensitiveContains(term)) { return true }
-        return SessionQuery(term).matches(thread)
+        let search = term.isEmpty ? nil : SessionQuery(term)
+        func matches(_ thread: ThreadItem) -> Bool {
+            guard thread.isArchived == (scope == .archived),
+                  projectID.isEmpty || thread.project?.id == projectID else { return false }
+            guard let search else { return true }
+            if !term.hasPrefix("#") && (thread.displayShortId.localizedCaseInsensitiveContains(term)
+                || thread.id.localizedCaseInsensitiveContains(term)) { return true }
+            return search.matches(thread)
+        }
+
+        let families = sidebarThreadFamilies(threads.filter(matches)).map { family in
+            let latest = family.children.reduce(family.thread.updatedAt) { max($0, $1.updatedAt) }
+            return (family: family, latest: latest)
+        }.sorted { $0.latest > $1.latest }.map(\.family)
+
+        if scope == .archived { return Sections(archived: families) }
+        return Sections(active: Dictionary(grouping: families) {
+            InboxSection.section(for: $0, errorConfirmed: isErrorConfirmed)
+        })
     }
 
     static func runningSummary(for thread: ThreadItem) -> String? {

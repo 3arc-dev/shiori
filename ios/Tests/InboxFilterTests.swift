@@ -44,15 +44,19 @@ final class InboxFilterTests: XCTestCase {
         let child = makeThread(id: "child", subagentFrom: parent.id)
         let nested = makeThread(id: "nested", updatedAt: "2026-01-03T00:00:00Z", subagentFrom: child.id)
         let other = makeThread(id: "other", updatedAt: "2026-01-02T00:00:00Z")
-        XCTAssertEqual(inboxFamilies([other, parent, child, nested]).map(\.id), ["parent", "other"])
-        XCTAssertEqual(inboxFamilies([parent, child, other]).map(\.id), ["other", "parent"])
+        let filter = InboxFilter(query: "", projectID: "", scope: .active)
+        XCTAssertEqual(filter.sections(in: [other, parent, child, nested]) { _ in false }.active[.recent]?.map(\.id), ["parent", "other"])
+        XCTAssertEqual(filter.sections(in: [parent, child, other]) { _ in false }.active[.recent]?.map(\.id), ["other", "parent"])
     }
 
     func testSubsessionTreePrioritizesAttentionThenRunningAcrossGenerations() throws {
         let parent = makeThread(id: "parent")
         let child = makeThread(id: "child", status: .running, subagentFrom: parent.id)
         let nested = makeThread(id: "nested", status: .waitingPermission, subagentFrom: child.id)
-        let family = try XCTUnwrap(sidebarThreadFamilies([nested, child, parent]).first)
+        let filter = InboxFilter(query: "", projectID: "", scope: .active)
+        let sections = filter.sections(in: [nested, child, parent]) { _ in false }
+        let family = try XCTUnwrap(sections.active[.attention]?.first)
+        XCTAssertEqual(sections.active.count, 1)
         XCTAssertEqual(family.allThreads.map(\.id), ["parent", "child", "nested"])
         XCTAssertEqual(family.depths, ["child": 1, "nested": 2])
         XCTAssertEqual(InboxSection.section(for: family) { _ in false }, .attention)
@@ -65,16 +69,43 @@ final class InboxFilterTests: XCTestCase {
         let active = makeThread(id: "thread-alpha", shortId: "a3", title: "Inbox \u{691c}\u{7d22}")
         let archived = makeThread(id: "thread-beta", shortId: "b7", title: "Earlier work", archivedAt: "2026-01-02T00:00:00Z")
 
-        XCTAssertTrue(InboxFilter.matches(active, query: "\u{691c}\u{7d22}", projectID: "", scope: .active))
-        XCTAssertTrue(InboxFilter.matches(active, query: "shiori", projectID: "", scope: .active))
-        XCTAssertTrue(InboxFilter.matches(active, query: "shiori codex inbox", projectID: "", scope: .active))
-        XCTAssertFalse(InboxFilter.matches(active, query: "#alpha", projectID: "", scope: .active))
-        XCTAssertTrue(InboxFilter.matches(active, query: "#A3", projectID: "", scope: .active))
-        XCTAssertFalse(InboxFilter.matches(active, query: "#b7", projectID: "", scope: .active))
-        XCTAssertFalse(InboxFilter.matches(active, query: "", projectID: "", scope: .archived))
+        func results(_ query: String, scope: InboxScope = .active) -> [ThreadItem] {
+            let filter = InboxFilter(query: query, projectID: "", scope: scope)
+            let sections = filter.sections(in: [active, archived]) { _ in false }
+            return (sections.active[.recent, default: []] + sections.archived).flatMap(\.allThreads)
+        }
+        XCTAssertEqual(results("\u{691c}\u{7d22}"), [active])
+        XCTAssertEqual(results("shiori"), [active])
+        XCTAssertEqual(results(" shiori codex inbox "), [active])
+        XCTAssertEqual(results("alpha"), [active])
+        XCTAssertEqual(results("#alpha"), [])
+        XCTAssertEqual(results("#A3"), [active])
+        XCTAssertEqual(results("#b7"), [])
+        XCTAssertEqual(results(""), [active])
+        XCTAssertEqual(results("", scope: .archived), [archived])
+        XCTAssertEqual(results("#b7", scope: .archived), [archived])
+    }
 
-        XCTAssertFalse(InboxFilter.matches(archived, query: "", projectID: "", scope: .active))
-        XCTAssertTrue(InboxFilter.matches(archived, query: "#b7", projectID: "", scope: .archived))
+    func testInboxClassifiesEachMatchOnceAndPreservesTies() {
+        let threads = [
+            makeThread(id: "a"), makeThread(id: "b", status: .running),
+            makeThread(id: "c", status: .error), makeThread(id: "d", status: .needsPermission),
+            makeThread(id: "e"), makeThread(id: "f", project: nil),
+            makeThread(id: "g", archivedAt: "now")
+        ]
+        var newer = makeThread(id: "new", status: .error)
+        newer.updatedAt = "2026-01-02T00:00:00Z"
+        var checks = 0
+        let filter = InboxFilter(query: "fix codex", projectID: "p1", scope: .active)
+        let sections = filter.sections(in: threads + [newer]) { thread in
+            checks += 1
+            return thread.id == "new"
+        }
+        XCTAssertEqual(checks, 6)
+        XCTAssertEqual(sections.active[.recent]?.map(\.id), ["new", "a", "e"])
+        XCTAssertEqual(sections.active[.attention]?.map(\.id), ["c", "d"])
+        XCTAssertEqual(sections.active[.running]?.map(\.id), ["b"])
+        XCTAssertTrue(sections.archived.isEmpty)
     }
 
     func testRunningSummaryPrefersRunningToolAndFallsBackToThinking() {

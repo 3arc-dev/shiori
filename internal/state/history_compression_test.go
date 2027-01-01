@@ -173,6 +173,35 @@ func TestCompressionGuards(t *testing.T) {
 	}
 }
 
+func TestHistorySyncRejectsExtraMemberAfterReset(t *testing.T) {
+	s, _ := archivedHistoryFixture(t)
+	ctx := t.Context()
+	if err := s.CompressArchivedHistory(ctx); err != nil {
+		t.Fatal(err)
+	}
+	valid, err := s.HistoryManifest(ctx, s.machine, 0, 0, 0)
+	if err != nil || valid.HighWater != 5 {
+		t.Fatal(valid, err)
+	}
+	// Reset restores multistream mode. An empty second member would pass
+	// both the length and digest checks if that mode were left enabled.
+	var extra bytes.Buffer
+	if err := gzip.NewWriter(&extra).Close(); err != nil {
+		t.Fatal(err)
+	}
+	data := append(syncFixtureBytes(t, s, s.machine, 2), extra.Bytes()...)
+	if err := os.WriteFile(filepath.Join(historyPath(s), fileName(2)), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.HistoryManifest(ctx, s.machine, 0, 0, 0)
+	if err != nil || m.HighWater != 1 || m.BlockedSequence != 2 || m.BlockedReason != "invalid" {
+		t.Fatal(m, err)
+	}
+	if _, err := s.CompareHistory(ctx, newTestStore(t).machine, valid); err == nil {
+		t.Fatal("accepted extra gzip member")
+	}
+}
+
 func TestCompressedHistoryCorruption(t *testing.T) {
 	s, _ := archivedHistoryFixture(t)
 	ctx := t.Context()

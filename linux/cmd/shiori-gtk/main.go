@@ -474,9 +474,10 @@ func (w *window) refresh() {
 	w.loading = true
 	w.refreshAgain = false
 	c, id, epoch := w.core, w.sel, w.epoch
+	previous := w.detail
 	start := -1
-	if w.detail != nil {
-		start = w.detail.earlierCount()
+	if previous != nil {
+		start = previous.earlierCount()
 	} else if pos, ok := w.positions[id]; ok {
 		start = pos.start
 	}
@@ -502,7 +503,16 @@ func (w *window) refresh() {
 				}
 				// Permissions and queued contents can change without changing the summary.
 				detail = &session{}
-				err = callCore(ctx, c.Call, "threads.get", summary.detailArgs(start), detail)
+				readStart := start
+				if previous != nil && len(previous.Turns) >= recentTurnLimit {
+					readStart = -1
+				}
+				err = callCore(ctx, c.Call, "threads.get", summary.detailArgs(readStart), detail)
+				if err == nil && previous != nil && detail.earlierCount() > start &&
+					matchesSession(*detail, id, expected) && !detail.restoreHistory(*previous) {
+					detail = &session{}
+					err = callCore(ctx, c.Call, "threads.get", summary.detailArgs(start), detail)
+				}
 				if err == nil && !matchesSession(*detail, id, expected) {
 					// A deleted legacy ID may now resolve as a prefix of an unrelated ID.
 					detail = nil

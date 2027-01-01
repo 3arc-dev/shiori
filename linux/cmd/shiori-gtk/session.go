@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -63,6 +64,8 @@ func (s session) loadedFinished() int {
 func (s session) finishedCount() int { return max(s.FinishedTurnCount, s.loadedFinished()) }
 func (s session) earlierCount() int  { return s.finishedCount() - s.loadedFinished() }
 
+const recentTurnLimit = 6
+
 // Use the summary count to preserve the first loaded turn as replies arrive.
 // A negative start means the session has no reading position in this window.
 func (s session) detailArgs(start int) params {
@@ -72,13 +75,38 @@ func (s session) detailArgs(start int) params {
 		count++
 	}
 	if start < 0 || start >= count {
-		start = count - 6
+		start = count - recentTurnLimit
 	}
 	if start > 0 {
 		args["turnLimit"] = count - start
 	}
 	return args
 }
+
+// Both slices end at their respective latest turn. Require an overlap
+// including the old (possibly running) last turn, and replace it in full.
+func (s *session) restoreHistory(previous session) bool {
+	if s.ID != previous.ID || s.OwnerMachineID != previous.OwnerMachineID ||
+		!reflect.DeepEqual(s.Ref, previous.Ref) || s.RewindTurnID != previous.RewindTurnID ||
+		s.finishedCount() < previous.finishedCount() {
+		return false
+	}
+	start := s.earlierCount() - previous.earlierCount()
+	if start <= 0 || start >= len(previous.Turns) || len(previous.Turns)-start > len(s.Turns) {
+		return false
+	}
+	for i, turn := range previous.Turns[start:] {
+		if turn.ID == "" || turn.ID != s.Turns[i].ID {
+			return false
+		}
+	}
+	s.Turns = slices.Concat(previous.Turns[:start], s.Turns)
+	if previous.earlierCount() == 0 {
+		s.FinishedTurnCount = 0
+	}
+	return true
+}
+
 func (s session) forkDraft() bool {
 	return s.RewindTurnID == "" && s.ForkFrom != "" && s.ForkTurnID != "" &&
 		(s.last().ID == s.ForkTurnID || len(s.Turns) == 0 && s.Status == "draft")
