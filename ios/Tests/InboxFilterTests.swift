@@ -6,6 +6,7 @@ final class InboxFilterTests: XCTestCase {
     private func makeThread(
         id: String,
         shortId: String? = nil,
+        updatedAt: String = "2026-01-01T00:00:00Z",
         title: String = "Fix bug",
         project: ProjectRef? = ProjectRef(id: "p1", name: "Shiori"),
         status: ThreadStatus = .idle,
@@ -24,7 +25,7 @@ final class InboxFilterTests: XCTestCase {
             provider: .codex,
             cwd: "/tmp",
             createdAt: "2026-01-01T00:00:00Z",
-            updatedAt: "2026-01-01T00:00:00Z",
+            updatedAt: updatedAt,
             status: status,
             archivedAt: archivedAt,
             project: project,
@@ -36,6 +37,15 @@ final class InboxFilterTests: XCTestCase {
         item.runningTools = runningTools
         item.thinkingSince = thinkingSince
         return item
+    }
+
+    func testInboxOrdersFamiliesByMostRecentDescendant() {
+        let parent = makeThread(id: "parent")
+        let child = makeThread(id: "child", subagentFrom: parent.id)
+        let nested = makeThread(id: "nested", updatedAt: "2026-01-03T00:00:00Z", subagentFrom: child.id)
+        let other = makeThread(id: "other", updatedAt: "2026-01-02T00:00:00Z")
+        XCTAssertEqual(inboxFamilies([other, parent, child, nested]).map(\.id), ["parent", "other"])
+        XCTAssertEqual(inboxFamilies([parent, child, other]).map(\.id), ["other", "parent"])
     }
 
     func testSubsessionTreePrioritizesAttentionThenRunningAcrossGenerations() throws {

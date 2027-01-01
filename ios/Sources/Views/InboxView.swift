@@ -1,6 +1,13 @@
 import SwiftUI
 import ShioriShared
 
+func inboxFamilies(_ threads: [ThreadItem]) -> [SidebarThreadFamily] {
+    sidebarThreadFamilies(threads).map { family in
+        let latest = family.children.reduce(family.thread.updatedAt) { max($0, $1.updatedAt) }
+        return (family: family, latest: latest)
+    }.sorted { $0.latest > $1.latest }.map(\.family)
+}
+
 struct InboxView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,8 +23,7 @@ struct InboxView: View {
     var body: some View {
         let language = store.language
         let japanese = language == .japanese
-        let sortedThreads = filtered.sorted { $0.updatedAt > $1.updatedAt }
-        let families = sidebarThreadFamilies(sortedThreads)
+        let families = inboxFamilies(filtered)
         let sections = Dictionary(grouping: families) {
             InboxSection.section(for: $0, errorConfirmed: store.isErrorConfirmed)
         }
@@ -62,7 +68,7 @@ struct InboxView: View {
                 } else {
                     threadSection(UIString.archiveTitle.text(language), families)
                 }
-                if sortedThreads.isEmpty {
+                if families.isEmpty {
                     Section {
                         Text(scope == .archived
                              ? (japanese ? "アーカイブ済みのセッションはありません" : "No archived sessions")
