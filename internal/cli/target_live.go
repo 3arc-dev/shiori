@@ -290,7 +290,7 @@ func (l liveSession) allows(p targetControl) bool {
 			if a.RequestID == p.RequestID {
 				for _, o := range a.Options {
 					if o.OptionID == p.OptionID {
-						return true
+						return !(a.Masked || a.ApprovalSource == "secret") || o.Kind == "reject_once"
 					}
 				}
 			}

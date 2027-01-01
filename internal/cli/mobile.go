@@ -371,11 +371,16 @@ func projectMobileTurn(t domain.Turn, includePendingPermission bool) (mobileTurn
 					permission["approvalSource"] = source
 				}
 			}
-			copyApprovalScores(permission, e)
+			if !masked {
+				copyApprovalScores(permission, e)
+			}
 			if requestID, ok := e["requestId"].(string); ok && domain.ValidID(requestID) {
 				permission["requestId"] = requestID
 			}
 			for _, key := range []string{"title", "appName", "bundleId", "serverName", "command", "approvalSummary", "approvalReason"} {
+				if masked && key != "title" && key != "approvalReason" {
+					continue
+				}
 				if value, ok := e[key].(string); ok {
 					permission[key] = value
 				}

@@ -105,17 +105,7 @@ final class LiveControl {
     var knownTurnId: String?
 
     func display(_ replica: ThreadItem) -> ThreadItem {
-        guard let session, session.online == true else { return replica }
-        var thread = replica
-        thread.rewindTurnId = session.rewindTurnId
-        thread = liveConversation(thread, session: session)
-        thread.currentTurnId = session.turnId
-        thread.draftGeneration = session.draftGeneration
-        thread.status = session.status.flatMap(ThreadStatus.init(rawValue:)) ?? thread.status
-        thread.provider = session.provider.flatMap(ProviderKind.init(rawValue:)) ?? thread.provider
-        thread.permissionMode = session.permissionMode.flatMap(PermissionMode.init(rawValue:)) ?? thread.permissionMode
-        thread.crashRecovery = nil
-        return thread
+        liveConversation(replica, session: session)
     }
 
     var canEditModel: Bool {
@@ -389,7 +379,10 @@ final class LiveControl {
                 contexts[operation.registration] = nil
                 persistDrafts()
             }
-            if response?.outcome == "accepted", operation.action == .undoRewind {
+            if response?.outcome == "accepted", operation.action == .undoRewind,
+               let draft = contexts[operation.registration], draft.turnId == operation.turnId,
+               draft.draftGeneration == operation.draftGeneration {
+                accepted = true
                 drafts[operation.registration] = nil
                 contexts[operation.registration] = nil
                 persistDrafts()

@@ -1212,6 +1212,16 @@ private actor OwnerTransport: TestRPCTransport {
         XCTAssertNil(store.olderTurnsError)
     }
 
+    func testCommittedReplacementBetweenRefreshesDropsSupersededTurns() async {
+        let transport = HistoryTransport()
+        let store = AppStore(transport: transport)
+        await store.select("t1")
+        await store.loadOlderTurns(limit: 2)
+        await transport.replaceTail()
+        _ = await store.refresh()
+        XCTAssertEqual(store.displayedTurns.map(\.id), ["turn3", "turn4", "turn5", "replacement"])
+    }
+
     func testLoadOlderTurnsIgnoresMismatchedThreadAndClearsOnSwitch() async {
         let transport = HistoryTransport(mismatchThreadID: true)
         let store = AppStore(transport: transport)
@@ -1286,6 +1296,9 @@ private actor HistoryTransport: TestRPCTransport {
     let pageRequested: XCTestExpectation?
     private var pendingPage: CheckedContinuation<Void, Never>?
     private var advanceLatest = false
+    private var replaced = false
+
+    func replaceTail() { replaced = true }
 
     init(mismatchThreadID: Bool = false, pageRequested: XCTestExpectation? = nil) {
         self.mismatchThreadID = mismatchThreadID
@@ -1328,7 +1341,8 @@ private actor HistoryTransport: TestRPCTransport {
                     "updatedAt": "",
                     "status": "running",
                     "draft": ["prompt": "draft-keep", "provider": "codex"],
-                    "turns": (advanceLatest ? ["turn6", "turn7", "turn8"] : ["turn5", "turn6", "turn7"]).map(turn),
+                    "turns": (replaced ? ["turn4", "turn5", "replacement"] :
+                        advanceLatest ? ["turn6", "turn7", "turn8"] : ["turn5", "turn6", "turn7"]).map(turn),
                     "hasMoreTurns": true,
                     "nextCursor": "turn5",
                 ]

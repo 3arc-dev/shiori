@@ -224,7 +224,10 @@ func (w *window) conversationSession() *session {
 	view.Provider, view.Status = owner.Provider, owner.Status
 	turns, gap := owner.merge(s.Turns)
 	view.Turns = turns
-	view.FinishedTurnCount = s.earlierCount() + view.loadedFinished()
+	view.FinishedTurnCount = view.loadedFinished()
+	if len(turns) > 0 && len(s.Turns) > 0 && turns[0].ID == s.Turns[0].ID {
+		view.FinishedTurnCount += s.earlierCount()
+	}
 	view.liveTurns = make(map[string]liveTurn, len(owner.Turns))
 	for _, t := range owner.Turns {
 		view.liveTurns[t.ID] = t

@@ -547,7 +547,7 @@ func (p peerPage) reviewPending(box *gtk.Box, st *liveState, device string, read
 	box.Append(paragraph(msg))
 	check := button(tr("I checked the outcome…"), func() {
 		p.confirm(tr("Clear this operation record?"), msg, tr("Clear record"), func() {
-			if st.busy || st.pending == nil || *st.pending != c || !ready() || root != p.w.localStatus.StateRoot {
+			if st.busy || st.pending == nil || !reflect.DeepEqual(*st.pending, c) || !ready() || root != p.w.localStatus.StateRoot {
 				return
 			}
 			st.clearPending(root, c)

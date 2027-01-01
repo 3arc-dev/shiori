@@ -102,6 +102,18 @@ final class LiveConversationTests: XCTestCase {
         XCTAssertEqual(organizeTurnEvents(last.events).messages.compactMap(\.text), ["part"])
     }
 
+    func testStaleRunningMetadataAndPartialToolSnapshots() throws {
+        var thread = replica()
+        thread.turns[1].events.insert(AgentEventItem(type: "tool", name: "saved"), at: 0)
+        let clipped = try session(#""turns":[{"id":"b","output":"partial","truncated":true,"events":[{"type":"tool","name":"other"}]}]"#)
+        let events = liveConversation(thread, session: clipped).turns[1].events
+        XCTAssertEqual(events.filter { $0.type == "tool" }.compactMap(\.name), ["saved"])
+        thread.status = .idle
+        thread.turns[1].status = "completed"
+        let stale = try session(#""turnId":"b","status":"running","draftGeneration":7,"turns":[{"id":"b","status":"running"}]"#)
+        XCTAssertEqual(liveConversation(thread, session: stale), thread)
+    }
+
     func testGapIsMarkedUntilSyncOverlaps() throws {
         let live = try session(#""hasMoreTurns":true,"turns":[{"id":"d","sentAt":"2026-01-01T12:00:00Z","output":"new"}]"#)
         var thread = replica()
@@ -122,13 +134,10 @@ final class LiveConversationTests: XCTestCase {
     }
 
     func testPendingAndCommittedRewindsDoNotJoinSupersededTurns() throws {
-        var thread = replica()
-        thread.rewindTurnId = "b"
-        let pending = try session(#""turns":[{"id":"a"}]"#)
+        let thread = replica()
+        let pending = try session(#""rewindTurnId":"b","turns":[{"id":"a"}]"#)
         XCTAssertEqual(liveConversation(thread, session: pending).turns.map(\.id), ["a"])
-        thread.rewindTurnId = "a"
-        XCTAssertTrue(liveConversation(thread, session: try session(#""turns":[]"#)).turns.isEmpty)
-        thread.rewindTurnId = nil
+        XCTAssertTrue(liveConversation(thread, session: try session(#""rewindTurnId":"a","turns":[]"#)).turns.isEmpty)
         let replacement = try session(#""turns":[{"id":"a"},{"id":"x","sentAt":"2026-01-01T12:00:00Z"}]"#)
         let display = liveConversation(thread, session: replacement)
         XCTAssertEqual(display.turns.map(\.id), ["a", "x"])

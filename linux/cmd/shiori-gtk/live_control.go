@@ -164,7 +164,13 @@ func (s liveSession) merge(synced []domain.Turn) (turns []domain.Turn, gap int) 
 	}
 	byID := make(map[string]int, len(s.Turns))
 	for i, t := range s.Turns {
+		if _, exists := byID[t.ID]; exists || t.ID == "" {
+			return synced, -1
+		}
 		byID[t.ID] = i
+	}
+	if s.RewindTurnID == "" && s.TurnID != "" && s.TurnID != s.Turns[len(s.Turns)-1].ID {
+		return synced, -1
 	}
 	anchor, start := -1, 0
 	for i, t := range slices.Backward(synced) {
@@ -173,17 +179,22 @@ func (s liveSession) merge(synced []domain.Turn) (turns []domain.Turn, gap int) 
 			break
 		}
 	}
+	for i := 0; i < anchor; i++ {
+		if j, ok := byID[synced[i].ID]; ok && j >= start {
+			return synced, -1
+		}
+	}
 	prefix, gap := anchor+1, -1
 	if len(synced) > prefix && s.RewindTurnID == "" {
 		// An older poll must not hide the end of the synced history.
-		previous, _ := time.Parse(time.RFC3339Nano, synced[len(synced)-1].SentAt)
-		latest, _ := time.Parse(time.RFC3339Nano, s.Turns[len(s.Turns)-1].SentAt)
-		if start == len(s.Turns) || !latest.After(previous) {
+		previous, prevErr := time.Parse(time.RFC3339Nano, synced[len(synced)-1].SentAt)
+		latest, latestErr := time.Parse(time.RFC3339Nano, s.Turns[len(s.Turns)-1].SentAt)
+		if start == len(s.Turns) || prevErr != nil || latestErr != nil || !latest.After(previous) {
 			return synced, -1
 		}
 		if anchor < 0 && s.HasMoreTurns {
-			first, _ := time.Parse(time.RFC3339Nano, s.Turns[0].SentAt)
-			if first.After(previous) {
+			first, err := time.Parse(time.RFC3339Nano, s.Turns[0].SentAt)
+			if err != nil || first.After(previous) {
 				prefix = len(synced)
 			}
 		}

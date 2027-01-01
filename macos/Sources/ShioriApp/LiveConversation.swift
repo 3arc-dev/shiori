@@ -1,7 +1,7 @@
 import Foundation
 import ShioriCore
 
-/// Display only. Pass a copy with the owner's pending rewindTurnId, if any.
+/// Display only. Apply owner metadata only to an accepted page.
 /// Keep using the original replica for sync, read positions and knownTurnId.
 func liveConversation(_ thread: ThreadItem, session: LiveSession?) -> ThreadItem {
     guard thread.readOnly, let session, session.online == true,
@@ -9,7 +9,8 @@ func liveConversation(_ thread: ThreadItem, session: LiveSession?) -> ThreadItem
           thread.ref == nil || thread.ref == session.ref else { return thread }
 
     var display = thread
-    if let target = thread.rewindTurnId, !target.isEmpty {
+    display.rewindTurnId = session.rewindTurnId
+    if let target = session.rewindTurnId, !target.isEmpty {
         // The owner omits the target and everything after it, including when
         // rewinding to the first prompt leaves an empty conversation.
         if let index = display.turns.firstIndex(where: { $0.id == target }) {
@@ -23,7 +24,7 @@ func liveConversation(_ thread: ThreadItem, session: LiveSession?) -> ThreadItem
     }
 
     let page = session.turns ?? []
-    guard !page.isEmpty else { return display }
+    guard !page.isEmpty || session.rewindTurnId != nil else { return thread }
     let ids = page.compactMap(\.id)
     let ownerIDs = Set(ids)
     guard ids.count == page.count, !ownerIDs.contains(""), ownerIDs.count == ids.count,
@@ -33,7 +34,7 @@ func liveConversation(_ thread: ThreadItem, session: LiveSession?) -> ThreadItem
     // loaded replica window. Never prepend that history or replace a final turn.
     let anchor = display.turns.lastIndex { ownerIDs.contains($0.id) }
     // A pending rewind can precede the entire loaded replica window.
-    if anchor == nil, thread.rewindTurnId != nil {
+    if anchor == nil, session.rewindTurnId != nil {
         display.turns = []
     }
     let synced = display.turns
@@ -82,10 +83,15 @@ func liveConversation(_ thread: ThreadItem, session: LiveSession?) -> ThreadItem
         if index == start, let notice { turn.addLiveNotice(notice) }
         display.turns.append(turn)
     }
-    if let status = session.status.flatMap(ThreadStatus.init(rawValue:)),
-       display.turns.last?.status == "running" || !status.isActive {
+    if let status = session.status.flatMap(ThreadStatus.init(rawValue:)) {
+        guard !status.isActive || display.turns.last?.status == "running" else { return thread }
         display.status = status
     }
+    display.currentTurnId = session.turnId
+    display.draftGeneration = session.draftGeneration
+    display.provider = session.provider.flatMap(ProviderKind.init(rawValue:)) ?? thread.provider
+    display.permissionMode = session.permissionMode.flatMap(PermissionMode.init(rawValue:)) ?? thread.permissionMode
+    display.crashRecovery = nil
     return display
 }
 
@@ -104,8 +110,8 @@ private extension LiveSession.Turn {
             let updated = incoming.filter { $0.type == "text" }.compactMap(\.text).joined()
             if !updated.hasPrefix(shown) || incoming.isEmpty {
                 incoming = prior.events
-            } else if incoming.allSatisfy({ $0.type == "text" }) {
-                // Text-only snapshots can omit tools and steer boundaries.
+            } else if truncated == true || incoming.allSatisfy({ $0.type == "text" }) {
+                // Truncated or text-only snapshots can omit tools and steer boundaries.
                 incoming = prior.events
                 if updated != shown {
                     incoming.append(AgentEventItem(id: "live:\(id):delta", type: "text",

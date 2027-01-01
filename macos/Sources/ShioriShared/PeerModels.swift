@@ -166,19 +166,22 @@ public struct PeerApproval: Decodable, Identifiable, Sendable, Equatable {
     public var id: String { requestId }
 
     private enum CodingKeys: CodingKey {
-        case requestId, title, command, approvalSummary, approvalReason, approvalDanger, approvalDangerThreshold, options
+        case masked, approvalSource, requestId, title, command, approvalSummary, approvalReason, approvalDanger, approvalDangerThreshold, options
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         requestId = try values.decode(String.self, forKey: .requestId)
         title = try values.decode(String.self, forKey: .title)
-        command = try values.decodeIfPresent(String.self, forKey: .command)
-        approvalSummary = try values.decodeIfPresent(String.self, forKey: .approvalSummary)
+        let choices = try values.decodeIfPresent([PeerOption].self, forKey: .options) ?? []
+        let masked = try values.decodeIfPresent(Bool.self, forKey: .masked) == true
+            || values.decodeIfPresent(String.self, forKey: .approvalSource) == "secret"
+        options = masked ? choices.filter { $0.kind == "reject_once" } : choices
+        command = masked ? nil : try values.decodeIfPresent(String.self, forKey: .command)
+        approvalSummary = masked ? nil : try values.decodeIfPresent(String.self, forKey: .approvalSummary)
         approvalReason = try values.decodeIfPresent(String.self, forKey: .approvalReason)
-        danger = ApprovalDanger(try? values.decode(Int.self, forKey: .approvalDanger),
+        danger = masked ? nil : ApprovalDanger(try? values.decode(Int.self, forKey: .approvalDanger),
                                 threshold: try? values.decode(Int.self, forKey: .approvalDangerThreshold))
-        options = try values.decodeIfPresent([PeerOption].self, forKey: .options) ?? []
     }
 }
 

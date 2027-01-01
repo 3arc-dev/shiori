@@ -356,6 +356,53 @@ final class LiveControlTests: XCTestCase {
         XCTAssertNil(LiveOperation(try snapshot(scope: "execute", rewind: true), action: .send, prompt: "replace"))
     }
 
+    func testSecretPeerApprovalOnlyAllowsRejection() throws {
+        let data = Data(#"""
+        {"id":"s","machineId":"host","deviceId":"paired","name":"Lab","online":true,
+         "scope":"full","provider":"codex","permissionMode":"ask","turnId":"latest","canAnswer":true,
+         "approvals":[{"requestId":"q","title":"Masked","approvalSource":"secret","command":"hidden",
+         "approvalDanger":95,"options":[{"name":"Yes","optionId":"y","kind":"allow_once"},
+         {"name":"No","optionId":"n","kind":"reject_once"}]}]}
+        """#.utf8)
+        let live = try JSONDecoder().decode(LiveSession.self, from: data)
+        let approval = try XCTUnwrap(live.approvals?.first)
+        XCTAssertNil(approval.command)
+        XCTAssertNil(approval.danger)
+        XCTAssertNil(LiveOperation(live, action: .answer, requestId: "q", optionId: "y"))
+        XCTAssertNotNil(LiveOperation(live, action: .answer, requestId: "q", optionId: "n"))
+    }
+
+    func testUndoOnlyClearsMatchingDraftAndRetriesFailedCleanup() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        func snapshot(_ generation: Int) throws -> LiveSession {
+            let data = Data(#"""
+            {"id":"s","machineId":"host","deviceId":"paired","name":"Lab","online":true,
+             "scope":"full","provider":"codex","permissionMode":"ask","turnId":"latest",
+             "canUndoRewind":true,"canSend":true,"rewindTurnId":"first","draftGeneration":\#(generation)}
+            """#.utf8)
+            return try JSONDecoder().decode(LiveSession.self, from: data)
+        }
+        let session = try snapshot(1)
+        let journal = LiveJournal(root: root, ref: session.ref)
+        let draft = try XCTUnwrap(LiveOperation(session, action: .send, prompt: "keep"))
+        try journal.saveDrafts([draft])
+        let control = LiveControl(root: root, ref: session.ref)
+        let newer = try XCTUnwrap(LiveOperation(try snapshot(2), action: .undoRewind))
+        XCTAssertTrue(control.begin(newer))
+        control.finish(newer, response: LiveOutcome(outcome: "accepted"))
+        XCTAssertEqual(control[draft.registration], "keep")
+        let undo = try XCTUnwrap(LiveOperation(session, action: .undoRewind))
+        XCTAssertTrue(control.begin(undo))
+        try FileManager.default.removeItem(at: journal.draftFile)
+        try FileManager.default.createDirectory(at: journal.draftFile, withIntermediateDirectories: false)
+        control.finish(undo, response: LiveOutcome(outcome: "accepted"))
+        XCTAssertTrue(control.storageFailed)
+        try FileManager.default.removeItem(at: journal.draftFile)
+        control.reloadJournal()
+        XCTAssertFalse(control.locked)
+        XCTAssertEqual(control[draft.registration], "")
+    }
+
     func testSparseOfflineSession() throws {
         let data = Data(#"{"machineId":"m","id":"s","online":false,"problem":"offline"}"#.utf8)
         let session = try JSONDecoder().decode(LiveSession.self, from: data)

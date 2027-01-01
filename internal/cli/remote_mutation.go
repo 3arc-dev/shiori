@@ -71,7 +71,7 @@ func (c *commandLine) remoteMutationMethods(ui *app.UI, methods socketapi.Method
 				if err = tx.ValidateRemoteAccess(t, remote.CallerID(ctx), domain.RemoteFull); err != nil {
 					return err
 				}
-				if t.Provider != p.Provider || t.PermissionMode != p.PermissionMode || tx.LatestTurnID(t.ID) != p.LastTurnID || t.CrashRecovery != nil || t.ArchivedAt != nil {
+				if t.Provider != p.Provider || t.PermissionMode != p.PermissionMode || tx.LatestTurnID(t.ID) != p.LastTurnID || t.CrashRecovery != nil || domain.StringValue(t.ArchivedAt) != nil {
 					return domain.ErrConflict
 				}
 				if undo {

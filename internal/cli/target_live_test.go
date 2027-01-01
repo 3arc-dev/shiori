@@ -406,6 +406,12 @@ func TestLiveHistoryAndRewind(t *testing.T) {
 		}))
 	}
 	must(to.Update(func(tx *state.Tx) error {
+		if err := tx.SetArchive(id, true, time.Now()); err != nil {
+			return err
+		}
+		if err := tx.SetArchive(id, false, time.Now()); err != nil {
+			return err
+		}
 		_, _, err := tx.SaveDraft(state.DraftInput{ID: id, Fast: new(true), Draft: domain.Draft{Provider: "codex", Model: new("demo"), Effort: domain.StringJSON("high"), Prompt: "owner only", Attachments: []domain.Attachment{{Text: "private"}}}}, time.Now())
 		return err
 	}))

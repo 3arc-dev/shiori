@@ -394,7 +394,7 @@ func TestMobilePendingPermissionsAndAuditValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ = json.Marshal(result.Turns[0])
-	if bytes.Contains(data, []byte(allowID)) || !bytes.Contains(data, []byte(denyID)) {
+	if bytes.Contains(data, []byte("go test")) || bytes.Contains(data, []byte(allowID)) || !bytes.Contains(data, []byte(denyID)) {
 		t.Fatalf("masked choices: %s", data)
 	}
 	owner := ownerSession{targetSession: targetSession{Status: "waiting_permission"}, Turns: result.Turns}

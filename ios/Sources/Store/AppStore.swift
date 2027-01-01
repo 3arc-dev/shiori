@@ -581,8 +581,7 @@ final class AppStore: ObservableObject, Identifiable {
         let value = session.detail
         capabilities = session.capabilities
         if details?.thread.rewindTurnId != value.thread.rewindTurnId { resetOlderTurns() }
-        let previous = details?.turns ?? []
-        let latestIDs = Set(value.turns.map(\.id))
+        let previous = olderTurns + (details?.turns ?? [])
         details = value
         if let conflict = permissionConflict, value.thread.id == conflict.id,
            value.thread.status != .waitingPermission || value.turns.last.map({ turn in
@@ -593,9 +592,9 @@ final class AppStore: ObservableObject, Identifiable {
         confirmError(value.thread)
         detailError = nil
         if olderTurnsThreadID == value.thread.id && (loadingOlderTurns || !olderTurns.isEmpty),
-           previous.contains(where: { latestIDs.contains($0.id) }) {
-            var seen = latestIDs
-            olderTurns = (olderTurns + previous).filter { seen.insert($0.id).inserted }
+           let first = value.turns.first, let index = previous.firstIndex(where: { $0.id == first.id }) {
+            // A rewind and replacement can both finish between refreshes.
+            olderTurns = Array(previous[..<index])
         } else {
             if loadingOlderTurns { resetOlderTurns() }
             olderTurns = []

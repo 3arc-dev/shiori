@@ -46,6 +46,10 @@ func TestLiveSyncedWindow(t *testing.T) {
 	}
 	s.Turns = s.Turns[2:]
 	s.Turns[0].SentAt, s.Turns[1].SentAt = "2026-01-01T00:01:00Z", "2026-01-01T00:02:00Z"
+	if got, _ := s.merge(prior); len(got) != 2 || got[1].ID != "a" {
+		t.Fatal("replaced history without a valid timestamp", got)
+	}
+	prior[1].SentAt = "2026-01-01T00:00:00Z"
 	if got, gap := s.merge(prior); gap != 2 || len(got) != 4 || got[2].ID != "b" {
 		t.Fatal(got, gap)
 	}
@@ -79,6 +83,12 @@ func TestLivePollKeepsSyncedEventsAndChronology(t *testing.T) {
 		got, _ := s.merge(synced)
 		if len(got) != 2 || domain.TurnText(got[1]) != tc.want || got[1].Events[0]["name"] != "shell" {
 			t.Fatal(got)
+		}
+	}
+	for _, page := range [][]liveTurn{{{ID: "b"}, {ID: "a"}}, {{ID: "b"}, {ID: "b"}}, {{ID: "b"}, {}}} {
+		s.Turns = page
+		if got, _ := s.merge(synced); len(got) != 2 || got[1].ID != "b" || got[1].Status != "running" {
+			t.Fatal("invalid page changed synced history", got)
 		}
 	}
 	s.HasMoreTurns = true
@@ -501,6 +511,12 @@ func TestLiveQueryAndPresentation(t *testing.T) {
 	_, _, _, running := w.statusSession(*w.detail).displayStatus()
 	if !running || view.writable() || len(w.detail.Turns) != 0 || len(view.Turns) != 1 || len(w.requestCards()) != 1 {
 		t.Fatal(view)
+	}
+	w.detail.FinishedTurnCount = 20
+	w.live.session.RewindTurnID = "first"
+	w.live.session.Turns = nil
+	if w.conversationSession().earlierCount() != 0 {
+		t.Fatal("rewound conversation retained stale page count")
 	}
 	w.live.session.Online = false
 	if w.conversationSession() != w.detail {
