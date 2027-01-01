@@ -737,6 +737,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentReadOnly
     case contentModelApproval
     case approvalOutcomeUnknown, approvalSendBlocked, approvalReview, approvalConfirmTitle, approvalConfirmMessage, approvalConfirmAction
+    case approvalOperationUnavailable
     case approvalAuditModel, approvalAuditLatency, approvalAuditOutcome, approvalAuditCommand, approvalAuditTime, approvalAuditReason, approvalReasonAllowed
     case approvalOutcomeRecorded, approvalOutcomeSent, approvalOutcomeCompleted, approvalOutcomeManual, approvalOutcomeJudging, approvalOutcomeResolving
     case contentApprovalRequired
@@ -1017,6 +1018,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .approvalConfirmTitle: "操作の結果を確認しましたか？"
             case .approvalConfirmMessage: "実際の操作結果を確認した場合のみ、この要求を解決してください。セッションは自動再開しません。"
             case .approvalConfirmAction: "確認して解決"
+            case .approvalOperationUnavailable: "操作の詳細を取得できません。"
             case .approvalAuditModel: "モデル"
             case .approvalAuditLatency: "所要時間"
             case .approvalAuditOutcome: "状態"
@@ -1887,6 +1889,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .approvalConfirmTitle: "Have you checked the operation outcome?"
             case .approvalConfirmMessage: "Resolve this request only after checking the actual outcome. The session will not restart automatically."
             case .approvalConfirmAction: "Confirm and resolve"
+            case .approvalOperationUnavailable: "Operation details are unavailable."
             case .approvalAuditModel: "Model"
             case .approvalAuditLatency: "Latency"
             case .approvalAuditOutcome: "State"

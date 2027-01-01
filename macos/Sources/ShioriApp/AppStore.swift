@@ -2,6 +2,7 @@ import ShioriCore
 import AppKit
 import Foundation
 import Observation
+import SwiftUI
 import UserNotifications
 
 extension UILanguage {
@@ -2799,9 +2800,8 @@ final class AppStore {
     }
 
     func reviewApprovalRecovery(threadId: String) {
-        guard let api, !isSending,
-              selectedThread?.id == threadId,
-              selectedThread?.crashRecovery?.isApprovalOutcomeUnknown == true else { return }
+        guard let api, !isSending, let thread = selectedThread, thread.id == threadId,
+              thread.crashRecovery?.isApprovalOutcomeUnknown == true else { return }
         isSending = true
         Task {
             defer { self.isSending = false }
@@ -2820,6 +2820,16 @@ final class AppStore {
                     }
                     let state = stateKey.text(language)
                     alert.informativeText = UIString.approvalConfirmMessage.text(language) + "\n\n" + request.requestId + "\n" + state
+                    let operation = thread.approvalRecoveryOperation(requestId: request.requestId)
+                        ?? UIString.approvalOperationUnavailable.text(language)
+                    let details = NSHostingView(rootView:
+                        PermissionMessageView(text: operation, pointSize: 13)
+                            .frame(width: 380, height: 80)
+                            .padding(8)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                    )
+                    details.setFrameSize(details.fittingSize)
+                    alert.accessoryView = details
                     alert.addButton(withTitle: UIString.cancel.text(language))
                     alert.addButton(withTitle: UIString.approvalConfirmAction.text(language))
                     guard alert.runModal() == .alertSecondButtonReturn else { break }
