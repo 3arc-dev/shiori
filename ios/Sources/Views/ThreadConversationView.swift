@@ -206,7 +206,7 @@ func mobilePromptTarget(in turns: [MobileTurn], origins: [Int: CGFloat], forward
     // Lazy paragraph heights can settle a few points away from the requested anchor.
     let tolerance = CGFloat(ConversationScrollMetrics.nearBottomThreshold)
     var index = forward
-        ? (origins.filter { $0.value <= tolerance }.keys.max() ?? max(0, first - 1)) + 1
+        ? (origins.filter { $0.value <= tolerance }.keys.max() ?? first - 1) + 1
         : origins.filter { $0.value < -tolerance }.keys.max() ?? first - 1
     while turns.indices.contains(index) {
         let id = turns[index].id

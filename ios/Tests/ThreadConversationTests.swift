@@ -64,6 +64,8 @@ final class ThreadConversationTests: XCTestCase {
                 ["id": id, "prompt": id, "sentAt": "2026-12-09T00:00:00Z", "status": "completed", "events": []] as [String: Any]
             }
         ]).turns
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [0: 120, 1: 900], forward: true), "first")
+        XCTAssertEqual(mobilePromptTarget(in: Array(turns.prefix(1)), origins: [0: 900], forward: true), "first")
         XCTAssertEqual(mobilePromptTarget(in: turns, origins: [0: 0, 3: 1200], forward: true), "second")
         XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: 0], forward: false), "first")
         XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: 7], forward: true), "last")
