@@ -532,7 +532,7 @@ func (c *commandLine) reconcile() error {
 		if err := tx.Recover(time.Now()); err != nil {
 			return err
 		}
-		sweepErr := errors.Join(tx.AutoArchive(time.Now()), tx.Sweep(time.Now(), state.ArchiveDays()))
+		sweepErr := tx.AutoArchiveAndSweep(time.Now(), state.ArchiveDays())
 		// History diagnostics are emitted by the next read. Run diagnostics
 		// exist only during reconciliation.
 		for _, diagnostic := range tx.Diagnostics {

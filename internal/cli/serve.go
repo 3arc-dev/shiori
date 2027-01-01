@@ -136,7 +136,7 @@ func (c *commandLine) serve(args []string, inherited, daemon bool) (serveErr err
 			}
 			if !tick.IsZero() {
 				if err := c.store.Update(func(tx *state.Tx) error {
-					return errors.Join(tx.AutoArchive(tick), tx.Sweep(tick, state.ArchiveDays()))
+					return tx.AutoArchiveAndSweep(tick, state.ArchiveDays())
 				}); err != nil {
 					warn(err)
 				}

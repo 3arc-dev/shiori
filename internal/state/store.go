@@ -1311,24 +1311,38 @@ type autoArchiveSettings struct {
 }
 
 func (tx *Tx) AutoArchive(now time.Time) error {
+	_, err := tx.autoArchive(now)
+	return err
+}
+
+func (tx *Tx) AutoArchiveAndSweep(now time.Time, days float64) error {
+	threads, err := tx.autoArchive(now)
+	if err != nil || threads == nil {
+		return errors.Join(err, tx.Sweep(now, days))
+	}
+	return tx.sweep(threads, now, days)
+}
+
+// autoArchive returns the list for reuse only if no archive writes were attempted.
+func (tx *Tx) autoArchive(now time.Time) ([]domain.Thread, error) {
 	var settings autoArchiveSettings
 	path := filepath.Join(tx.store.root, "local", "auto-archive.json")
 	if err := readJSON(path, &settings, true); errors.Is(err, os.ErrNotExist) {
 		settings = autoArchiveSettings{Keep: AutoArchiveKeep, Hours: int(AutoArchiveHours / time.Hour)}
 	} else if err != nil {
 		// Skip this check without blocking startup or applying more aggressive defaults.
-		return nil
+		return nil, nil
 	}
 	if settings.Keep < 1 || settings.Keep > 1000 || settings.Hours < 1 || settings.Hours > 8760 {
-		return nil
+		return nil, nil
 	}
 	threads, err := tx.List(nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ids, err := tx.threadPins()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pins := make(map[string]bool, len(ids))
 	for _, id := range ids {
@@ -1336,6 +1350,7 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 	}
 	// List sorts by descending UpdatedAt, so the first threads in each cwd group are the newest.
 	seen := map[string]int{}
+	reusable := threads
 	var failures []error
 	for _, t := range threads {
 		if pins[t.ID] || t.Running() || t.ReadOnly || domain.StringValue(t.ArchivedAt) != nil || len(t.QueuedMessages) > 0 {
@@ -1349,11 +1364,12 @@ func (tx *Tx) AutoArchive(now time.Time) error {
 		if err != nil || now.Sub(updated) < time.Duration(settings.Hours)*time.Hour {
 			continue
 		}
+		reusable = nil // Even a failed write may have changed the archive state.
 		if err := tx.setArchive(t.ID, true, now); err != nil {
 			failures = append(failures, fmt.Errorf("Could not automatically archive session %s: %w", t.ID, err))
 		}
 	}
-	return errors.Join(failures...)
+	return reusable, errors.Join(failures...)
 }
 
 func historyMaintenanceEnabled(key string) bool {
@@ -1366,6 +1382,10 @@ func (tx *Tx) Sweep(now time.Time, days float64) error {
 	if err != nil {
 		return err
 	}
+	return tx.sweep(threads, now, days)
+}
+
+func (tx *Tx) sweep(threads []domain.Thread, now time.Time, days float64) error {
 	var failures []error
 	physical := historyMaintenanceEnabled("SHIORI_HISTORY_PURGE") && days >= 30
 	eligible := map[string]bool{}
