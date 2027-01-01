@@ -60,17 +60,20 @@ type Tx struct {
 }
 
 type dirStamp struct {
-	exists  bool
-	modNano int64
-	size    int64
+	exists     bool
+	modNano    int64
+	changeNano int64
+	dev, ino   uint64
+	size       int64
 }
 
 type historySnapshot struct {
-	rootStamp   dirStamp
-	draftsStamp dirStamp
-	machines    map[string]dirStamp
-	verified    bool
-	hasRemote   bool
+	rootStamp       dirStamp
+	draftsStamp     dirStamp
+	machines        map[string]dirStamp
+	scanStartedNano int64
+	verified        bool
+	hasRemote       bool
 }
 
 type localThread struct {
@@ -446,14 +449,18 @@ func (s *Store) transaction(access transactionMode, operation func(*Tx) error) e
 const dirStatFreshWindow = 2 * time.Second
 
 func readDirStamp(path string) (dirStamp, error) {
-	info, err := os.Lstat(path)
+	var st unix.Stat_t
+	err := unix.Lstat(path, &st)
 	if errors.Is(err, os.ErrNotExist) {
 		return dirStamp{}, nil
 	}
 	if err != nil {
 		return dirStamp{}, err
 	}
-	return dirStamp{exists: true, modNano: info.ModTime().UnixNano(), size: info.Size()}, nil
+	return dirStamp{
+		exists: true, modNano: st.Mtim.Nano(), changeNano: st.Ctim.Nano(),
+		dev: uint64(st.Dev), ino: st.Ino, size: st.Size,
+	}, nil
 }
 
 func (d dirStamp) unchangedAndSettled(prev dirStamp, nowNano int64) bool {
@@ -463,7 +470,23 @@ func (d dirStamp) unchangedAndSettled(prev dirStamp, nowNano int64) bool {
 	if !d.exists {
 		return true
 	}
-	return nowNano-d.modNano > int64(dirStatFreshWindow)
+	return nowNano-max(d.modNano, d.changeNano) > int64(dirStatFreshWindow)
+}
+
+func (snap *historySnapshot) machineUnchanged(id string, st dirStamp, nowNano int64) bool {
+	prev, ok := snap.machines[id]
+	if !snap.verified || !ok || st != prev {
+		return false
+	}
+	if st.unchangedAndSettled(prev, nowNano) {
+		return true
+	}
+	// Linux can assign the same sub-millisecond timestamp throughout a
+	// kernel tick. Require a scan that *started* after that tick, not just
+	// a later read. Keep the full window for coarse or restored mtimes.
+	const tickGuard = 20 * time.Millisecond
+	return st.modNano == st.changeNano && st.changeNano%int64(time.Millisecond) != 0 &&
+		min(snap.scanStartedNano, nowNano)-st.changeNano > int64(tickGuard)
 }
 
 // localDraftConflictsWithRemote reports whether any local thread file collides
@@ -648,9 +671,9 @@ func (s *Store) fastUnchanged(nowNano int64) bool {
 			return false
 		}
 	}
-	for machineID, prev := range s.snap.machines {
+	for machineID := range s.snap.machines {
 		st, err := readDirStamp(filepath.Join(root, machineID))
-		if err != nil || !st.unchangedAndSettled(prev, nowNano) {
+		if err != nil || !s.snap.machineUnchanged(machineID, st, nowNano) {
 			return false
 		}
 	}
@@ -730,8 +753,7 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 	}
 	for _, machineID := range machineOrder {
 		st := seenMachines[machineID]
-		prevStamp, existed := s.snap.machines[machineID]
-		if s.snap.verified && existed && st.unchangedAndSettled(prevStamp, nowNano) {
+		if s.snap.machineUnchanged(machineID, st, nowNano) {
 			continue
 		}
 		dir := filepath.Join(root, machineID)
@@ -793,11 +815,12 @@ func (s *Store) tryIncremental(nowNano int64) (bool, error) {
 		s.cached = next
 	}
 	s.snap = &historySnapshot{
-		rootStamp:   rootStamp,
-		draftsStamp: draftsStamp,
-		machines:    seenMachines,
-		verified:    true,
-		hasRemote:   hasRemote,
+		rootStamp:       rootStamp,
+		draftsStamp:     draftsStamp,
+		machines:        seenMachines,
+		scanStartedNano: nowNano,
+		verified:        true,
+		hasRemote:       hasRemote,
 	}
 	return true, nil
 }

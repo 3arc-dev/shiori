@@ -66,6 +66,65 @@ func BenchmarkHistoryRead(b *testing.B) {
 	}
 }
 
+func BenchmarkFreshHistoryDirectory(b *testing.B) {
+	s, err := Open(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	// Model an already replayed history. Only the directory names are read.
+	const count = 30_000
+	dir := historyPath(s)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		b.Fatal(err)
+	}
+	for seq := uint64(1); seq <= count; seq++ {
+		if err := os.WriteFile(filepath.Join(dir, fileName(seq)), nil, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	s.cached = &Tx{applied: map[string]uint64{s.machine: count}}
+	s.snap = &historySnapshot{}
+	// Keep every iteration inside the fresh window, even on a slow host.
+	now := time.Now().Add(100 * time.Millisecond).UnixNano()
+	if ok, err := s.tryIncremental(now); !ok || err != nil {
+		b.Fatalf("initial scan: %v, %v", ok, err)
+	}
+	for b.Loop() {
+		if !s.fastUnchanged(now) {
+			if ok, err := s.tryIncremental(now); !ok || err != nil {
+				b.Fatalf("recheck: %v, %v", ok, err)
+			}
+		}
+	}
+}
+
+func TestFreshMachineDirectoryRequiresPostTickScan(t *testing.T) {
+	const updated = int64(time.Second + 123*time.Microsecond)
+	const now = updated + int64(100*time.Millisecond)
+	st := dirStamp{exists: true, modNano: updated, changeNano: updated, ino: 1}
+	snap := historySnapshot{
+		verified: true, machines: map[string]dirStamp{"owner": st}, scanStartedNano: updated,
+	}
+	if snap.machineUnchanged("owner", st, now) {
+		t.Fatal("a same-tick scan could have missed a later change")
+	}
+	snap.scanStartedNano = now
+	if !snap.machineUnchanged("owner", st, now) {
+		t.Fatal("repeated scan of a verified high-resolution directory")
+	}
+	restored, replaced := st, st
+	restored.changeNano++
+	replaced.ino++
+	if snap.machineUnchanged("owner", restored, now) || snap.machineUnchanged("owner", replaced, now) {
+		t.Fatal("restored mtime or directory replacement went undetected")
+	}
+	st.modNano, st.changeNano = int64(time.Second), int64(time.Second)
+	snap.machines["owner"] = st
+	if snap.machineUnchanged("owner", st, now) || !snap.machineUnchanged("owner", st, now+int64(dirStatFreshWindow)) {
+		t.Fatal("coarse timestamps must retain the full fresh window")
+	}
+}
+
 func TestCachedHistoryDetectsExternalChanges(t *testing.T) {
 	s := newTestStore(t)
 	id := finishedFixture(t, s)
