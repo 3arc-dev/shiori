@@ -3,6 +3,23 @@ import ShioriShared
 @testable import ShioriIOS
 
 final class ThreadConversationTests: XCTestCase {
+    func testMarkdownListContinuationPreservesIndentAndIncrementsNumbers() {
+        for marker in ["-", "*", "+"] {
+            let prompt = "Intro\n  \(marker) item"
+            XCTAssertEqual(continuingMarkdownList(from: prompt, to: prompt + "\n"), prompt + "\n  \(marker) ")
+        }
+        XCTAssertEqual(continuingMarkdownList(from: "\t9. item", to: "\t9. item\n"), "\t9. item\n\t10. ")
+        XCTAssertEqual(continuingMarkdownList(from: "1) ab", to: "1) a\nb"), "1) a\n2) b")
+    }
+
+    func testMarkdownListEndsOnEmptyItemAndIgnoresUnrelatedEdits() {
+        XCTAssertEqual(continuingMarkdownList(from: "- item\n  - ", to: "- item\n  - \n"), "- item\n")
+        XCTAssertEqual(continuingMarkdownList(from: "2. ", to: "2. \n"), "")
+        XCTAssertEqual(continuingMarkdownList(from: "-word", to: "-word\n"), "-word\n")
+        XCTAssertEqual(continuingMarkdownList(from: "- a", to: "- a\nb\n"), "- a\nb\n")
+        XCTAssertEqual(continuingMarkdownList(from: "- a", to: "- ab"), "- ab")
+    }
+
     private func decodeMobileDetails(_ object: [String: Any]) throws -> MobileThreadDetails {
         let data = try JSONSerialization.data(withJSONObject: object)
         return try JSONDecoder().decode(MobileThreadDetails.self, from: data)

@@ -414,6 +414,31 @@ private struct OwnerSessionView: View {
     }
 }
 
+extension Binding where Value == String {
+    var continuingMarkdownLists: Binding<String> {
+        Binding(get: { wrappedValue }, set: { value in
+            wrappedValue = continuingMarkdownList(from: wrappedValue, to: value)
+        })
+    }
+}
+
+func continuingMarkdownList(from old: String, to new: String) -> String {
+    guard new.utf8.count == old.utf8.count + 1 else { return new }
+    let prefix = old.commonPrefix(with: new, options: .literal)
+    let inserted = new.dropFirst(prefix.count)
+    guard inserted.first == "\n", inserted.dropFirst() == old.dropFirst(prefix.count) else { return new }
+
+    let start = prefix.lastIndex(of: "\n").map { prefix.index(after: $0) } ?? prefix.startIndex
+    let line = prefix[start...]
+    guard let match = line.prefixMatch(of: #/^([ \t]*)([-*+]|[0-9]{1,9}[.)])([ \t]+)/#) else { return new }
+    let (_, indent, marker, spacing) = match.output
+    if match.range.upperBound == line.endIndex, inserted.dropFirst().first?.isNewline ?? true {
+        return String(prefix[..<start]) + inserted.dropFirst()
+    }
+    let next = Int(marker.dropLast()).map { String($0 + 1) + marker.suffix(1) } ?? String(marker)
+    return prefix + "\n" + indent + next + spacing + inserted.dropFirst()
+}
+
 private struct FollowUpField: View {
     @EnvironmentObject private var store: AppStore
     let detail: MobileThreadDetails
@@ -436,7 +461,7 @@ private struct FollowUpField: View {
         let target = self.target
         let text = suggestion.visible(for: target)
         let title = store.language == .japanese ? "追加の指示" : "Follow-up prompt"
-        TextField(title, text: $prompt, prompt: Text(text == nil ? title : ""), axis: .vertical)
+        TextField(title, text: $prompt.continuingMarkdownLists, prompt: Text(text == nil ? title : ""), axis: .vertical)
             .textFieldStyle(.roundedBorder)
             .lineLimit(2...5)
             .focused($focused)
@@ -563,7 +588,7 @@ private struct ReplacementComposer: View {
                     SessionSettingsButton(provider: current.provider, settings: edit.settings)
                 }
                 TurnAttachmentsSummaryView(attachments: draft.attachments)
-                TextField("Replacement prompt", text: edit.text, axis: .vertical)
+                TextField("Replacement prompt", text: edit.text.continuingMarkdownLists, axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(2...5)
                 Button("Send replacement") {
                     let value = edit.wrappedValue

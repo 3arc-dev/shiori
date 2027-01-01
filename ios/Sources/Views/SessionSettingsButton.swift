@@ -20,7 +20,7 @@ struct SessionSettingsButton: View {
         .sheet(isPresented: $presented) {
             NavigationStack {
                 Form {
-                    controls
+                    ModelEffortPickers(provider: provider, settings: $settings, showFast: true)
                     if let error = store.modelLoadError { Text(error).font(.footnote) }
                 }
                 .navigationTitle(UIString.contentModel.text(language))
@@ -33,18 +33,35 @@ struct SessionSettingsButton: View {
             .presentationDetents([.medium, .large])
         }
     }
+}
 
-    @ViewBuilder private var controls: some View {
+struct ModelEffortPickers: View {
+    let provider: ProviderKind
+    @Binding var settings: SessionSettings
+    var showFast = false
+    var recentIDs: [String] = []
+    @EnvironmentObject private var store: AppStore
+
+    var body: some View {
         let language = store.language
         let selection = decomposeModelVariant(modelId: settings.model, options: store.models.options(for: provider))
         let model = provider.embedsEffortInModel ? selection.baseId : settings.model
         let effort = provider.embedsEffortInModel ? selection.effort : settings.effort
         let choices = providerUICapabilities(for: provider, selectedModelOrBase: model, catalog: store.models)
+        let recent = provider.embedsEffortInModel ? recentIDs.map {
+            decomposeModelVariant(modelId: $0, options: store.models.options(for: provider)).baseId
+        } : recentIDs
+        let ordered = orderModelOptions(choices.modelOptions, recentIds: recent, query: "")
         Picker(UIString.contentModel.text(language), selection: Binding(get: { model }, set: { next in
             apply(model: next, effort: nil)
         })) {
             Text(UIString.defaultValue.text(language)).tag("")
-            ForEach(choices.modelOptions) { Text($0.label).tag($0.id) }
+            if !ordered.recent.isEmpty {
+                Section(UIString.contentRecentModels.text(language)) {
+                    ForEach(ordered.recent) { Text($0.label).tag($0.id) }
+                }
+            }
+            ForEach(ordered.others) { Text($0.label).tag($0.id) }
         }
         if !choices.availableEfforts.isEmpty || effort != nil {
             Picker(UIString.contentEffort.text(language), selection: Binding(get: { effort }, set: { next in
@@ -55,7 +72,7 @@ struct SessionSettingsButton: View {
                 ForEach(choices.availableEfforts) { Text($0.label).tag(Optional($0)) }
             }
         }
-        if choices.supportsFast { Toggle(UIString.fast.text(language), isOn: $settings.fast) }
+        if showFast && choices.supportsFast { Toggle(UIString.fast.text(language), isOn: $settings.fast) }
     }
 
     private func apply(model: String, effort: EffortLevel?) {

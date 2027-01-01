@@ -38,6 +38,19 @@ final class InboxFilterTests: XCTestCase {
         return item
     }
 
+    func testSubsessionTreePrioritizesAttentionThenRunningAcrossGenerations() throws {
+        let parent = makeThread(id: "parent")
+        let child = makeThread(id: "child", status: .running, subagentFrom: parent.id)
+        let nested = makeThread(id: "nested", status: .waitingPermission, subagentFrom: child.id)
+        let family = try XCTUnwrap(sidebarThreadFamilies([nested, child, parent]).first)
+        XCTAssertEqual(family.allThreads.map(\.id), ["parent", "child", "nested"])
+        XCTAssertEqual(family.depths, ["child": 1, "nested": 2])
+        XCTAssertEqual(InboxSection.section(for: family) { _ in false }, .attention)
+        let running = try XCTUnwrap(sidebarThreadFamilies([child, parent]).first)
+        XCTAssertEqual(InboxSection.section(for: running) { _ in false }, .running)
+        XCTAssertEqual(sidebarThreadFamilies([nested]).first?.id, nested.id)
+    }
+
     func testMatchesTitleProjectShortIDAndArchiveScope() {
         let active = makeThread(id: "thread-alpha", shortId: "a3", title: "Inbox \u{691c}\u{7d22}")
         let archived = makeThread(id: "thread-beta", shortId: "b7", title: "Earlier work", archivedAt: "2026-01-02T00:00:00Z")

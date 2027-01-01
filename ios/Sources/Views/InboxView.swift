@@ -17,6 +17,10 @@ struct InboxView: View {
         let language = store.language
         let japanese = language == .japanese
         let sortedThreads = filtered.sorted { $0.updatedAt > $1.updatedAt }
+        let families = sidebarThreadFamilies(sortedThreads)
+        let sections = Dictionary(grouping: families) {
+            InboxSection.section(for: $0, errorConfirmed: store.isErrorConfirmed)
+        }
         NavigationStack(path: Binding(get: { store.sessionPath }, set: { store.popSessions(to: $0.count) })) {
             List {
                 Section {
@@ -53,12 +57,10 @@ struct InboxView: View {
                 }
                 if scope == .active {
                     ForEach(InboxSection.allCases, id: \.self) { section in
-                        threadSection(section.label(language), sortedThreads.filter {
-                            InboxSection(status: $0.status, errorConfirmed: store.isErrorConfirmed($0)) == section
-                        })
+                        threadSection(section.label(language), sections[section] ?? [])
                     }
                 } else {
-                    threadSection(UIString.archiveTitle.text(language), sortedThreads)
+                    threadSection(UIString.archiveTitle.text(language), families)
                 }
                 if sortedThreads.isEmpty {
                     Section {
@@ -85,54 +87,64 @@ struct InboxView: View {
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingNew) {
                 let provider = store.lastModelProvider
-                NewThreadView(provider: provider, model: store.lastModel(for: provider), recovery: store.unconfirmedCreation)
+                NewThreadView(projectID: projectID, provider: provider, model: store.lastModel(for: provider), recovery: store.unconfirmedCreation)
             }
             .alert("Shiori", isPresented: Binding(get: { !showingSettings && !showingNew && store.selectedID == nil && store.message != nil }, set: { if !$0 { store.message = nil } })) {
                 Button(UIString.close.text(language), role: .cancel) { store.message = nil }
             } message: { Text(store.message ?? "") }
         }
     }
-    @ViewBuilder private func threadSection(_ title: String, _ threads: [ThreadItem]) -> some View {
-        if !threads.isEmpty {
+    @ViewBuilder private func threadSection(_ title: String, _ families: [SidebarThreadFamily]) -> some View {
+        if !families.isEmpty {
             Section(title) {
-                ForEach(threads) { thread in
-                    Button { Task { await store.select(thread.id) } } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(thread.title.isEmpty ? UIString.untitled.text(store.language) : thread.title)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Spacer(minLength: 4)
-                                Text(thread.sidebarSessionID)
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.secondary)
-                            }
-                            if let summary = InboxFilter.runningSummary(for: thread) {
-                                Text(summary)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            HStack(spacing: 6) {
-                                Label {
-                                    Text(thread.displayStatus.label(store.language, error: thread.resolvedErrorKind))
-                                } icon: {
-                                    statusIcon(for: thread.displayStatus)
-                                        .accessibilityHidden(true)
-                                }
-                                .fontWeight(.medium)
-                                .layoutPriority(1)
-                                Text("· \(subtitle(for: thread))")
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.primary)
-                        }
+                ForEach(families) { family in
+                    ForEach(family.allThreads) { thread in
+                        threadRow(thread, depth: family.depths[thread.id] ?? 0)
                     }
                 }
             }
         }
+    }
+
+    private func threadRow(_ thread: ThreadItem, depth: Int) -> some View {
+        Button { Task { await store.select(thread.id) } } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if depth > 0 {
+                        Image(systemName: "arrow.turn.down.right").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(thread.title.isEmpty ? UIString.untitled.text(store.language) : thread.title)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(thread.sidebarSessionID)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                if let summary = InboxFilter.runningSummary(for: thread) {
+                    Text(summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                HStack(spacing: 6) {
+                    Label {
+                        Text(thread.displayStatus.label(store.language, error: thread.resolvedErrorKind))
+                    } icon: {
+                        statusIcon(for: thread.displayStatus)
+                            .accessibilityHidden(true)
+                    }
+                    .fontWeight(.medium)
+                    .layoutPriority(1)
+                    Text("· \(subtitle(for: thread))")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .font(.caption)
+                .foregroundStyle(.primary)
+            }
+        }
+        .padding(.leading, CGFloat(min(depth, 5)) * 14)
     }
 
     @ViewBuilder private func statusIcon(for status: SessionStatus) -> some View {

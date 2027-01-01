@@ -21,6 +21,18 @@ enum InboxSection: String, CaseIterable {
         }
     }
 
+    static func section(for family: SidebarThreadFamily, errorConfirmed: (ThreadItem) -> Bool) -> Self {
+        var result = Self.recent
+        for thread in family.allThreads {
+            switch Self(status: thread.status, errorConfirmed: errorConfirmed(thread)) {
+            case .attention: return .attention
+            case .running: result = .running
+            case .recent: break
+            }
+        }
+        return result
+    }
+
     init(status: ThreadStatus, errorConfirmed: Bool) {
         switch status {
         case .waitingPermission, .needsPermission: self = .attention
