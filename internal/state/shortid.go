@@ -11,8 +11,8 @@ import (
 	"github.com/3arc-dev/shiori/internal/domain"
 )
 
-func (tx *Tx) activeThreadIDs() ([]string, error) {
-	seen := map[string]bool{}
+func (tx *Tx) activeThreadIDSet() (map[string]bool, error) {
+	seen := make(map[string]bool, len(tx.history))
 	for id, h := range tx.history {
 		if !h.deleted && h.thread.ID != "" {
 			seen[id] = true
@@ -27,6 +27,14 @@ func (tx *Tx) activeThreadIDs() ([]string, error) {
 		if id != entry.Name() && domain.ValidID(id) && !tx.history[id].deleted {
 			seen[id] = true
 		}
+	}
+	return seen, nil
+}
+
+func (tx *Tx) activeThreadIDs() ([]string, error) {
+	seen, err := tx.activeThreadIDSet()
+	if err != nil {
+		return nil, err
 	}
 	ids := make([]string, 0, len(seen))
 	for id := range seen {
@@ -155,67 +163,110 @@ func (tx *Tx) ShortIDs() (map[string]string, error) {
 	return tx.shortIDs(ids, tx.store.uniquePrefixes()), nil
 }
 
-// Unqualified references still need to identify a unique session globally.
+// A lookup belongs to one detail read. Writes in the same transaction can
+// change the active IDs before the next lookup.
+type threadLookup struct {
+	id       string
+	active   map[string]bool
+	prefixes map[string]string
+}
+
+// Only the longest shared prefix with the requested ID affects its short ID.
+func (tx *Tx) shortID(lookup threadLookup) string {
+	id := lookup.id
+	if !lookup.active[id] {
+		return ""
+	}
+	owner := tx.ownerOf(id)
+	scoped := len(lookup.prefixes) != 0
+	if scoped && lookup.prefixes[owner] == "" {
+		return id
+	}
+	lower := strings.ToLower(id)
+	length := min(domain.MinShortIDLength, len(lower))
+	for other := range lookup.active {
+		if length == len(lower) {
+			break
+		}
+		if other == id || (scoped && tx.ownerOf(other) != owner) {
+			continue
+		}
+		for length < len(lower) && length <= len(other) && strings.EqualFold(other[:length], lower[:length]) {
+			length++
+		}
+	}
+	return lower[:length]
+}
+
 func (tx *Tx) ResolveThreadID(ref string) (string, error) {
+	lookup, err := tx.lookupThread(ref)
+	return lookup.id, err
+}
+
+// Unqualified references still need to identify a unique session globally.
+func (tx *Tx) lookupThread(ref string) (threadLookup, error) {
 	prefix, normalized := domain.SplitThreadRef(ref)
 	if !domain.ValidID(normalized) {
-		return "", domain.Invalid("Specify a valid session ID")
+		return threadLookup{}, domain.Invalid("Specify a valid session ID")
 	}
-	ids, err := tx.activeThreadIDs()
+	ids, err := tx.activeThreadIDSet()
 	if err != nil {
-		return "", err
+		return threadLookup{}, err
 	}
+	lookup := threadLookup{active: ids}
+	var owner string
 	if prefix != "" {
-		var owner string
-		for machine, value := range tx.store.uniquePrefixes() {
+		lookup.prefixes = tx.store.uniquePrefixes()
+		for machine, value := range lookup.prefixes {
 			if value == prefix {
 				owner = machine
 			}
 		}
 		if owner == "" {
-			return "", domain.Invalid("Unknown or conflicting machine prefix")
+			return threadLookup{}, domain.Invalid("Unknown or conflicting machine prefix")
 		}
-		filtered := ids[:0]
-		for _, id := range ids {
-			if tx.ownerOf(id) == owner {
-				filtered = append(filtered, id)
-			}
-		}
-		ids = filtered
 	}
-	lower := strings.ToLower(normalized)
+	if ids[normalized] && (owner == "" || tx.ownerOf(normalized) == owner) {
+		lookup.id = normalized
+		return lookup, nil
+	}
 	ciExactMatches := []string{}
 	matches := []string{}
-	for _, id := range ids {
-		if id == normalized {
-			return id, nil
+	for id := range ids {
+		if len(id) < len(normalized) || !strings.EqualFold(id[:len(normalized)], normalized) {
+			continue
 		}
-		lowerID := strings.ToLower(id)
-		if lowerID == lower {
+		if owner != "" && tx.ownerOf(id) != owner {
+			continue
+		}
+		if len(id) == len(normalized) {
 			ciExactMatches = append(ciExactMatches, id)
 		}
-		if strings.HasPrefix(lowerID, lower) {
-			matches = append(matches, id)
-		}
+		matches = append(matches, id)
 	}
 	if len(ciExactMatches) == 1 {
-		return ciExactMatches[0], nil
+		lookup.id = ciExactMatches[0]
+		return lookup, nil
 	}
 	switch len(matches) {
 	case 0:
-		return "", domain.ErrNotFound
+		return threadLookup{}, domain.ErrNotFound
 	case 1:
-		return matches[0], nil
+		lookup.id = matches[0]
+		return lookup, nil
 	default:
-		prefixes := tx.store.uniquePrefixes()
-		shorts := tx.shortIDs(ids, prefixes)
+		sort.Strings(matches)
+		if lookup.prefixes == nil {
+			lookup.prefixes = tx.store.uniquePrefixes()
+		}
 		const maxCandidates = 5
 		parts := make([]string, 0, min(len(matches), maxCandidates))
 		for i, id := range matches {
 			if i >= maxCandidates {
 				break
 			}
-			label := prefixes[tx.ownerOf(id)] + "#:" + shorts[id]
+			lookup.id = id
+			label := lookup.prefixes[tx.ownerOf(id)] + "#:" + tx.shortID(lookup)
 			if title := tx.threadTitleSummary(id); title != "" {
 				parts = append(parts, fmt.Sprintf("%s (%s)", label, title))
 			} else {
@@ -226,7 +277,7 @@ func (tx *Tx) ResolveThreadID(ref string) (string, error) {
 		if len(matches) > maxCandidates {
 			message += fmt.Sprintf(" and %d more", len(matches)-maxCandidates)
 		}
-		return "", domain.Invalid(message)
+		return threadLookup{}, domain.Invalid(message)
 	}
 }
 

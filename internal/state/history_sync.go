@@ -97,6 +97,7 @@ func (s *Store) CompareHistory(ctx context.Context, peer string, m Manifest) ([]
 	}
 	// Reading a complete owner may take minutes. ReceiveBatch checks the
 	// publication point again under the write lock before filling any gap.
+	var reader historyBatchReader
 	var missing []BatchInfo
 	for _, list := range lists {
 		for _, expected := range list {
@@ -107,7 +108,7 @@ func (s *Store) CompareHistory(ctx context.Context, peer string, m Manifest) ([]
 			if seq == 0 {
 				return nil, errInvalidHistory
 			}
-			actual, err := snapshot.inspectBatch(ctx, m.Owner, seq)
+			actual, err := snapshot.inspectBatchWith(ctx, m.Owner, seq, &reader)
 			if errors.Is(err, os.ErrNotExist) && seq > snapshot.applied[m.Owner] && !self {
 				if seq <= m.HighWater {
 					missing = append(missing, expected)

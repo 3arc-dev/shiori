@@ -496,20 +496,25 @@ func (tx *Tx) HandoffActiveRecord(id string) (HandoffRecord, bool, error) {
 }
 
 // handoffLinks returns the locally stored parent-child links.
-func (tx *Tx) handoffLinks(id string) (string, []string, error) {
+func (tx *Tx) handoffLinks(id string, files listFiles) (string, []string, error) {
 	from := ""
-	var mirror handoffChildMirror
-	err := readJSON(tx.handoffChildFile(id), &mirror, true)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", nil, fmt.Errorf("Invalid handoff record for session %s", id)
-	}
-	if err == nil {
-		if mirror.Version != handoffVersion || !domain.ValidID(mirror.ParentID) {
+	if files.children.mayContain(id) {
+		var mirror handoffChildMirror
+		err := readJSON(tx.handoffChildFile(id), &mirror, true)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", nil, fmt.Errorf("Invalid handoff record for session %s", id)
 		}
-		from = mirror.ParentID
+		if err == nil {
+			if mirror.Version != handoffVersion || !domain.ValidID(mirror.ParentID) {
+				return "", nil, fmt.Errorf("Invalid handoff record for session %s", id)
+			}
+			from = mirror.ParentID
+		}
 	}
 	children := []string{}
+	if !files.handoffs.mayContain(id) {
+		return from, children, nil
+	}
 	records, err := tx.loadHandoffs(id)
 	if err != nil {
 		return "", nil, err

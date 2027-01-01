@@ -387,6 +387,6 @@ func (tx *Tx) WithPending(t domain.Thread, turnID string, events []Event) (domai
 	h := tx.history[t.ID]
 	h.thread = t
 	h.thread.Turns = append([]domain.Turn{}, t.Turns...)
-	err := h.applyChange(batch{}, change{Kind: "events", Events: events})
+	err := h.applyEvents("", events, true)
 	return h.thread, err
 }
