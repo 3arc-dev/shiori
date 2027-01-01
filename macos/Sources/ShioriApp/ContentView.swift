@@ -3648,7 +3648,7 @@ private struct PermissionActions: View {
     let store: AppStore
 
     var body: some View {
-        PermissionButtons(options: options, remote: false, sending: store.answeringRequestIds.contains(request.id),
+        PermissionButtons(options: options, allOptions: request.options, remote: false, sending: store.answeringRequestIds.contains(request.id),
                           enabled: store.canAnswer(request), disabledReason: nil) { option in
             store.answerPermission(request, optionId: option.optionId)
         }
@@ -3657,7 +3657,7 @@ private struct PermissionActions: View {
 
 struct PermissionButtons: View {
     @AppStorage(UILanguage.defaultsKey) private var language = UILanguage.system
-    let options: [PermissionOption]
+    let options, allOptions: [PermissionOption]
     let remote, sending, enabled: Bool
     let disabledReason: String?
     let answer: (PermissionOption) -> Void
@@ -3682,7 +3682,7 @@ struct PermissionButtons: View {
 
     private var buttons: some View {
         ForEach(options) { option in
-            Button(remote ? option.remoteLabel(language, among: options) : option.approvalLabel(language, among: options)) {
+            Button(remote ? option.remoteLabel(language, among: allOptions) : option.approvalLabel(language, among: allOptions)) {
                 answer(option)
             }
             .buttonStyle(.bordered)

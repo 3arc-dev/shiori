@@ -129,7 +129,8 @@ struct LiveNotices: View {
             let title = [approval.title, approval.command].compactMap { $0 }.joined(separator: "\n")
             ApprovalCard(title: title, context: nil, summary: approval.approvalSummary,
                          reason: approval.approvalReason, danger: approval.danger, showsHeading: false) {
-                PermissionButtons(options: approval.options, remote: true, sending: control.busy,
+                PermissionButtons(options: approval.options, allOptions: approval.options, remote: true,
+                                  sending: control.busy,
                                   enabled: !control.locked && live.scope == "full" && live.canAnswer == true,
                                   disabledReason: live.scope == "full" ? nil :
                                     (ja ? "回答には所有マシンでフル権限を付与してください。" :

@@ -28,7 +28,7 @@ func liveConversation(_ thread: ThreadItem, session: LiveSession?) -> ThreadItem
     let ids = page.compactMap(\.id)
     let ownerIDs = Set(ids)
     guard ids.count == page.count, !ownerIDs.contains(""), ownerIDs.count == ids.count,
-          session.rewindTurnId != nil || session.turnId == nil || session.turnId == ids.last else { return display }
+          session.rewindTurnId != nil || session.turnId == nil || session.turnId == ids.last else { return thread }
 
     // Anchor at the last common turn. The owner page may start before the
     // loaded replica window. Never prepend that history or replace a final turn.
@@ -42,7 +42,7 @@ func liveConversation(_ thread: ThreadItem, session: LiveSession?) -> ThreadItem
     if let anchor, let overlap = ids.firstIndex(of: synced[anchor].id) {
         start = overlap + 1
         let newIDs = Set(ids[start...])
-        guard newIDs.isDisjoint(with: synced[..<anchor].lazy.map(\.id)) else { return display }
+        guard newIDs.isDisjoint(with: synced[..<anchor].lazy.map(\.id)) else { return thread }
     }
     let ja = UILanguage.stored().resolved() == .japanese
     var notice: String?
@@ -52,7 +52,7 @@ func liveConversation(_ thread: ThreadItem, session: LiveSession?) -> ThreadItem
         guard start < page.count,
               let previous = parseISO8601Date(last.sentAt),
               let latest = page.last?.sentAt.flatMap(parseISO8601Date),
-              latest > previous else { return display }
+              latest > previous else { return thread }
         if let anchor {
             display.turns.removeSubrange((anchor + 1)...)
             notice = ja ? "所有マシンで巻き戻した後の会話を表示しています。" :

@@ -474,7 +474,7 @@ private actor OwnerTransport: TestRPCTransport {
     }
 
     func testPairingRestoresIdleTimerAfterSuccessAndFailure() async throws {
-        let store = AppStore(client: APIClient(transport: FakeTransport()))
+        let store = AppStore(transport: FakeTransport())
         let app = UIApplication.shared
         let original = app.isIdleTimerDisabled
         defer { app.isIdleTimerDisabled = original }

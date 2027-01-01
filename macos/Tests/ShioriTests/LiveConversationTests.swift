@@ -77,6 +77,7 @@ final class LiveConversationTests: XCTestCase {
         let thread = replica()
         for fields in [
             #""turns":[{"id":"a"}]"#,
+            #""rewindTurnId":"b","turns":[{"id":"a"},{"id":"a"}]"#,
             #""turns":[{"id":"old","sentAt":"2026-01-01T09:30:00Z"}]"#,
             #""turns":[{"id":"b","output":"pa","status":"running"}]"#,
             #""turnId":"other","turns":[{"id":"b"},{"id":"c"}]"#,
