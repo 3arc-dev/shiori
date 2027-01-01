@@ -746,6 +746,13 @@ message MobileEvent {
   optional int32 approval_danger_threshold = 31;
   optional bool masked = 32;
   optional string approval_source = 33;
+  MobileApprovalContext approval_context = 34;
+}
+
+// Pending, unmasked requests only. Keep local script analysis on the host.
+message MobileApprovalContext {
+  optional string justification = 1;
+  repeated string steps = 2;
 }
 
 // The legacy input is the selected value itself, with no oneof key.

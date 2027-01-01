@@ -9,7 +9,7 @@ struct MobileMarkdownView: View {
     let onFileLink: (FileLinkTarget) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(parseMarkdownBlocks(content)) { block in
                 if block.isCode && block.language.lowercased() == "mermaid" {
                     MermaidPreview(block.content) { code(block) }

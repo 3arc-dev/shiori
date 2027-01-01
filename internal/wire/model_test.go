@@ -52,7 +52,7 @@ func TestViewModelRoundTrip(t *testing.T) {
 	}
 }
 
-func TestApprovalContextIsTypedAndLocal(t *testing.T) {
+func TestApprovalContextKeepsScriptDetailsLocal(t *testing.T) {
 	var event session.Event
 	if err := Encode(json.RawMessage(`{"type":"permission","approvalContext":{"justification":"check changes","steps":["script"],"script":"check","scriptSteps":["test"],"scriptNote":"Run tests","future":true}}`), &event); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,15 @@ func TestApprovalContextIsTypedAndLocal(t *testing.T) {
 		string(c.GetExtraJson()) != `{"future":true}` || len(event.GetExtraJson()) != 0 {
 		t.Fatalf("missing approval context: %v", &event)
 	}
-	if (&session.MobileEvent{}).ProtoReflect().Descriptor().Fields().ByJSONName("approvalContext") != nil {
+	var mobile session.MobileEvent
+	if err := Encode(json.RawMessage(`{"type":"permission","approvalContext":{"justification":"check changes","steps":["test"]}}`), &mobile); err != nil {
+		t.Fatal(err)
+	}
+	hints := mobile.GetApprovalContext()
+	if hints.GetJustification() != "check changes" || !reflect.DeepEqual(hints.GetSteps(), []string{"test"}) {
+		t.Fatalf("missing mobile context: %v", &mobile)
+	}
+	if hints.ProtoReflect().Descriptor().Fields().Len() != 2 {
 		t.Fatal("local script details are not part of mobile events")
 	}
 }

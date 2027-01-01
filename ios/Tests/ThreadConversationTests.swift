@@ -3,9 +3,75 @@ import ShioriShared
 @testable import ShioriIOS
 
 final class ThreadConversationTests: XCTestCase {
+    func testMarkdownListContinuationPreservesIndentAndIncrementsNumbers() {
+        for marker in ["-", "*", "+"] {
+            let prompt = "Intro\n  \(marker) item"
+            XCTAssertEqual(continuingMarkdownList(from: prompt, to: prompt + "\n"), prompt + "\n  \(marker) ")
+        }
+        XCTAssertEqual(continuingMarkdownList(from: "\t9. item", to: "\t9. item\n"), "\t9. item\n\t10. ")
+        XCTAssertEqual(continuingMarkdownList(from: "1) ab", to: "1) a\nb"), "1) a\n2) b")
+    }
+
+    func testMarkdownReturnBeforeExistingNewline() {
+        for (old, expected) in [("- a\n- b", "- a\n- \n- b"), ("1. a\nnext", "1. a\n2. \nnext"),
+                                ("- a\n- \nnext", "- a\n\nnext")] {
+            let caret = old.lastIndex(of: "\n")!
+            var new = old
+            new.insert("\n", at: caret)
+            XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: caret), expected)
+        }
+    }
+
+    func testMarkdownReturnAfterEndingListKeepsBlankLine() {
+        let ended = "- item\n"
+        XCTAssertEqual(continuingMarkdownList(from: ended, to: ended + "\n"), ended + "\n")
+        let old = ended + "next"
+        let new = ended + "\nnext"
+        let lineEnd = old.firstIndex(of: "\n")!
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: lineEnd), ended + "- \nnext")
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: old.index(after: lineEnd)), new)
+    }
+
+    func testMarkdownCaretAfterEmptyItemPreservesMarker() {
+        let old = "- 🍎\n- \nnext"
+        let new = "- 🍎\n- \n\nnext"
+        let offset = "- 🍎\n- \n".utf16.count
+        let caret = markdownCaret(in: old, utf16Offset: offset)
+        XCTAssertEqual(caret, old.range(of: "next")?.lowerBound)
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: caret), new)
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new), new)
+        XCTAssertEqual(continuingMarkdownList(from: old, to: new, caret: markdownCaret(in: old, utf16Offset: offset - 1)), "- 🍎\n\nnext")
+    }
+
+    func testMarkdownListEndsOnEmptyItemAndIgnoresUnrelatedEdits() {
+        XCTAssertEqual(continuingMarkdownList(from: "- item\n  - ", to: "- item\n  - \n"), "- item\n")
+        XCTAssertEqual(continuingMarkdownList(from: "2. ", to: "2. \n"), "")
+        XCTAssertEqual(continuingMarkdownList(from: "-word", to: "-word\n"), "-word\n")
+        XCTAssertEqual(continuingMarkdownList(from: "- a", to: "- a\nb\n"), "- a\nb\n")
+        XCTAssertEqual(continuingMarkdownList(from: "- a", to: "- ab"), "- ab")
+    }
+
     private func decodeMobileDetails(_ object: [String: Any]) throws -> MobileThreadDetails {
         let data = try JSONSerialization.data(withJSONObject: object)
         return try JSONDecoder().decode(MobileThreadDetails.self, from: data)
+    }
+
+    func testPromptNavigationSkipsSubsessionResultsAndFindsLazyRowsBeforeTheTail() throws {
+        let turns = try decodeMobileDetails([
+            "id": "session", "title": "Test", "provider": "codex",
+            "updatedAt": "2026-12-09T00:00:10Z", "status": "idle",
+            "turns": ["first", "subagent-result-1", "second", "last"].map { id in
+                ["id": id, "prompt": id, "sentAt": "2026-12-09T00:00:00Z", "status": "completed", "events": []] as [String: Any]
+            }
+        ]).turns
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [0: 120, 1: 900], forward: true), "first")
+        XCTAssertEqual(mobilePromptTarget(in: Array(turns.prefix(1)), origins: [0: 900], forward: true), "first")
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [0: 0, 3: 1200], forward: true), "second")
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: 0], forward: false), "first")
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: 7], forward: true), "last")
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: -50], forward: false), "second")
+        XCTAssertNil(mobilePromptTarget(in: turns, origins: [0: 22], forward: false))
+        XCTAssertNil(mobilePromptTarget(in: turns, origins: [3: 0], forward: true))
     }
 
     func testRunningBannerModelThinkingWithThoughtSummaryAndStart() throws {

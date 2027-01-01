@@ -21,6 +21,18 @@ enum InboxSection: String, CaseIterable {
         }
     }
 
+    static func section(for family: SidebarThreadFamily, errorConfirmed: (ThreadItem) -> Bool) -> Self {
+        var result = Self.recent
+        for thread in family.allThreads {
+            switch Self(status: thread.status, errorConfirmed: errorConfirmed(thread)) {
+            case .attention: return .attention
+            case .running: result = .running
+            case .recent: break
+            }
+        }
+        return result
+    }
+
     init(status: ThreadStatus, errorConfirmed: Bool) {
         switch status {
         case .waitingPermission, .needsPermission: self = .attention
@@ -37,8 +49,8 @@ struct InboxFilter: Equatable {
     let scope: InboxScope
 
     struct Sections {
-        var active: [InboxSection: [ThreadItem]] = [:]
-        var archived: [ThreadItem] = []
+        var active: [InboxSection: [SidebarThreadFamily]] = [:]
+        var archived: [SidebarThreadFamily] = []
         var isEmpty: Bool { active.isEmpty && archived.isEmpty }
     }
 
@@ -54,20 +66,15 @@ struct InboxFilter: Equatable {
             return search.matches(thread)
         }
 
-        var result = Sections()
-        for thread in threads where matches(thread) {
-            if scope == .archived {
-                result.archived.append(thread)
-            } else {
-                let section = InboxSection(status: thread.status, errorConfirmed: isErrorConfirmed(thread))
-                result.active[section, default: []].append(thread)
-            }
-        }
-        for section in InboxSection.allCases {
-            result.active[section]?.sort { $0.updatedAt > $1.updatedAt }
-        }
-        result.archived.sort { $0.updatedAt > $1.updatedAt }
-        return result
+        let families = sidebarThreadFamilies(threads.filter(matches)).map { family in
+            let latest = family.children.reduce(family.thread.updatedAt) { max($0, $1.updatedAt) }
+            return (family: family, latest: latest)
+        }.sorted { $0.latest > $1.latest }.map(\.family)
+
+        if scope == .archived { return Sections(archived: families) }
+        return Sections(active: Dictionary(grouping: families) {
+            InboxSection.section(for: $0, errorConfirmed: isErrorConfirmed)
+        })
     }
 
     static func runningSummary(for thread: ThreadItem) -> String? {

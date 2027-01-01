@@ -140,15 +140,35 @@ The Inbox includes history synced to the selected computer. Open a synced sessio
 
 The owner checks the phone’s current grant and project access. Execute allows a follow-up or a queue addition during a run. Full also allows approval responses. A follow-up preserves the owner’s draft and attachments. Inherit uses the owner’s provider settings without a separate switch on the viewing computer. If the turn or settings change while typing, review the updated session before sending. After an uncertain result, check the owner before trying again.
 
+## Start a session and follow subsessions
+
+Choose a project in the Inbox to preselect it in **New Session**. Select a model to see its supported effort levels. The selection applies to both saving a draft and sending it.
+
+In a prompt, press Return after a Markdown list item to continue the list at the same indentation. Shiori repeats `- `, `* ` or `+ ` and increments numbered items. Press Return on an empty item to end the list.
+
+The Inbox indents subsessions under their parent. A family appears in **Needs Attention** if any member needs attention, then **Running** if any member is running. If a filter hides the parent, matching subsessions remain visible.
+
+<img src="iphone-composer.png" alt="New Session with a project, reasoning effort and a Markdown list" width="260"> <img src="iphone-tree.png" alt="Inbox with nested subsessions" width="260">
+
 ## Read earlier replies
 
-Scroll up in a session to pause automatic scrolling while new text arrives. Tap **Jump to Latest** to return to the end of the conversation and follow new output again.
+Use the up and down arrows in the lower-right corner to move between your prompts. The arrows skip automatic subsession replies. At the first loaded prompt, tap up to load earlier messages if available.
+
+Scrolling up pauses automatic scrolling. Tap the double chevron to jump to the latest reply, or tap down after the last prompt. Following resumes at the bottom.
+
+<img src="iphone-navigation.png" alt="Previous and next prompt arrows beside the latest reply shortcut" width="260">
 
 ## Resume an interrupted draft
 
-If Shiori cannot confirm that the receiving computer created a session, refresh the Inbox first. Check for the session before using **Restore Input**. This restores the prompt, images, and project without resending them. **Discard Local Copy** clears the copy on the phone. The copy is held in memory until the app quits or you unpair the device.
+If Shiori cannot confirm that the receiving computer created a session, refresh the Inbox first. Check for the session before using **Restore Input**. This restores the prompt, images, project, model, and effort without resending them. **Discard Local Copy** clears the copy on the phone. The copy is held in memory until the app quits or you unpair the device.
 
 Unsent queue text stays with its session while you review an approval. After the run ends, choose **Append Unsent Queue Text** to add it to the current draft.
+
+## Review an approval
+
+Update both the receiving computer and the iPhone app to see the purpose, provider justification and actions for pending commands when available. Scroll through the request details before choosing an answer. The buttons indicate whether an answer applies once, for the turn or permanently when the provider specifies a scope. Local script analysis stays on the computer.
+
+<img src="iphone-approval.png" alt="Pending command with purpose, provider justification and actions" width="260">
 
 ## Model decision status and activity
 

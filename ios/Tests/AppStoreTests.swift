@@ -774,12 +774,12 @@ private actor OwnerTransport: TestRPCTransport {
         summary.finishedTurnCount = 6
         store.threads = [summary]
         let filter = InboxFilter(query: "", projectID: "", scope: .active)
-        XCTAssertEqual(store.inboxSections(for: filter).active[.attention], [summary])
+        XCTAssertEqual(store.inboxSections(for: filter).active[.attention]?.map(\.thread), [summary])
         await store.select(summary.id)
         XCTAssertTrue(store.isErrorConfirmed(summary))
-        XCTAssertEqual(store.inboxSections(for: filter).active[.recent], [summary])
+        XCTAssertEqual(store.inboxSections(for: filter).active[.recent]?.map(\.thread), [summary])
         store.threads[0].finishedTurnCount = 7
-        XCTAssertEqual(store.inboxSections(for: filter).active[.attention], store.threads)
+        XCTAssertEqual(store.inboxSections(for: filter).active[.attention]?.map(\.thread), store.threads)
         XCTAssertTrue(store.inboxSections(for: .init(query: "absent", projectID: "", scope: .active)).isEmpty)
         XCTAssertTrue(store.inboxSections(for: .init(query: "", projectID: "other", scope: .active)).isEmpty)
     }
@@ -796,7 +796,7 @@ private actor OwnerTransport: TestRPCTransport {
 
         XCTAssertNil(store.selectedID)
         let archived = try XCTUnwrap(store.threads.first)
-        XCTAssertEqual(store.inboxSections(for: .init(query: "", projectID: "", scope: .archived)).archived, [archived])
+        XCTAssertEqual(store.inboxSections(for: .init(query: "", projectID: "", scope: .archived)).archived.map(\.thread), [archived])
         XCTAssertTrue(store.inboxSections(for: .init(query: "", projectID: "", scope: .active)).isEmpty)
     }
 

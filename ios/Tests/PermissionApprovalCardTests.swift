@@ -7,6 +7,41 @@ final class PermissionApprovalCardTests: XCTestCase {
         try JSONDecoder().decode(MobileThreadDetails.self, from: Data(json.utf8))
     }
 
+    private func commandRequest() throws -> MobileThreadDetails {
+        try decodeDetails("""
+        {
+          "id": "t1", "title": "Review changes", "provider": "codex",
+          "updatedAt": "2026-01-01T00:00:00Z", "status": "waiting_permission",
+          "canAnswerPermission": true,
+          "turns": [{
+            "id": "turn-1", "prompt": "Test changes", "sentAt": "2026-01-01T00:00:00Z", "status": "running",
+            "events": [{
+              "type": "permission", "requestId": "req-1", "title": "go test ./...",
+              "approvalContext": {"justification": "Verify the new search behavior.", "steps": ["test"]},
+              "approvalSummary": "Run the project test suite.",
+              "options": [
+                {"optionId": "accept", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "decline", "name": "Deny", "kind": "reject_once"}
+              ]
+            }]
+          }]
+        }
+        """)
+    }
+
+    func testPendingCommandIncludesDetailsAndSummaryWithoutReason() throws {
+        guard case .pending(let items, _) = PermissionApprovalState.resolve(
+            detail: try commandRequest(), connection: .online, language: .japanese
+        ) else { return XCTFail("Expected a pending command") }
+        let item = try XCTUnwrap(items.first)
+        let context = try XCTUnwrap(item.context)
+        XCTAssertEqual(context.justification, "Verify the new search behavior.")
+        XCTAssertEqual(context.steps, ["test"])
+        XCTAssertEqual(item.approvalSummary, "Run the project test suite.")
+        XCTAssertNil(item.approvalReason)
+        XCTAssertEqual(item.options.map { $0.remoteLabel(.japanese, among: item.options) }, ["許可", "拒否"])
+    }
+
     private func withLanguage(_ raw: String, _ body: () throws -> Void) rethrows {
         let key = UILanguage.defaultsKey
         let original = UserDefaults.standard.string(forKey: key)
