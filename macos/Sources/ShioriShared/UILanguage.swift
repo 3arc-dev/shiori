@@ -213,7 +213,7 @@ public enum UILanguage: String, CaseIterable, Sendable {
         case "Commands running outside the sandbox require manual approval.":
             return "サンドボックス外で実行するコマンドには手動承認が必要です。"
         case "This shell approval request does not offer a single allow-once option for automatic review.":
-            return "「今回のみ許可」に該当する選択肢を1つに特定できないため、自動判定できません。"
+            return "「許可」に該当する選択肢を1つに特定できないため、自動判定できません。"
         case "This shell approval request has unsupported options or parameters for automatic review.":
             return "この承認リクエストには自動判定に対応していない選択肢や引数が含まれます。"
         case "The command or its working directory matches an exclusion.":
@@ -767,15 +767,10 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentCurrentlyOpen
     case contentOpenSession
     case contentApprove, allowThisTurn, allowAlways
-    case contentDeny
-    case contentAddAllowlist
+    case contentDeny, denyAlways
     case contentClose
     case contentFullApproval
-    case contentCommandsAllow
-    case contentExactMatches
-    case contentAdded
     case contentCancel
-    case contentAdding
     case contentAdd
     case contentCoreStatus
     case contentRefresh
@@ -1063,18 +1058,14 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentDismissPopup: "このポップアップを閉じる"
             case .contentCurrentlyOpen: "現在開いているセッション"
             case .contentOpenSession: "このセッションを開く"
-            case .contentApprove: "今回のみ許可"
+            case .contentApprove: "許可"
             case .allowThisTurn: "このターンのみ許可"
             case .allowAlways: "常に許可"
-            case .contentDeny: "今回のみ拒否"
-            case .contentAddAllowlist: "許可リストに追加"
+            case .contentDeny: "拒否"
+            case .denyAlways: "常に拒否"
             case .contentClose: "閉じる"
             case .contentFullApproval: "承認リクエスト全文"
-            case .contentCommandsAllow: "許可するコマンド"
-            case .contentExactMatches: "引数の引用符と区切りの空白を統一した後に完全一致するコマンドは、次のターンからこのマシン上のすべてのプロジェクトで許可される。置換やリダイレクトを含むコマンドには引き続き個別の承認が必要。"
-            case .contentAdded: "追加済み"
             case .contentCancel: "キャンセル"
-            case .contentAdding: "追加中…"
             case .contentAdd: "追加"
             case .contentCoreStatus: "Coreの状態"
             case .contentRefresh: "更新"
@@ -1937,18 +1928,14 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentDismissPopup: "Dismiss this pop-up"
             case .contentCurrentlyOpen: "Currently open session"
             case .contentOpenSession: "Open this session"
-            case .contentApprove: "Allow once"
+            case .contentApprove: "Allow"
             case .allowThisTurn: "Allow for this turn"
             case .allowAlways: "Always allow"
-            case .contentDeny: "Deny once"
-            case .contentAddAllowlist: "Add to Allowlist"
+            case .contentDeny: "Deny"
+            case .denyAlways: "Always deny"
             case .contentClose: "Close"
             case .contentFullApproval: "Full approval request"
-            case .contentCommandsAllow: "Commands to Allow"
-            case .contentExactMatches: "From the next turn, all projects on this machine allow exact matches after normalizing argument quotes and spacing. Commands with substitutions or redirects still require individual approval."
-            case .contentAdded: "Added"
             case .contentCancel: "Cancel"
-            case .contentAdding: "Adding…"
             case .contentAdd: "Add"
             case .contentCoreStatus: "Core Status"
             case .contentRefresh: "Refresh"

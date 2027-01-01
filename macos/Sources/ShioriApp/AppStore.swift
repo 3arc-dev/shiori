@@ -1941,11 +1941,6 @@ final class AppStore {
         try await api.saveApprovalSettings(settings, previousExactCommands: previousExactCommands)
     }
 
-    func addExactApprovalCommands(_ commands: [String]) async throws {
-        guard let api else { throw APIError.transport(UIString.storeConnectCore.text(UILanguage.stored())) }
-        try await api.addExactApprovalCommands(commands)
-    }
-
     func loadDefaultPermissionModes() async {
         guard let api else { return }
         if let modes = try? await api.fetchDefaultPermissionModes() {

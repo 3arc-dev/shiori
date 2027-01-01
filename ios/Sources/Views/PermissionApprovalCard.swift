@@ -291,7 +291,7 @@ struct PermissionApprovalCard: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-                Text(option.approvalLabel(language))
+                Text(option.approvalLabel(language, among: item.options))
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
