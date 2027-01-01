@@ -152,7 +152,11 @@ The Inbox indents subsessions under their parent. A family appears in **Needs At
 
 ## Read earlier replies
 
-Scroll up in a session to pause automatic scrolling while new text arrives. Tap **Jump to Latest** to return to the end of the conversation and follow new output again.
+Use the up and down arrows in the lower-right corner to move between your prompts. The arrows skip automatic subsession replies. At the first loaded prompt, tap up to load earlier messages if available.
+
+Scrolling up pauses automatic scrolling. Tap the double chevron to jump to the latest reply, or tap down after the last prompt. Following resumes at the bottom.
+
+<img src="iphone-navigation.png" alt="Previous and next prompt arrows beside the latest reply shortcut" width="260">
 
 ## Resume an interrupted draft
 

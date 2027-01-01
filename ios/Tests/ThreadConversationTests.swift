@@ -25,6 +25,21 @@ final class ThreadConversationTests: XCTestCase {
         return try JSONDecoder().decode(MobileThreadDetails.self, from: data)
     }
 
+    func testPromptNavigationSkipsSubsessionResultsAndFindsLazyRowsBeforeTheTail() throws {
+        let turns = try decodeMobileDetails([
+            "id": "session", "title": "Test", "provider": "codex",
+            "updatedAt": "2026-12-09T00:00:10Z", "status": "idle",
+            "turns": ["first", "subagent-result-1", "second", "last"].map { id in
+                ["id": id, "prompt": id, "sentAt": "2026-12-09T00:00:00Z", "status": "completed", "events": []] as [String: Any]
+            }
+        ]).turns
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [0: 0, 3: 1200], forward: true), "second")
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: 0], forward: false), "first")
+        XCTAssertEqual(mobilePromptTarget(in: turns, origins: [2: -50], forward: false), "second")
+        XCTAssertNil(mobilePromptTarget(in: turns, origins: [0: 22], forward: false))
+        XCTAssertNil(mobilePromptTarget(in: turns, origins: [3: 0], forward: true))
+    }
+
     func testRunningBannerModelThinkingWithThoughtSummaryAndStart() throws {
         let detail = try decodeMobileDetails([
             "id": "t-1",
