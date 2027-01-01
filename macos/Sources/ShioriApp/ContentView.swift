@@ -3598,7 +3598,7 @@ private struct PermissionActions: View {
 
     private var buttons: some View {
         ForEach(options) { option in
-            Button(option.approvalLabel(language)) {
+            Button(option.approvalLabel(language, among: options)) {
                 store.answerPermission(request, optionId: option.optionId)
             }
             .buttonStyle(.bordered)
@@ -4790,7 +4790,9 @@ private struct EventRowView: View {
                             .shioriFont(.caption)
                             .foregroundStyle(.red)
                     } else if let decision = event.decision {
-                        Text(decision == "cancelled" ? UIString.contentApprovalClosed.text(uiLanguage) : String(format: UIString.contentAnswered.text(uiLanguage), event.options?.first { $0.optionId == decision }?.name ?? decision))
+                        let options = event.options ?? []
+                        let label = options.first { $0.optionId == decision }?.approvalLabel(uiLanguage, among: options) ?? decision
+                        Text(decision == "cancelled" ? UIString.contentApprovalClosed.text(uiLanguage) : String(format: UIString.contentAnswered.text(uiLanguage), label))
                             .shioriFont(.caption)
                             .foregroundStyle(.secondary)
                     } else {

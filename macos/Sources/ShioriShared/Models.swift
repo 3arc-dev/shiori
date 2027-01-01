@@ -702,10 +702,17 @@ public struct PermissionOption: Codable, Equatable, Sendable, Identifiable {
         switch kind {
         case "allow_once" where name == "Allow for this turn": UIString.allowThisTurn.text(language)
         case "allow_once" where ["Allow", "Allow once", "Approve"].contains(name): UIString.contentApprove.text(language)
-        case "allow_always": UIString.allowAlways.text(language)
-        case "reject_once" where ["Deny", "Reject", "Cancel"].contains(name): UIString.contentDeny.text(language)
+        case "allow_always" where ["Always allow", "Allow always"].contains(name): UIString.allowAlways.text(language)
+        case "reject_once" where ["Deny", "Deny once", "Reject", "Reject once", "Decline", "Cancel"].contains(name): UIString.contentDeny.text(language)
+        case "reject_always" where ["Always deny", "Deny always", "Always reject", "Reject always"].contains(name):
+            UIString.denyAlways.text(language)
         default: name
         }
+    }
+
+    public func approvalLabel(_ language: UILanguage, among options: [PermissionOption]) -> String {
+        let label = approvalLabel(language)
+        return options.contains { $0.name != name && $0.approvalLabel(language) == label } ? name : label
     }
 
     public init(optionId: String, name: String, kind: String? = nil) {

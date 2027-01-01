@@ -137,20 +137,17 @@ public struct PeerRun: Decodable, Sendable {
 public typealias PeerOption = PermissionOption
 
 extension PermissionOption {
-    public func remoteLabel(_ language: UILanguage) -> String {
-        let label = approvalLabel(language)
+    public func remoteLabel(_ language: UILanguage, among options: [PermissionOption] = []) -> String {
+        let label = approvalLabel(language, among: options)
         let scope: String
         switch kind {
         case "allow_once" where name == "Allow for this turn": return label
         case "allow_once": scope = UIString.contentApprove.text(language)
         case "reject_once": scope = UIString.contentDeny.text(language)
         case "allow_always": scope = UIString.allowAlways.text(language)
-        case "reject_always": scope = language.resolved() == .japanese ? "常に拒否" : "Always deny"
+        case "reject_always": scope = UIString.denyAlways.text(language)
         case .some(let value) where !value.isEmpty: scope = value
         default: return label
-        }
-        if kind == "allow_always" {
-            return name == "Always allow" || name == scope ? scope : "\(name) · \(scope)"
         }
         return label == scope ? label : "\(label) · \(scope)"
     }

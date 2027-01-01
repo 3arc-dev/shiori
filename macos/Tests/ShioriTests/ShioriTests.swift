@@ -3529,6 +3529,19 @@ final class ShioriTests: XCTestCase {
         let cancel = PermissionOption(optionId: "opaque", name: "Cancel", kind: "reject_once")
         XCTAssertEqual(cancel.approvalLabel(.english), "Deny")
         XCTAssertEqual(cancel.approvalLabel(.japanese), "拒否")
+        let deny = PermissionOption(optionId: "no", name: "Deny", kind: "reject_once")
+        let choices = [cancel, deny]
+        XCTAssertEqual(choices.map { $0.approvalLabel(.english, among: choices) }, ["Cancel", "Deny"])
+        for name in ["Deny once", "Reject once", "Decline"] {
+            let option = PermissionOption(optionId: "no", name: name, kind: "reject_once")
+            XCTAssertEqual(option.approvalLabel(.english), "Deny")
+            XCTAssertEqual(option.approvalLabel(.japanese), "拒否")
+        }
+        let scoped = PermissionOption(optionId: "scope", name: "Always allow git status", kind: "allow_always")
+        XCTAssertEqual(scoped.approvalLabel(.japanese), scoped.name)
+        let never = PermissionOption(optionId: "never", name: "Reject always", kind: "reject_always")
+        XCTAssertEqual(never.approvalLabel(.english), "Always deny")
+        XCTAssertEqual(never.approvalLabel(.japanese), "常に拒否")
         XCTAssertEqual(extracted[0].quickApproval?.approvalLabel(.japanese), "許可")
         XCTAssertEqual(persistent.options.first?.approvalLabel(.english), "Always allow")
         XCTAssertEqual(codexOptions[0].approvalLabel(.english), "Allow for this turn")

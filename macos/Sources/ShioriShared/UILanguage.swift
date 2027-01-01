@@ -767,7 +767,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentCurrentlyOpen
     case contentOpenSession
     case contentApprove, allowThisTurn, allowAlways
-    case contentDeny
+    case contentDeny, denyAlways
     case contentClose
     case contentFullApproval
     case contentCancel
@@ -1062,6 +1062,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .allowThisTurn: "このターンのみ許可"
             case .allowAlways: "常に許可"
             case .contentDeny: "拒否"
+            case .denyAlways: "常に拒否"
             case .contentClose: "閉じる"
             case .contentFullApproval: "承認リクエスト全文"
             case .contentCancel: "キャンセル"
@@ -1930,6 +1931,7 @@ public enum UIString: String, CaseIterable, Sendable {
             case .allowThisTurn: "Allow for this turn"
             case .allowAlways: "Always allow"
             case .contentDeny: "Deny"
+            case .denyAlways: "Always deny"
             case .contentClose: "Close"
             case .contentFullApproval: "Full approval request"
             case .contentCancel: "Cancel"

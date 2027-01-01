@@ -217,14 +217,14 @@ struct LiveSessionPanel: View {
                     \(language.approvalMessage(approval.approvalReason ?? ""))
                     \(approval.command ?? "")
 
-                    \(UIString.peerOption.text(language)) · \(option.remoteLabel(language))
+                    \(UIString.peerOption.text(language)) · \(option.remoteLabel(language, among: approval.options))
                     """
                     confirmation = PeerConfirmation(title: UIString.peerAnswer.text(language),
                                                     detail: detail, destructive: false) {
                         perform(operation, api: api, approval: approval)
                     }
                 } label: {
-                    Text(verbatim: option.remoteLabel(language)).multilineTextAlignment(.leading)
+                    Text(verbatim: option.remoteLabel(language, among: approval.options)).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
