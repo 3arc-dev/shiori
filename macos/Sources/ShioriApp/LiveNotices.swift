@@ -146,7 +146,7 @@ struct LiveNotices: View {
                     \(language.approvalMessage(approval.approvalReason ?? ""))
                     \(approval.command ?? "")
 
-                    \(UIString.peerOption.text(language)) · \(option.remoteLabel(language))
+                    \(UIString.peerOption.text(language)) · \(option.remoteLabel(language, among: approval.options))
                     """
                     confirmation = PeerConfirmation(title: UIString.peerAnswer.text(language),
                                                     detail: detail, destructive: false) {

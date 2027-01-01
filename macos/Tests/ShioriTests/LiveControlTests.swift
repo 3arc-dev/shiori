@@ -298,8 +298,8 @@ final class LiveControlTests: XCTestCase {
     func testApprovalScopesAndPreflightErrors() {
         let allow = PeerOption(optionId: "a", name: "OK", kind: "allow_once")
         let deny = PeerOption(optionId: "b", name: "OK", kind: "reject_once")
-        XCTAssertEqual(allow.remoteLabel(.english), "OK · Allow once")
-        XCTAssertEqual(deny.remoteLabel(.english), "OK · Deny once")
+        XCTAssertEqual(allow.remoteLabel(.english), "OK · Allow")
+        XCTAssertEqual(deny.remoteLabel(.english), "OK · Deny")
         XCTAssertNotEqual(allow.remoteLabel(.japanese), deny.remoteLabel(.japanese))
         XCTAssertEqual(LiveControl.localRejection(APIError.rpc(code: "capacity", message: ""))?.outcome, "rejected")
         XCTAssertEqual(LiveControl.localRejection(APIError.rpc(code: "forbidden", message: ""))?.outcome, "rejected")

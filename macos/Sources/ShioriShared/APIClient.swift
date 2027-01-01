@@ -668,10 +668,6 @@ public actor APIClient {
         _ = try await call(method: "approvalSettings.set", params: params)
     }
 
-    public func addExactApprovalCommands(_ commands: [String]) async throws {
-        _ = try await call(method: "approvalSettings.addExactCommands", params: ["commands": commands])
-    }
-
     public func fetchDefaultPermissionModes() async throws -> [ProviderKind: PermissionMode] {
         struct Response: Decodable { let modes: [String: String] }
         let res: Response = try await callDecode(method: "defaultPermissionModes.get", params: nil)

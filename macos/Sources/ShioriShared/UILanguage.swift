@@ -213,7 +213,7 @@ public enum UILanguage: String, CaseIterable, Sendable {
         case "Commands running outside the sandbox require manual approval.":
             return "サンドボックス外で実行するコマンドには手動承認が必要です。"
         case "This shell approval request does not offer a single allow-once option for automatic review.":
-            return "「今回のみ許可」に該当する選択肢を1つに特定できないため、自動判定できません。"
+            return "「許可」に該当する選択肢を1つに特定できないため、自動判定できません。"
         case "This shell approval request has unsupported options or parameters for automatic review.":
             return "この承認リクエストには自動判定に対応していない選択肢や引数が含まれます。"
         case "The command or its working directory matches an exclusion.":
@@ -327,7 +327,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case peerReviewHandoff, peerAcceptHandoff, peerSendHandoff, peerSavedHandoffs
     case peerCheckHandoff, peerSnapshot, peerOmitted, peerHandoffHint
     case peerHandoffWarning, peerHandoffRecovery
-    case peerWriterNote, peerPreviewStatus, peerMissingStatus
+    case peerWriterNote, peerRequestEnded, peerPreviewStatus, peerMissingStatus
     case peerPendingStatus, peerAcceptedStatus, peerSentStatus, peerChangedStatus
     case peerDeletedStatus, peerNewPreview, peerLoadHandoffs, peerEmptyHandoffs
     case peerChild
@@ -767,15 +767,10 @@ public enum UIString: String, CaseIterable, Sendable {
     case contentCurrentlyOpen
     case contentOpenSession
     case contentApprove, allowThisTurn, allowAlways
-    case contentDeny
-    case contentAddAllowlist
+    case contentDeny, denyAlways
     case contentClose
     case contentFullApproval
-    case contentCommandsAllow
-    case contentExactMatches
-    case contentAdded
     case contentCancel
-    case contentAdding
     case contentAdd
     case contentCoreStatus
     case contentRefresh
@@ -1063,18 +1058,14 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentDismissPopup: "このポップアップを閉じる"
             case .contentCurrentlyOpen: "現在開いているセッション"
             case .contentOpenSession: "このセッションを開く"
-            case .contentApprove: "今回のみ許可"
+            case .contentApprove: "許可"
             case .allowThisTurn: "このターンのみ許可"
             case .allowAlways: "常に許可"
-            case .contentDeny: "今回のみ拒否"
-            case .contentAddAllowlist: "許可リストに追加"
+            case .contentDeny: "拒否"
+            case .denyAlways: "常に拒否"
             case .contentClose: "閉じる"
             case .contentFullApproval: "承認リクエスト全文"
-            case .contentCommandsAllow: "許可するコマンド"
-            case .contentExactMatches: "引数の引用符と区切りの空白を統一した後に完全一致するコマンドは、次のターンからこのマシン上のすべてのプロジェクトで許可される。置換やリダイレクトを含むコマンドには引き続き個別の承認が必要。"
-            case .contentAdded: "追加済み"
             case .contentCancel: "キャンセル"
-            case .contentAdding: "追加中…"
             case .contentAdd: "追加"
             case .contentCoreStatus: "Coreの状態"
             case .contentRefresh: "更新"
@@ -1733,7 +1724,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerHandoffHint: "確認用の本文はこのMacに保存されます。"
             case .peerHandoffWarning: "秘密情報が含まれていないことを確認してください。作業ディレクトリは同期されません。両方のセッションで同時に作業すると変更が競合する場合があります。"
             case .peerHandoffRecovery: "結果を確認してから次の操作に進んでください。自動では再送しません。"
-            case .peerWriterNote: "全端末の CLI、daemon、デスクトップアプリ、iPhone アプリを先に更新し、バックアップを確認してください。親子リンクを書き込んだ後は旧版に戻せません。受け取りを停止してもリンクは残ります。"
+            case .peerWriterNote: "このデバイスから、このMacのすべての会話を読み、作業を実行し、承認の依頼に回答できるようになります。\n\n許可する前に、すべての端末でShioriを最新版に更新し、履歴のバックアップを確認してください。初めて作業を引き継ぐと、古いバージョンには戻せません。共有を解除しても、引き継ぎの記録は残ります。"
+            case .peerRequestEnded: "接続の申請が終了しました。もう一度「デバイスを追加」を押し、新しいコードで接続してください。"
             case .peerPreviewStatus: "未転送"
             case .peerMissingStatus: "未受付"
             case .peerPendingStatus: "受付未完了"
@@ -1936,18 +1928,14 @@ public enum UIString: String, CaseIterable, Sendable {
             case .contentDismissPopup: "Dismiss this pop-up"
             case .contentCurrentlyOpen: "Currently open session"
             case .contentOpenSession: "Open this session"
-            case .contentApprove: "Allow once"
+            case .contentApprove: "Allow"
             case .allowThisTurn: "Allow for this turn"
             case .allowAlways: "Always allow"
-            case .contentDeny: "Deny once"
-            case .contentAddAllowlist: "Add to Allowlist"
+            case .contentDeny: "Deny"
+            case .denyAlways: "Always deny"
             case .contentClose: "Close"
             case .contentFullApproval: "Full approval request"
-            case .contentCommandsAllow: "Commands to Allow"
-            case .contentExactMatches: "From the next turn, all projects on this machine allow exact matches after normalizing argument quotes and spacing. Commands with substitutions or redirects still require individual approval."
-            case .contentAdded: "Added"
             case .contentCancel: "Cancel"
-            case .contentAdding: "Adding…"
             case .contentAdd: "Add"
             case .contentCoreStatus: "Core Status"
             case .contentRefresh: "Refresh"
@@ -2606,7 +2594,8 @@ public enum UIString: String, CaseIterable, Sendable {
             case .peerHandoffHint: "The preview is saved on this Mac."
             case .peerHandoffWarning: "Check for sensitive text. Checkouts are not synced. Working in both sessions at once can cause conflicts."
             case .peerHandoffRecovery: "Check the receipt before continuing. Shiori won’t resend automatically."
-            case .peerWriterNote: "Update every CLI, daemon, desktop and iPhone app and verify your backups first. You cannot downgrade after the first shared link is written. Disabling receipt preserves existing links."
+            case .peerWriterNote: "This device will be able to read all conversations, run tasks and answer approval requests on this Mac.\n\nBefore allowing access, update Shiori on all your devices and check your history backup. After the first handoff, you can’t go back to an older version. Turning off sharing keeps the handoff history."
+            case .peerRequestEnded: "The connection request ended. Choose Add Device and connect again with a new code."
             case .peerPreviewStatus: "Preview only"
             case .peerMissingStatus: "Not received"
             case .peerPendingStatus: "Incomplete receipt"

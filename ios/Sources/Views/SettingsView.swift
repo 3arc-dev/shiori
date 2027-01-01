@@ -71,12 +71,18 @@ struct SettingsView: View {
                 } header: {
                     Text(japanese ? "接続" : "Connection")
                 } footer: {
-                    if store.waitingForApproval {
-                        ProgressView(japanese ? "接続先で承認してください（最大5分）。" : "Waiting for approval on the receiving computer (up to 5 minutes).")
-                    } else {
+                    if !store.waitingForApproval && connectionMessage == nil {
                         Text(store.connection.guidance(language))
-                        if let connectionMessage { Text(connectionMessage) }
                     }
+                }
+                if store.waitingForApproval {
+                    HStack {
+                        ProgressView()
+                        Text(japanese ? "この画面を開いたまま、パソコンのShioriで接続を許可してください（最大5分）。"
+                             : "Keep this screen open and allow the connection in Shiori on your computer (up to 5 minutes).")
+                    }
+                } else if let connectionMessage {
+                    Text(connectionMessage)
                 }
                 if !store.devices.isEmpty {
                     Section(japanese ? "接続先" : "Paired Computers") {
