@@ -305,5 +305,5 @@ func (h *handoffSheet) show(v *handoffPreview) {
 }
 
 func handoffWriteWarning() string {
-	return tr("Enable receiving handoffs on this computer. Update the CLI, daemon, desktop and iPhone apps on every device and check your backup first. After the first write, downgrades are unsupported. Disabling writes preserves existing links.")
+	return tr("Update Shiori on all your devices, including your iPhone, and check your history backup before enabling handoffs.\n\nAfter the first handoff from another device to this computer, older versions of Shiori can’t sync or display any new conversation history from this computer. Turning off handoffs won’t undo this.")
 }
