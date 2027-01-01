@@ -115,6 +115,7 @@ private actor StubTransport: TestRPCTransport {
 
 private actor ThreadSummaryTransport: TestRPCTransport {
     private(set) var detailReads = 0
+    private(set) var returnedTurns = 0
     private var failDetail = false
     private var delayDetail = false
     private var pending: CheckedContinuation<Void, Never>?
@@ -166,6 +167,7 @@ private actor ThreadSummaryTransport: TestRPCTransport {
             }
             let request = try JSONSerialization.jsonObject(with: params) as? [String: Any]
             let limit = request?["turnLimit"] as? Int ?? finishedTurnCount
+            returnedTurns += min(limit, finishedTurnCount)
             thread["turns"] = (0..<finishedTurnCount).suffix(limit).map { index -> [String: Any] in
                 ["id": String(index), "prompt": "prompt", "sentAt": "now", "events": [], "status": "completed"]
             }
@@ -934,6 +936,45 @@ final class SharedTransportTests: XCTestCase {
         await store.loadEarlierTurns()
         XCTAssertEqual(store.selectedThread?.turns.map(\.id), (0..<10).map(String.init))
         XCTAssertEqual(store.selectedThread?.hasEarlierTurns, false)
+    }
+
+    @MainActor
+    func testExpandedRefreshReadsOnlyOverlappingTurnsAndRejectsStaleHistory() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        await transport.update(finishedTurnCount: 100)
+        await store.refreshList()
+        try await select("t", in: store)
+        await store.loadEarlierTurns()
+        store.selectedThread?.turns[99].status = "running"
+        let before = await transport.returnedTurns
+        await transport.update(finishedTurnCount: 101)
+        await store.refreshSelectedDetail(id: "t")
+        let after = await transport.returnedTurns
+        XCTAssertEqual(after - before, 6)
+        XCTAssertEqual(store.selectedThread?.turns.map(\.id), (0..<101).map(String.init))
+        XCTAssertEqual(store.selectedThread?.turns[99].status, "completed")
+        XCTAssertNil(store.selectedThread?.finishedTurnCount)
+
+        store.selectedThread?.turns[0].prompt = "obsolete"
+        store.selectedThread?.turns[98].id = "replaced"
+        await store.refreshSelectedDetail(id: "t")
+        XCTAssertEqual(store.selectedThread?.turns.first?.prompt, "prompt")
+        XCTAssertEqual(store.selectedThread?.turns.count, 101)
+
+        await transport.suspendNextDetail()
+        let refresh = Task { await store.refreshSelectedDetail(id: "t") }
+        for _ in 0..<100 {
+            if await transport.isSuspended { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let suspended = await transport.isSuspended
+        XCTAssertTrue(suspended)
+        store.selectedThread?.title = "newer"
+        await transport.resume()
+        await refresh.value
+        XCTAssertEqual(store.selectedThread?.title, "newer")
     }
 
     @MainActor

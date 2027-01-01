@@ -208,6 +208,22 @@ extension ThreadItem {
     var hasEarlierTurns: Bool {
         ThreadReadPosition(self).turnCount > turns.count - (turns.last?.status == "running" ? 1 : 0)
     }
+
+    // Only the last turn can still be running. Require it to be in the
+    // overlap and replace the entire overlap with the fresh response.
+    mutating func restoreExpandedHistory(from previous: ThreadItem) -> Bool {
+        guard id == previous.id, ref == previous.ref, ownerMachineId == previous.ownerMachineId,
+              rewindTurnId == previous.rewindTurnId, let finishedTurnCount,
+              finishedTurnCount >= ThreadReadPosition(previous).turnCount else { return false }
+        let start = finishedTurnCount - turns.count + (turns.last?.status == "running" ? 1 : 0)
+        guard start > 0, start < previous.turns.count,
+              previous.turns[start...].count <= turns.count,
+              zip(previous.turns[start...], turns).allSatisfy({ !$0.id.isEmpty && $0.id == $1.id })
+        else { return false }
+        turns.insert(contentsOf: previous.turns[..<start], at: 0)
+        self.finishedTurnCount = nil
+        return true
+    }
 }
 
 @MainActor
@@ -302,8 +318,10 @@ final class AppStore {
 
     var threads: [ThreadItem] = []
     var selectedThreadId: String?
+    @ObservationIgnored private var detailRevision = 0
     var selectedThread: ThreadItem? {
         didSet {
+            detailRevision += 1
             if oldValue?.id == selectedThread?.id, oldValue?.status.isActive == true {
                 saveActiveDraftIfReady()
             }
@@ -3481,12 +3499,19 @@ final class AppStore {
         defer { finishDetailLoad(id: id, generation: generation) }
         guard let api, selectedThreadId == id, outgoingDraft?.id != id,
               sharedSelectionMatches(id) else { return }
+        let revision = detailRevision
         do {
             let recent = selectedThread?.hasEarlierTurns == true
-            let updated = try await loadSelectedDetail(api, id: id, recent: recent, generation: generation)
-            guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation else { return }
-            guard sharedSelectionMatches(id, detail: updated) else { return }
-            if recent && selectedThread?.hasEarlierTurns != true { return }
+            let expanded = !recent && (selectedThread?.turns.count ?? 0) >= Self.recentTurnLimit
+            var updated = try await loadSelectedDetail(api, id: id, recent: recent || expanded, generation: generation)
+            guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation,
+                  detailRevision == revision, updated.id == id, sharedSelectionMatches(id, detail: updated) else { return }
+            if expanded, updated.hasEarlierTurns, let previous = selectedThread,
+               !updated.restoreExpandedHistory(from: previous) {
+                updated = try await loadSelectedDetail(api, id: id, recent: false, generation: generation)
+                guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation,
+                      detailRevision == revision, updated.id == id, sharedSelectionMatches(id, detail: updated) else { return }
+            }
             detailFailure = nil
             selectedThread = updated
             pollFailures.recordSuccess()
@@ -3516,13 +3541,13 @@ final class AppStore {
             }
         } catch let APIError.responseTooLarge(threadId, message) {
             guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation,
-                  sharedSelectionMatches(id) else { return }
+                  detailRevision == revision, sharedSelectionMatches(id) else { return }
             selectedThread = nil
             detailFailure = .message(String(format: UIString.storeInspectThread.text(UILanguage.stored()), message, threadId ?? id))
             detailPollingTask?.cancel()
         } catch {
             guard !Task.isCancelled, selectedThreadId == id, selectionGeneration == generation,
-                  sharedSelectionMatches(id) else { return }
+                  detailRevision == revision, sharedSelectionMatches(id) else { return }
             pollFailures.recordFailure()
             connectionNotice = pollFailures.noticeText
         }

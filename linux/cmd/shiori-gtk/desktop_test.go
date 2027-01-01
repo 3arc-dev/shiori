@@ -101,6 +101,44 @@ func TestRecentTurnsKeepLiveDetailAndReadingBoundary(t *testing.T) {
 	}
 }
 
+func TestRefreshRestoresOnlyOverlappingHistory(t *testing.T) {
+	previous := session{Thread: domain.Thread{ID: "abc", OwnerMachineID: "source"}}
+	for i := range 100 {
+		previous.Turns = append(previous.Turns, domain.Turn{ID: fmt.Sprint(i), Status: "completed"})
+	}
+	previous.Turns[99].Status = "running"
+	recent := session{Thread: domain.Thread{ID: "abc", OwnerMachineID: "source"}, FinishedTurnCount: 100}
+	recent.Turns = slices.Clone(previous.Turns[95:])
+	recent.Turns[4].Status = "completed"
+	recent.Turns = append(recent.Turns, domain.Turn{ID: "100", Status: "running"})
+	merged := recent
+	if !merged.restoreHistory(previous) || len(merged.Turns) != 101 || merged.earlierCount() != 0 ||
+		merged.Turns[99].Status != "completed" || merged.last().ID != "100" || previous.last().Status != "running" {
+		t.Fatal("refresh lost the expanded prefix or kept stale output")
+	}
+	partial := previous
+	partial.FinishedTurnCount = previous.finishedCount()
+	partial.Turns = previous.Turns[94:]
+	merged = recent
+	if !merged.restoreHistory(partial) || merged.earlierCount() != 94 || merged.Turns[0].ID != "94" {
+		t.Fatal("refresh displaced the reading position")
+	}
+	for _, change := range []func(*session){
+		func(s *session) { s.OwnerMachineID = "other" },
+		func(s *session) { s.ID = "other" },
+		func(s *session) { s.FinishedTurnCount = 98 },
+		func(s *session) { s.FinishedTurnCount = 105 },
+		func(s *session) { s.Turns[2].ID = "replaced" },
+	} {
+		changed := recent
+		changed.Turns = slices.Clone(recent.Turns)
+		change(&changed)
+		if changed.restoreHistory(previous) {
+			t.Fatal("reused incompatible history")
+		}
+	}
+}
+
 func TestPinsProtectSessionsFromStartupArchiving(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIORI_STATE_DIR", root)
