@@ -1328,6 +1328,16 @@ public struct ThreadItem: Codable, Equatable, Sendable, Identifiable {
         !readOnly && !isArchived && !status.isActive && crashRecovery?.isManualRequired == true && crashRecovery?.isApprovalOutcomeUnknown != true
     }
 
+    public func approvalRecoveryOperation(requestId: String) -> String? {
+        guard let recovery = crashRecovery, recovery.isApprovalOutcomeUnknown,
+              let turn = turns.last(where: { $0.id == recovery.interruptedTurnId }),
+              let event = turn.events.last(where: { $0.type == "permission" && $0.requestId == requestId }),
+              event.approvalSource != "secret" else { return nil }
+        // Use only the recorded approval. Nearby tool events may belong to other requests.
+        return [event.command, event.approvalOperations?.joined(separator: "\n"), event.approvalSummary, event.title]
+            .compactMap { $0 }.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     public static let maxTitleLength = 80
 
     /// Normalizes session names the same way as internal/state.normalizeThreadTitle.

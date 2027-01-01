@@ -101,6 +101,29 @@ final class JudgeApprovalRecoveryTests: XCTestCase {
         XCTAssertEqual(requests[0].options.map(\.optionId), ["allow", "reject"])
     }
 
+    func testRecoveryShowsOnlyTheMatchingRecordedOperation() throws {
+        let recovery = CrashRecoveryInfo(originTurnId: "one", interruptedTurnId: "two", status: "manual_required", attempts: 0, maxAttempts: 1, reason: "approval_outcome_unknown", updatedAt: "")
+        let events = try JSONDecoder().decode([AgentEventItem].self, from: Data(#"""
+        [
+          {"type":"permission","requestId":"a","command":"git status\ngit diff","approvalOperations":["shell git status","shell git diff"]},
+          {"type":"permission","requestId":"b","approvalOperations":["mcp example list {}"]},
+          {"type":"permission","requestId":"c","title":"Model decision","approvalSummary":"shell git push …"},
+          {"type":"permission","requestId":"d","approvalSource":"secret","title":"Sensitive operation","command":"hidden"},
+          {"type":"tool","requestId":"a","command":"unrelated"}
+        ]
+        """#.utf8))
+        let turns = [
+            TurnItem(id: "one", prompt: "", sentAt: "", events: [AgentEventItem(type: "permission", requestId: "old", command: "pwd")], status: "completed"),
+            TurnItem(id: "two", prompt: "", sentAt: "", events: events, status: "stopped")
+        ]
+        let thread = ThreadItem(id: "thread", title: "Thread", provider: .agy, cwd: "/tmp", createdAt: "", updatedAt: "", status: .stopped, turns: turns, crashRecovery: recovery)
+        XCTAssertEqual(thread.approvalRecoveryOperation(requestId: "a"), "git status\ngit diff")
+        XCTAssertEqual(thread.approvalRecoveryOperation(requestId: "b"), "mcp example list {}")
+        XCTAssertEqual(thread.approvalRecoveryOperation(requestId: "c"), "shell git push …")
+        XCTAssertNil(thread.approvalRecoveryOperation(requestId: "d"))
+        XCTAssertNil(thread.approvalRecoveryOperation(requestId: "old"))
+    }
+
     func testRecoveryLocaleAndUnknownReason() {
         let recovery = CrashRecoveryInfo(originTurnId: "one", interruptedTurnId: "two", status: "manual_required", attempts: 0, maxAttempts: 1, reason: "approval_outcome_unknown", updatedAt: "")
         XCTAssertTrue(recovery.isApprovalOutcomeUnknown)

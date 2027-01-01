@@ -14,7 +14,9 @@ Long sessions open with the six most recent turns. Choose **Load earlier turns**
 
 A raised hand means a session is waiting for approval. A crossed-out hand means the run ended without approval. Send another instruction to continue where you have write access. A checkmark means the last turn completed. The unread dot is independent and can stay visible during the next run.
 
-Collapsed projects and sessions show counts for hidden sessions. Two pending requests in one session count as one hand. If an approval outcome is unknown after a crash, check what happened before resuming.
+Collapsed projects and sessions show counts for hidden sessions. Two pending requests in one session count as one hand.
+
+If an approval outcome is unknown, choose **Review outcomes**. The [confirmation dialog](approval-recovery.png) shows the command or operation recorded for each request when available. Some requests have only a summary or no visible details. Check what actually happened before choosing **Confirm and resolve**. Resolving a request does not rerun the command or restart the session.
 
 Without device sharing, references look like `#:0c4`. While sharing or connected to another computer, each machine has its own prefix, including the local computer. For example, `d#:0c4` and `m#:0c4` refer to different sessions. Short IDs are unique within the owner’s sessions, including archived ones. The sidebar, header, search, and copy actions use the same reference.
 
