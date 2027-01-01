@@ -21,6 +21,7 @@ import (
 
 	"github.com/3arc-dev/shiori/internal/domain"
 	"github.com/3arc-dev/shiori/internal/statepath"
+	"golang.org/x/sys/unix"
 )
 
 type Store struct {
@@ -1052,7 +1053,7 @@ func (tx *Tx) Get(id string, projects []domain.Project) (domain.Thread, error) {
 }
 
 func (tx *Tx) getThread(lookup threadLookup, projects []domain.Project) (domain.Thread, error) {
-	t, err := tx.get(lookup.id, projects)
+	t, err := tx.get(lookup.id, projects, listFiles{})
 	if err != nil {
 		return t, err
 	}
@@ -1072,7 +1073,38 @@ func (tx *Tx) getThread(lookup threadLookup, projects []domain.Project) (domain.
 	return t, nil
 }
 
-func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
+// A nil set means the directory was not checked or could not be searched.
+// In that case let the usual file read report any errors.
+type sessionFileSet map[string]bool
+
+func sessionFiles(dir string) sessionFileSet {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return sessionFileSet{}
+	}
+	if err != nil || unix.Access(dir, unix.X_OK) != nil {
+		return nil
+	}
+	files := make(sessionFileSet, len(entries))
+	for _, entry := range entries {
+		// Fold only for the presence check. Open the original path so the
+		// filesystem still decides whether a case mismatch is a match.
+		if id, ok := strings.CutSuffix(strings.ToLower(entry.Name()), ".json"); ok {
+			files[id] = true
+		}
+	}
+	return files
+}
+
+func (files sessionFileSet) mayContain(id string) bool {
+	return files == nil || files[strings.ToLower(id)]
+}
+
+type listFiles struct {
+	handoffs, children, queues, recovery sessionFileSet
+}
+
+func (tx *Tx) get(id string, projects []domain.Project, files listFiles) (domain.Thread, error) {
 	if !domain.ValidID(id) {
 		return domain.Thread{}, errors.New("Invalid session ID")
 	}
@@ -1144,24 +1176,28 @@ func (tx *Tx) get(id string, projects []domain.Project) (domain.Thread, error) {
 		}
 	}
 	// Populate handoff links at read time from local files.
-	from, children, err := tx.handoffLinks(id)
+	from, children, err := tx.handoffLinks(id, files)
 	if err != nil {
 		return t, err
 	}
 	t.HandoffFrom, t.HandoffTo = from, children
 	// Populate the pending message queue at read time from local files.
-	queued, err := tx.loadQueue(id)
-	if err != nil {
-		return t, err
+	if files.queues.mayContain(id) {
+		queued, err := tx.loadQueue(id)
+		if err != nil {
+			return t, err
+		}
+		t.QueuedMessages = queued
 	}
-	t.QueuedMessages = queued
 	// Populate crash recovery state at read time from local files.
-	recovery, err := tx.crashRecovery(id)
-	if err != nil {
-		return t, err
-	}
-	if t.RewindTurnID == "" {
-		t.CrashRecovery = recovery
+	if files.recovery.mayContain(id) {
+		recovery, err := tx.crashRecovery(id)
+		if err != nil {
+			return t, err
+		}
+		if t.RewindTurnID == "" {
+			t.CrashRecovery = recovery
+		}
 	}
 	if t.Running() {
 		run, err := tx.run(id)
@@ -1192,9 +1228,15 @@ func (tx *Tx) List(projects []domain.Project) ([]domain.Thread, error) {
 	if err != nil {
 		return nil, err
 	}
+	files := listFiles{
+		handoffs: sessionFiles(tx.handoffDir()),
+		children: sessionFiles(filepath.Dir(tx.handoffChildFile("x"))),
+		queues:   sessionFiles(filepath.Dir(tx.queueFile("x"))),
+		recovery: sessionFiles(tx.crashRecoveryDir()),
+	}
 	threads := []domain.Thread{}
 	for _, id := range ids {
-		t, err := tx.get(id, projects)
+		t, err := tx.get(id, projects, files)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
