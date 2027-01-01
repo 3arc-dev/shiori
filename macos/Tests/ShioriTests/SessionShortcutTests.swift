@@ -1,5 +1,5 @@
 import AppKit
-import ShioriCore
+@testable import ShioriCore
 import SwiftUI
 import XCTest
 @testable import ShioriApp
@@ -195,14 +195,27 @@ final class SessionShortcutTests: XCTestCase {
         let coordinator = try XCTUnwrap(field.delegate as? PopoverSearchField.Coordinator)
         field.stringValue = "sidebar"
         coordinator.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        func submit() {
-            XCTAssertTrue(coordinator.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        func submit(repeating: Bool = false) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: repeating, keyCode: 36)!
+            XCTAssertTrue(coordinator.handleKeyDown(event))
             host.layoutSubtreeIfNeeded()
         }
         submit()
         XCTAssertNil(selected)
+        submit(repeating: true)
+        XCTAssertNil(selected)
         submit()
         XCTAssertEqual(selected, "cd34")
+    }
+
+    func testSearchUsesCurrentProjectNameForWorktree() {
+        let project = ProjectItem(id: "p1", name: "Marigold", cwd: "/tmp/repo")
+        var thread = makeThread(id: "ab12", title: "Review", cwd: "/tmp/repo-wt")
+        thread.project = ProjectRef(id: project.id, name: "Old")
+        let results = SessionSearchResult.matching("Marigold", threads: [thread], projects: [project])
+        XCTAssertEqual(results.map(\.project), ["Marigold"])
     }
 
     func testSearchPrefersBareFullUUIDOverTitleMatch() {

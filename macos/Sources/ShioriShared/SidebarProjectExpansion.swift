@@ -179,6 +179,7 @@ public final class SessionQuery {
     public let idPrefix: String?
     private let terms: [String]
     private let projectNames: [String: String]
+    private let projectNamesByID: [String: String]
     private var directories: [String: (name: String?, lastComponent: String)] = [:]
 
     public init(_ query: String, projects: [ProjectItem] = []) {
@@ -187,12 +188,14 @@ public final class SessionQuery {
         ownerPrefix = ref?.prefix
         idPrefix = ref?.id.lowercased() ?? (text.hasPrefix("#") ? text.dropFirst(text.hasPrefix("#:") ? 2 : 1).trimmingCharacters(in: .whitespaces).lowercased() : nil)
         terms = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        projectNamesByID = Dictionary(projects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         projectNames = Dictionary(
             projects.map { (normalizeDirectoryPath($0.cwd), $0.name) }, uniquingKeysWith: { first, _ in first }
         )
     }
 
     public func projectName(for thread: ThreadItem) -> String {
+        if let id = thread.project?.id, let name = projectNamesByID[id] { return name }
         let cwd = thread.cwd
         if let directory = directories[cwd] {
             return directory.name ?? thread.project?.name ?? directory.lastComponent
