@@ -593,6 +593,90 @@ func TestExclusiveEventReplayRejectsInvalidBatchWithoutPartialMutation(t *testin
 	}
 }
 
+func runningEventHistory() historyThread {
+	return historyThread{
+		thread:     domain.Thread{ID: "session", Status: "running", Turns: []domain.Turn{{ID: "turn", Status: "running"}}},
+		eventIndex: map[string]int{},
+	}
+}
+
+func TestApplyEventsPreservesSnapshots(t *testing.T) {
+	const id = "session"
+	tx := &Tx{history: map[string]historyThread{id: runningEventHistory()}}
+	apply := func(events ...Event) error {
+		return tx.apply(batch{ThreadID: id, At: domain.Timestamp(time.Now()),
+			Changes: []change{{Kind: "events", Events: events}}})
+	}
+	a := Event{ID: "a", Value: domain.Event{"type": "text", "text": "first"}}
+	b := Event{ID: "b", Value: domain.Event{"type": "text", "text": "second"}}
+	if err := apply(a); err != nil {
+		t.Fatal(err)
+	}
+	old := tx.history[id]
+	a.Value = domain.Event{"type": "text", "text": "updated"}
+	if err := apply(a); err != nil {
+		t.Fatal(err)
+	}
+	current := tx.history[id]
+	a.Value = domain.Event{"type": "text", "text": "pending"}
+	pending, err := tx.WithPending(current.thread, current.thread.Turns[0].ID, []Event{b, a, b})
+	if err != nil || len(pending.Turns[0].Events) != 2 || pending.Turns[0].Events[0]["text"] != "pending" ||
+		pending.Turns[0].Events[1]["text"] != "second" {
+		t.Fatalf("pending events: %v, %v", pending.Turns, err)
+	}
+	if err := apply(a, b, Event{ID: "a", Value: domain.Event{"type": "thought", "text": "bad"}}); !errors.Is(err, errInvalidHistory) {
+		t.Fatalf("invalid batch: %v", err)
+	}
+	if len(tx.history[id].eventIndex) != 1 || len(tx.history[id].thread.Turns[0].Events) != 1 {
+		t.Fatal("pending or invalid events leaked into history")
+	}
+	if err := apply(b); err != nil {
+		t.Fatal(err)
+	}
+	if len(old.eventIndex) != 1 || len(current.eventIndex) != 1 || old.thread.Turns[0].Events[0]["text"] != "first" ||
+		current.thread.Turns[0].Events[0]["text"] != "updated" || tx.history[id].eventIndex["b"] != 1 {
+		t.Fatal("replacement or append corrupted a snapshot")
+	}
+}
+
+func BenchmarkApplyLongTurn(b *testing.B) {
+	const at = "2025-01-01T00:00:00.000Z"
+	for _, n := range []int{500, 2000} {
+		events := make([]Event, n)
+		items := make([]batch, n)
+		for i := range events {
+			events[i] = Event{ID: fmt.Sprintf("e%d", i), Value: domain.Event{"type": "text", "text": "original"}}
+			items[i] = batch{ThreadID: "session", At: at, Changes: []change{{Kind: "events", Events: []Event{
+				{ID: events[i].ID, Value: domain.Event{"type": "text", "text": "updated"}},
+			}}}}
+		}
+		for _, op := range []string{"append", "replace"} {
+			b.Run(fmt.Sprintf("%s/%d", op, n), func(b *testing.B) {
+				base := runningEventHistory()
+				if op == "replace" {
+					if err := base.applyChange(batch{At: at}, change{Kind: "events", Events: events}); err != nil {
+						b.Fatal(err)
+					}
+				}
+				tx := &Tx{history: map[string]historyThread{}}
+				b.ReportAllocs()
+				for b.Loop() {
+					tx.history["session"] = base
+					for _, item := range items {
+						if err := tx.apply(item); err != nil {
+							b.Fatal(err)
+						}
+					}
+					got := tx.history["session"].thread.Turns[0].Events
+					if len(got) != n || got[n-1]["text"] != "updated" {
+						b.Fatal("incomplete event history")
+					}
+				}
+			})
+		}
+	}
+}
+
 func BenchmarkHistoryReplayEvents(b *testing.B) {
 	s, err := Open(b.TempDir())
 	if err != nil {
