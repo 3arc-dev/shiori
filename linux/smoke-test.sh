@@ -322,9 +322,9 @@ for n in {3..8}; do
 done
 launch "$link"
 recall_first() {
-    # The window may be mapped before its session is ready. Target the
-    # editor explicitly and clear the selection left by has_input.
-    key Escape i End Up
+    # Let the session focus its editor on load. A literal i racing startup
+    # would create a draft and disable history. End clears has_input's selection.
+    key End Up
     has_input 'first prompt'
 }
 wait_for recall_first
