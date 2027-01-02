@@ -62,7 +62,7 @@ prompt.send cmd+return
 
 Use one action per line. Lines starting with `#` are comments. Combine `cmd`, `ctrl`, `opt` and `shift` with a letter, digit, punctuation mark or a named key (`return`, `tab`, `esc`, `space`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`). Use explicit `shift` for uppercase letters. Separate alternatives with spaces except for app and dialog commands, which accept one key. A missing action or `none` disables the binding. **Restore Defaults** replaces the draft. Save to apply it.
 
-The part before the dot identifies the context. Pane-specific bindings take priority over session keys. Saved session bindings now work directly. Old `app.prefix` lines are ignored. Press the key for `messages.topTwice` twice. Completion and rewind bindings take priority while their lists are open. System text editing, input methods and macOS shortcuts can take precedence.
+The part before the dot identifies the context. Pane-specific bindings take priority over session keys. Saved session bindings now work directly. Old `app.prefix` lines are removed. The former Space search shortcut moves to / unless another session action already uses it. Press the key for `messages.topTwice` twice. Completion and rewind bindings take priority while their lists are open. System text editing, input methods and macOS shortcuts can take precedence.
 
 | Keys | Action |
 | --- | --- |

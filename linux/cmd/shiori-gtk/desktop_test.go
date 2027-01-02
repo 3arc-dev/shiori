@@ -884,7 +884,7 @@ func TestKeyboardBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err = parseKeymap(loadPrefs().keySource())
-	if err != nil || m.label("app.prefix") != "" || m.action("app", gdk.KEY_space, gdk.ControlMask) != "" || m.label("session.search") != "space" ||
+	if err != nil || m.label("app.prefix") != "" || m.action("app", gdk.KEY_space, gdk.ControlMask) != "" || m.label("session.search") != "/" || m.action("session", gdk.KEY_space, 0) != "" ||
 		m.action("prompt", gdk.KEY_Return, gdk.ControlMask) != "send" || m.action("prompt", gdk.KEY_Return, 0) != "" || m.action("messages", 'k', gdk.ControlMask) != "up" || m.label("sidebar.up") != "" {
 		t.Fatal(err)
 	}

@@ -136,10 +136,39 @@ type keymap struct {
 var bindings keymap
 
 func (p preferences) keySource() string {
-	if p.Keyboard != nil {
-		return *p.Keyboard
+	if p.Keyboard == nil {
+		return defaultBindings
 	}
-	return defaultBindings
+	source := *p.Keyboard
+	// Keep Space available to focused controls when upgrading the old search chord.
+	if !strings.Contains(source, "app.prefix") {
+		return source
+	}
+	lines := strings.Split(source, "\n")
+	prefix, search, slashTaken := -1, -1, false
+	for i, line := range lines {
+		words := strings.Fields(line)
+		if len(words) == 0 {
+			continue
+		}
+		if words[0] == "app.prefix" {
+			prefix = i
+		}
+		if strings.HasPrefix(words[0], "session.") && slices.Contains(words[1:], "/") {
+			slashTaken = true
+		}
+		if words[0] == "session.search" && len(words) == 2 && strings.EqualFold(words[1], "space") {
+			search = i
+		}
+	}
+	if prefix < 0 {
+		return source
+	}
+	if search >= 0 && !slashTaken {
+		lines[search] = "session.search /"
+	}
+	lines[prefix] = ""
+	return strings.Join(lines, "\n")
 }
 
 func stroke(key uint, mods gdk.ModifierType) keyStroke {

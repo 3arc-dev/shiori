@@ -146,8 +146,28 @@ package struct Keymap {
         package var errorDescription: String? { message }
     }
 
+    // The old search chord ended in Space, which also activates focused controls.
+    package static func upgraded(_ source: String) -> String {
+        guard source.contains("app.prefix") else { return source }
+        var lines = source.components(separatedBy: "\n")
+        var prefix: Int?
+        var slashTaken = false
+        var search: Int?
+        for (index, line) in lines.enumerated() {
+            let words = line.split(whereSeparator: \.isWhitespace)
+            guard let name = words.first else { continue }
+            if name == "app.prefix" { prefix = index }
+            if name.hasPrefix("session."), words.dropFirst().contains("/") { slashTaken = true }
+            if name == "session.search", words.count == 2, words[1].lowercased() == "space" { search = index }
+        }
+        guard let prefix else { return source }
+        if let search, !slashTaken { lines[search] = "session.search /" }
+        lines[prefix] = ""
+        return lines.joined(separator: "\n")
+    }
+
     package init(_ source: String) throws {
-        for (index, line) in source.components(separatedBy: "\n").enumerated() {
+        for (index, line) in Self.upgraded(source).components(separatedBy: "\n").enumerated() {
             let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
             guard let action = words.first, !action.hasPrefix("#") else { continue }
             func invalid(_ reason: String) -> Invalid { Invalid(message: "Line \(index + 1) — \(reason)") }

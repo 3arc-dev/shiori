@@ -60,6 +60,16 @@ final class SessionShortcutTests: XCTestCase {
         XCTAssertEqual(keys.handle(try key("n", 45, 7), map: custom, scope: .messages), .pass)
     }
 
+    func testLegacySearchLeavesSpaceForActivity() throws {
+        let source = "session.search space\nactivity.toggle space return"
+        let legacy = try Keymap("app.prefix ctrl+b\n" + source)
+        XCTAssertNil(legacy.action("session", KeyStroke(.space, [])))
+        XCTAssertEqual(legacy.action("activity", KeyStroke(.space, [])), "toggle")
+        XCTAssertEqual(legacy.action("session", KeyStroke("/", [])), "search")
+        XCTAssertEqual(try Keymap(source).label("session.search"), "space")
+        XCTAssertEqual(try Keymap("app.prefix ctrl+b\n" + source + "\nsession.pin /").label("session.pin"), "/")
+    }
+
     func testPaneNavigationDefaults() throws {
         let map = try Keymap(Keymap.defaults)
         XCTAssertTrue(map.traversesSidebar)

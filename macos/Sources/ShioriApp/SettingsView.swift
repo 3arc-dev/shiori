@@ -293,7 +293,7 @@ struct SettingsView: View {
             languageRawDraft = languageRaw
             fontFamilyDraft = NSFontManager.shared.availableFontFamilies.contains(fontFamily) ? fontFamily : ""
             fontSizeDraft = fontSize
-            bindingsDraft = bindings
+            bindingsDraft = Keymap.upgraded(bindings)
             notifyPermissionDraft = notifyPermission
             notifyCompletionDraft = notifyCompletion
             draftNotificationPreference = notifyDraft
