@@ -145,6 +145,9 @@ private actor ThreadSummaryTransport: TestRPCTransport {
     }
 
     func call(method: String, params: Data) async throws -> Data {
+        if method == "threads.saveDraft" {
+            return Data(#"{"id":"t","draftGeneration":1}"#.utf8)
+        }
         var thread: [String: Any] = [
             "id": "t", "title": "T", "provider": "codex", "status": status,
             "updatedAt": "now", "finishedTurnCount": finishedTurnCount,
@@ -913,6 +916,28 @@ final class SharedTransportTests: XCTestCase {
         XCTAssertEqual(store.draftPrompt, "new draft")
         XCTAssertEqual(store.selectedThread?.turns.count, 6)
         XCTAssertEqual(store.selectedThread?.hasEarlierTurns, true)
+    }
+
+    @MainActor
+    func testDraftSavePreservesVisibleHistory() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        await transport.update(finishedTurnCount: 11)
+        await store.refreshList()
+        try await select("t", in: store)
+        store.draftPrompt = "Follow up"
+        store.scheduleDraftSave()
+        let saved = await store.flushPendingSave()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(store.selectedThread?.turns.map(\.id), (5..<11).map(String.init))
+
+        store.draftPrompt += " again"
+        store.scheduleDraftSave()
+        await store.loadEarlierTurns()
+        let savedAgain = await store.flushPendingSave()
+        XCTAssertTrue(savedAgain)
+        XCTAssertEqual(store.selectedThread?.turns.map(\.id), (0..<11).map(String.init))
     }
 
     @MainActor

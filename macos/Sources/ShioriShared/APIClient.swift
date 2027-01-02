@@ -364,7 +364,7 @@ public actor APIClient {
 
     public func saveDraft(
         id: String, draft: DraftPayload, cwd: String?, expectedDraftGeneration: UInt64? = nil,
-        fallback: ThreadItem? = nil, refresh: Bool = true
+        fallback: ThreadItem? = nil, refresh: Bool = true, turnLimit: Int? = nil
     ) async throws -> ThreadItem {
         var params: [String: Any] = ["id": id, "draft": Self.draftParameters(draft)]
         if let cwd {
@@ -373,7 +373,7 @@ public actor APIClient {
         if let expectedDraftGeneration { params["expectedDraftGeneration"] = expectedDraftGeneration }
         let res: MutationResult = try await callDecode(method: "threads.saveDraft", params: params)
         if var saved = fallback, let generation = res.draftGeneration {
-            if refresh, let latest = try? await getThread(id: res.id) {
+            if refresh, let latest = try? await getThread(id: res.id, turnLimit: turnLimit) {
                 saved = latest
             } else {
                 saved.draft = draft
@@ -381,7 +381,7 @@ public actor APIClient {
             saved.draftGeneration = generation
             return saved
         }
-        var thread = try await getThread(id: res.id)
+        var thread = try await getThread(id: res.id, turnLimit: turnLimit)
         if let generation = res.draftGeneration { thread.draftGeneration = generation }
         return thread
     }
