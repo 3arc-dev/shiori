@@ -31,6 +31,8 @@ Use a full session ID or a unique short ID where a command accepts a session ref
 | [`watch`](#watch-local-session-events) | Wait for local approvals or turn outcomes and print one JSON object. |
 | `retention-preview` | Preview [physical history retention](history-retention.md) on this owner, including dates and blockers, without running cleanup. |
 | `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]` | List sessions. Use `--waiting` for local sessions awaiting approval. Archived sessions require `--archived`. |
+| `archive --project NAME_OR_ID` | Archive local sessions matching the project, then unregister it. Use `projects remove` to keep sessions active. |
+| `archive --cwd DIR` | Archive local sessions in that exact directory. Subdirectories and project registrations are unchanged. |
 | `show ID [--since TIME] [--last\|--all\|--json [--with-tool-logs]]` | Show the last reply, all replies, or the session JSON. Use `show ID --waiting --json` for pending approvals only. Passing a turn ID identifies its owning session. |
 | `rename ID [--json] "title"` | Rename a session. The title can be up to 80 characters. |
 | [`stop-stale ID TURN_ID [--confirm-worker-gone]`](#stuck-approvals) | End a local approval wait after its worker exits. |
@@ -235,7 +237,7 @@ A sequence gap waits for the original. If a namespace stops, use `shiori doctor`
 
 Update **every history reader**, including daemons and CLIs, and update the desktop and iPhone apps. Verify your backups. After the first shared handoff event, older readers cannot replay the history. On either desktop, confirm the one-time warning when choosing **Allow**. On Linux, you can also manage handoff writes under **Device Sharing → Share This Computer → Project access and handoff settings**. You can also run `shiori remote handoff-writes enable --all-readers-updated`. Disabling writes later preserves previous links. See the [rollout requirements](multi-machine.md#3-handoff-and-resume).
 
-Open the source session and select a different machine in the header, or choose **Handoff** on Mac or **Hand off to another machine** on Linux. Select a destination project, review the preview, create the draft, then send it. You can also use the following commands. Replace the uppercase values with the full machine and session IDs from the source, the project ID on the target, then the fields returned by the previous step. Both computers need a running daemon. The target needs Execute or Full access for the sending device, with the chosen project allowed.
+Open the source session and select a different machine in the header, or choose **Session Actions (…) → Hand Off** on Mac or **Hand off to another machine** on Linux. Select a destination project, review the preview, create the draft, then send it. You can also use the following commands. Replace the uppercase values with the full machine and session IDs from the source, the project ID on the target, then the fields returned by the previous step. Both computers need a running daemon. The target needs Execute or Full access for the sending device, with the chosen project allowed.
 
 ```sh
 printf '%s\n' 'Review the remaining tests.' | shiori remote handoff lab preview OWNER_ID SESSION_ID PROJECT_ID codex sandbox_read_only 3

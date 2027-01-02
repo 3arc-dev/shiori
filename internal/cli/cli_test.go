@@ -731,3 +731,85 @@ func TestViewFilters(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveGroup(t *testing.T) {
+	root, cwd := t.TempDir(), t.TempDir()
+	t.Setenv("SHIORI_STATE_DIR", root)
+	store, err := state.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := store.SaveProject("", domain.Project{Name: "demo", Cwd: cwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(cwd, "child")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	draft := func(dir string, running bool) string {
+		t.Helper()
+		var id string
+		if err := store.Update(func(tx *state.Tx) error {
+			now := time.Now()
+			thread, gen, err := tx.SaveDraft(state.DraftInput{
+				Cwd: dir, Draft: domain.Draft{Provider: "codex", Prompt: "test"},
+			}, now)
+			id = thread.ID
+			if err == nil && running {
+				_, err = tx.StartCLI(id, gen, runner.Identity{PID: 2, PGID: 2, StartedAt: "fixture"}, now)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	archive := func(args ...string) error {
+		return Run(t.Context(), append([]string{"archive"}, args...), nil, io.Discard, io.Discard)
+	}
+	check := func(id string, archived, running bool) {
+		t.Helper()
+		if err := store.Read(func(tx *state.Tx) error {
+			thread, err := tx.Get(id, nil)
+			if err == nil && ((domain.StringValue(thread.ArchivedAt) != nil) != archived || thread.Running() != running) {
+				t.Errorf("%s: status=%s archivedAt=%s", id, thread.Status, thread.ArchivedAt)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second, nested := draft(cwd, false), draft(cwd, false), draft(child, false)
+	if archive("--project", project.Name, "--cwd", cwd) == nil || archive("--cwd=") == nil || archive() == nil {
+		t.Fatal("expected exactly one nonempty selector")
+	}
+	if err := archive("--cwd", cwd); err != nil {
+		t.Fatal(err)
+	}
+	check(first, true, false)
+	check(second, true, false)
+	check(nested, false, false)
+	third := draft(cwd, false)
+	if err := archive("--project", project.Name); err != nil {
+		t.Fatal(err)
+	}
+	check(third, true, false)
+	if projects, err := store.Projects(); err != nil || len(projects) != 0 {
+		t.Fatalf("projects after archive: %v, %v", projects, err)
+	}
+
+	project, err = store.SaveProject("", domain.Project{Name: "child", Cwd: child})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, idle := draft(child, true), draft(child, false)
+	if err := archive("--project", project.ID); err == nil || !strings.Contains(err.Error(), active) {
+		t.Fatalf("expected running session error, got %v", err)
+	}
+	check(idle, false, false)
+	check(active, false, true)
+	if projects, err := store.Projects(); err != nil || len(projects) != 1 {
+		t.Fatalf("projects after failed archive: %v, %v", projects, err)
+	}
+}

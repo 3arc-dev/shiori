@@ -818,6 +818,43 @@ final class AppStore: ObservableObject, Identifiable {
         catch { await mutationFailure(client, error, action: japanese ? "実行を停止" : "stop the run") }
     }
 
+    struct ArchiveGroup {
+        let source: ThreadItem
+        let ids: [String]
+        var name: String { source.project?.name ?? source.cwd }
+    }
+
+    func archiveGroup(for source: ThreadItem) -> ArchiveGroup? {
+        let matches = threads.filter { thread in
+            guard !thread.readOnly, !thread.isArchived else { return false }
+            if let project = source.project { return thread.project?.id == project.id }
+            return !source.cwd.isEmpty && thread.normalizedCwd == source.normalizedCwd
+        }
+        guard matches.contains(where: { $0.id == source.id }),
+              matches.allSatisfy({ !$0.status.isActive && $0.rewindTurnId == nil
+                  && !autosavingIDs.contains($0.id) && localDrafts[$0.id]?.dirty != true }) else { return nil }
+        return ArchiveGroup(source: source, ids: matches.map(\.id).sorted())
+    }
+
+    func archive(_ group: ArchiveGroup) async {
+        guard let client, !busy, connection == .online, selectedID == nil else { return }
+        guard archiveGroup(for: group.source)?.ids == group.ids else {
+            message = UIString.archiveGroupBusy.text(language)
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            for id in group.ids {
+                guard self.client === client else { return }
+                try await client.requestThreadArchive(id: id)
+            }
+            await afterMutation(client, japanese ? "セッションをアーカイブしました。" : "Sessions archived.")
+        } catch {
+            await mutationFailure(client, error, action: japanese ? "セッションをアーカイブ" : "archive sessions")
+        }
+    }
+
     func archive(id: String) async {
         guard let client, !busy, connection == .online, selectedID == id,
               let thread = details?.thread, thread.id == id, details?.executionBlock != "scope",

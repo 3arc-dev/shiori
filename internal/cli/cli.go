@@ -55,6 +55,8 @@ shiori watch [--since CURSOR] [--timeout 50s] [--types TYPES] [--project NAME_OR
 shiori wait <ID> [--timeout SECONDS] [--return-on-permission] [--json]
 shiori retention-preview
 shiori list [--project NAME|ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]
+shiori archive --project NAME|ID
+shiori archive --cwd DIR
 shiori show <ID> --waiting --json
 shiori show <ID> [--since TIME] [--last | --all | --json [--with-tool-logs]]
 shiori rename <ID> [--json] "new title"
@@ -166,6 +168,10 @@ Example: shiori show '#ab' --waiting --json`,
 		"list": `List active sessions. Select archived sessions with --archived or pending approvals with --waiting.
 Filter by project, directory or time and cap the row count with --limit.
 Example: shiori list --waiting --json`,
+		"archive": `Archive all matching local sessions. Skip read-only and already archived sessions.
+--project also unregisters the project after archiving. --cwd matches the exact directory only.
+If any matching session is running or waiting for approval, nothing changes.
+Example: shiori archive --cwd .`,
 		"answer": `Answer one pending approval. Get the current request and option IDs with show ID --waiting --json.
 Recheck the request before retrying a lost response.
 Example: shiori answer '#ab' req-1 allow_once`,
@@ -281,7 +287,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return Run(ctx, args[1:], in, out, stderr)
 	case "stop-stale":
 		return c.stopStale(args[1:])
-	case "suggest", "settings", "config", "draft", "run", "projects", "show", "list", "watch", "wait", "handoff", "answer", "rename", "subsession":
+	case "suggest", "settings", "config", "draft", "run", "projects", "show", "list", "archive", "watch", "wait", "handoff", "answer", "rename", "subsession":
 	default:
 		return fmt.Errorf("unknown subcommand: %s", args[0])
 	}
@@ -309,6 +315,8 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return c.subsession(args[1:])
 	case "answer":
 		return c.answerPermission(args[1:])
+	case "archive":
+		return c.archive(args[1:])
 	case "rename":
 		return c.rename(args[1:])
 	case "projects":

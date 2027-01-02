@@ -419,7 +419,6 @@ public enum UIString: String, CaseIterable, Sendable {
     case resizePreview
     case previewWidth
     case openAction
-    case dismissBanner
     case dismissNotification
     case checkStatus
     case dismissCoreWarning
@@ -556,9 +555,15 @@ public enum UIString: String, CaseIterable, Sendable {
     case subsessionCount
     case copySessionMenu, copySessionNumber
     case archiveQuestion
+    case archiveGroupMenu
+    case removeGroupMenu
+    case archiveGroupQuestion
+    case removeGroupQuestion
+    case archiveGroupInfo
+    case archiveGroupBusy
+    case removeGroupAction
     case archivePinnedInfo
     case archiveDeletes
-    case incomingDraft
     case coreNotice
     case daysRemaining
     case archivedWithExpiration
@@ -1324,7 +1329,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .resizePreview: "ドラッグしてプレビューの幅を変更"
             case .previewWidth: "プレビューの幅"
             case .openAction: "開く"
-            case .dismissBanner: "バナーを閉じる"
             case .dismissNotification: "通知を閉じる"
             case .checkStatus: "状態を確認"
             case .dismissCoreWarning: "core の警告を閉じる"
@@ -1462,9 +1466,15 @@ public enum UIString: String, CaseIterable, Sendable {
             case .copySessionNumber: "セッション番号をコピー"
             case .copySessionMenu: "セッション番号をコピー（%@）"
             case .archiveQuestion: "「%@」をアーカイブしますか？"
+            case .archiveGroupMenu: "セッションを一括アーカイブ…"
+            case .removeGroupMenu: "一括アーカイブして登録解除…"
+            case .archiveGroupQuestion: "「%@」のセッションをアーカイブしますか？"
+            case .removeGroupQuestion: "「%@」のセッションをアーカイブして登録を解除しますか？"
+            case .archiveGroupInfo: "ピン留めを含む %lld 件をアーカイブします。他のマシンのセッションは対象外です。フォルダとファイルは残ります。"
+            case .archiveGroupBusy: "対象が変わったか、処理中のセッションがあります。一覧を確認してからやり直してください。"
+            case .removeGroupAction: "アーカイブして登録解除"
             case .archivePinnedInfo: "アーカイブするとピン留めも解除されます。"
             case .archiveDeletes: "アーカイブ（%@ 日後に削除）"
-            case .incomingDraft: "新しい下書きを受信: %@（%@）"
             case .coreNotice: "Core: %@"
             case .daysRemaining: " · あと %lld 日で削除"
             case .archivedWithExpiration: "アーカイブ済み%@"
@@ -2194,7 +2204,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .resizePreview: "Drag to resize the preview"
             case .previewWidth: "Preview width"
             case .openAction: "Open"
-            case .dismissBanner: "Dismiss banner"
             case .dismissNotification: "Dismiss notification"
             case .checkStatus: "Check Status"
             case .dismissCoreWarning: "Dismiss core warning"
@@ -2332,9 +2341,15 @@ public enum UIString: String, CaseIterable, Sendable {
             case .copySessionNumber: "Copy Session Number"
             case .copySessionMenu: "Copy Session Number (%@)"
             case .archiveQuestion: "Archive “%@”?"
+            case .archiveGroupMenu: "Archive All Sessions…"
+            case .removeGroupMenu: "Archive All Sessions and Unregister…"
+            case .archiveGroupQuestion: "Archive sessions in “%@”?"
+            case .removeGroupQuestion: "Archive sessions and unregister “%@”?"
+            case .archiveGroupInfo: "This will archive %lld sessions, including pinned sessions. Other computers’ sessions and local files are unaffected."
+            case .archiveGroupBusy: "The group changed or a session is busy. Check the list and try again."
+            case .removeGroupAction: "Archive and Unregister"
             case .archivePinnedInfo: "Archiving this session will also unpin it."
             case .archiveDeletes: "Archive (deletes after %@ days)"
-            case .incomingDraft: "New draft received: %@ (%@)"
             case .coreNotice: "Core: %@"
             case .daysRemaining: " · Deletes in %lld days"
             case .archivedWithExpiration: "Archived%@"

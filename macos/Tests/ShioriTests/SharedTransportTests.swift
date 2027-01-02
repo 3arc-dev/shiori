@@ -145,6 +145,9 @@ private actor ThreadSummaryTransport: TestRPCTransport {
     }
 
     func call(method: String, params: Data) async throws -> Data {
+        if method == "threads.saveDraft" {
+            return Data(#"{"id":"t","draftGeneration":1}"#.utf8)
+        }
         var thread: [String: Any] = [
             "id": "t", "title": "T", "provider": "codex", "status": status,
             "updatedAt": "now", "finishedTurnCount": finishedTurnCount,
@@ -916,6 +919,28 @@ final class SharedTransportTests: XCTestCase {
     }
 
     @MainActor
+    func testDraftSavePreservesVisibleHistory() async throws {
+        let transport = ThreadSummaryTransport()
+        let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
+        defer { store.shutdown() }
+        await transport.update(finishedTurnCount: 11)
+        await store.refreshList()
+        try await select("t", in: store)
+        store.draftPrompt = "Follow up"
+        store.scheduleDraftSave()
+        let saved = await store.flushPendingSave()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(store.selectedThread?.turns.map(\.id), (5..<11).map(String.init))
+
+        store.draftPrompt += " again"
+        store.scheduleDraftSave()
+        await store.loadEarlierTurns()
+        let savedAgain = await store.flushPendingSave()
+        XCTAssertTrue(savedAgain)
+        XCTAssertEqual(store.selectedThread?.turns.map(\.id), (0..<11).map(String.init))
+    }
+
+    @MainActor
     func testRecentTurnsExpandAndIdleDetailsRefreshOnlyOnChange() async throws {
         let transport = ThreadSummaryTransport()
         let store = AppStore(defaults: UserDefaults(suiteName: UUID().uuidString)!, api: APIClient(transport: transport))
@@ -1042,12 +1067,11 @@ final class SharedTransportTests: XCTestCase {
         await transport.setDraftVisible(true)
         await store.refreshList()
         XCTAssertEqual(store.selectedThreadId, "other")
-        XCTAssertEqual(store.incomingDraftBanner?.id, "t")
+        XCTAssertTrue(store.threads.contains { $0.id == "t" })
 
         store.openIncomingDraft(threadId: "t")
         for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(store.selectedThread?.id, "t")
-        XCTAssertNil(store.incomingDraftBanner)
     }
 
     @MainActor
@@ -1089,7 +1113,6 @@ final class SharedTransportTests: XCTestCase {
         await store.refreshList()
         XCTAssertEqual(store.draftPrompt, "local edit")
         XCTAssertEqual(store.selectedThread?.draftGeneration, 3)
-        XCTAssertNil(store.incomingDraftBanner)
     }
 
     @MainActor
@@ -1132,7 +1155,6 @@ final class SharedTransportTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(store.selectedThreadId, "other")
         XCTAssertEqual(store.focusPromptTrigger, focus)
-        XCTAssertNil(store.incomingDraftBanner)
         store.selectThread("t", focusPrompt: false)
         for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
         store.draftPrompt = "sending local"
@@ -1141,7 +1163,6 @@ final class SharedTransportTests: XCTestCase {
         await store.refreshList()
         XCTAssertEqual(store.draftPrompt, "sending local")
         XCTAssertEqual(store.selectedThread?.draftGeneration, 3)
-        XCTAssertNil(store.incomingDraftBanner)
     }
 
     @MainActor

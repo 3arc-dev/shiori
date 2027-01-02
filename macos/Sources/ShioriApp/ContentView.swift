@@ -722,6 +722,9 @@ struct ContentView: View {
         switch store.pendingConfirmation {
         case .archiveThread(let thread):
             return String(format: UIString.archiveQuestion.text(language), thread.title)
+        case .archiveGroup(let cwd, let project, _):
+            let key: UIString = project == nil ? .archiveGroupQuestion : .removeGroupQuestion
+            return String(format: key.text(language), project?.name ?? cwd)
         case .deleteThread(let thread):
             return String(format: UIString.deleteThreadQuestion.text(language), thread.title)
         case .deleteProject(let project):
@@ -736,6 +739,8 @@ struct ContentView: View {
     private var confirmationButtonLabel: String {
         switch store.pendingConfirmation {
         case .archiveThread: return UIString.archive.text(language)
+        case .archiveGroup(_, let project, _):
+            return (project == nil ? UIString.archive : .removeGroupAction).text(language)
         case .deleteThread: return UIString.deleteThread.text(language)
         case .deleteProject: return UIString.unregister.text(language)
         case .switchProvider: return UIString.switchProvider.text(language)
@@ -748,6 +753,9 @@ struct ContentView: View {
         case .archiveThread(let thread):
             if store.pinnedThreadIds.contains(thread.id) { return UIString.archivePinnedInfo.text(language) }
             return String(format: UIString.archiveRetention.text(language), ThreadItem.archiveRetentionDays().formatted())
+        case .archiveGroup(_, _, let ids):
+            return String(format: UIString.archiveGroupInfo.text(language), Int64(ids.count)) + "\n"
+                + String(format: UIString.archiveRetention.text(language), ThreadItem.archiveRetentionDays().formatted())
         case .deleteThread:
             return UIString.deleteThreadInfo.text(language)
         case .deleteProject:
@@ -1220,6 +1228,12 @@ struct ContentView: View {
                         projectSheet = ProjectSheetTarget(existing: nil, initialCwd: group.cwd)
                     }
                 }
+                if group.threads.contains(where: { !$0.readOnly }) {
+                    Divider()
+                    Button((group.project == nil ? UIString.archiveGroupMenu : .removeGroupMenu).text(language), role: .destructive) {
+                        store.requestArchiveGroup(group)
+                    }
+                }
             }
 
             if let list {
@@ -1640,34 +1654,6 @@ struct ContentView: View {
     @ViewBuilder
     private func detailView(compactEditor: Bool) -> some View {
         VStack(spacing: 0) {
-            if let incoming = store.incomingDraftBanner {
-                HStack(spacing: 10) {
-                    Image(systemName: "tray.and.arrow.down.fill")
-                        .foregroundStyle(Color.accentColor)
-                    Text(String(format: UIString.incomingDraft.text(language), incoming.title, incoming.provider.displayName))
-                        .shioriFont(.callout, weight: .medium)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer()
-                    Button(UIString.openAction.text(language)) {
-                        store.openIncomingDraft(threadId: incoming.id)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    Button {
-                        store.dismissIncomingDraftBanner()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .shioriFont(.caption)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(UIString.dismissBanner.text(language))
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.accentColor.opacity(0.12))
-                Divider()
-            }
             if let notice = store.handoffNotice {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.triangle.2.circlepath")
@@ -2295,6 +2281,7 @@ struct ContentView: View {
     private func threadHeader(_ thread: ThreadItem) -> some View {
         let listed = store.threads.first { $0.id == thread.id && $0.ownerMachineId == thread.ownerMachineId }
         let sessionNumber = (listed ?? thread).sidebarSessionID
+        let showHandoff = canHandoff(thread)
         let copiedShortId = (copiedHeaderShortId == thread.id)
 
         return HStack(alignment: .top, spacing: 14) {
@@ -2376,39 +2363,40 @@ struct ContentView: View {
                 }
 
                 SessionLocation(store: store, thread: thread, ownerName: listed?.ownerDisplayName, language: language,
-                                canHandoff: canHandoff(thread))
+                                canHandoff: showHandoff)
                 .shioriFont(.caption)
                 .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if canHandoff(thread) {
-                Button {
-                    store.presentHandoff(thread, preferredMode: nil)
-                } label: {
-                    Label(UIString.handOff.text(language), systemImage: "arrow.triangle.branch")
-                }
-                .help(UIString.handoffHelp.text(language))
-                .disabled(store.isSending)
-            }
-
-            if !thread.readOnly {
+            if !thread.readOnly || showHandoff {
                 Menu {
-                    forkMenuButton(thread)
-                    Button(UIString.renameEllipsis.text(language)) {
-                        presentRename(thread)
+                    if showHandoff {
+                        Button {
+                            store.presentHandoff(thread, preferredMode: nil)
+                        } label: {
+                            Label(UIString.handOff.text(language), systemImage: "arrow.right.circle")
+                        }
+                        .help(UIString.handoffHelp.text(language))
+                        .disabled(store.isSending)
                     }
-                    .disabled(!canPresentRename)
-                    Divider()
-                    if thread.isArchived {
-                        Button(UIString.deleteThreadEllipsis.text(language), role: .destructive) {
-                            store.requestDeleteThread(thread)
+                    if !thread.readOnly {
+                        forkMenuButton(thread)
+                        Button(UIString.renameEllipsis.text(language)) {
+                            presentRename(thread)
                         }
-                    } else {
-                        Button(UIString.archiveTitle.text(language)) {
-                            store.archiveThread(thread)
+                        .disabled(!canPresentRename)
+                        Divider()
+                        if thread.isArchived {
+                            Button(UIString.deleteThreadEllipsis.text(language), role: .destructive) {
+                                store.requestDeleteThread(thread)
+                            }
+                        } else {
+                            Button(UIString.archiveTitle.text(language)) {
+                                store.archiveThread(thread)
+                            }
+                            .disabled(!store.canArchive(thread) || store.isSending)
                         }
-                        .disabled(!store.canArchive(thread) || store.isSending)
                     }
                 } label: {
                     Label(UIString.threadActions.text(language), systemImage: "ellipsis.circle")
