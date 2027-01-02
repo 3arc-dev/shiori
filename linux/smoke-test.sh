@@ -322,9 +322,9 @@ for n in {3..8}; do
 done
 launch "$link"
 recall_first() {
-    # Focus the editor on each retry, even if the window opened before the
-    # session loaded. Tab cannot insert a literal i. End clears the selection.
-    key Escape Tab End Up
+    # Open search again from search itself so Escape targets the prompt
+    # regardless of startup focus. End clears the selection left by has_input.
+    key ctrl+f ctrl+f Escape End Up
     has_input 'first prompt'
 }
 wait_for recall_first
