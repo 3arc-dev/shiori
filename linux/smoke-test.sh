@@ -322,9 +322,9 @@ for n in {3..8}; do
 done
 launch "$link"
 recall_first() {
-    # Let the session focus its editor on load. A literal i racing startup
-    # would create a draft and disable history. End clears has_input's selection.
-    key End Up
+    # Focus the editor on each retry, even if the window opened before the
+    # session loaded. Tab cannot insert a literal i. End clears the selection.
+    key Escape Tab End Up
     has_input 'first prompt'
 }
 wait_for recall_first
