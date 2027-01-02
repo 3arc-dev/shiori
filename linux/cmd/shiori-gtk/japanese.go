@@ -115,6 +115,7 @@ var japaneseUI = map[string]string{
 	"Previous session":                      "前のセッション",
 	"Create project":                        "プロジェクトを作成",
 	"New line":                              "改行",
+	"Focus prompt":                          "入力欄にフォーカス",
 	"Focus messages":                        "会話にフォーカス",
 	"Focus session list":                    "セッション一覧にフォーカス",
 	"Missing key":                           "キーを指定してください",
@@ -126,7 +127,7 @@ var japaneseUI = map[string]string{
 	"%s is already assigned to %s":          "%s はすでに %s に割り当てられています",
 	"Line %d (%s) — %s":                     "%d 行目（%s）— %s",
 	"Using default shortcuts. ":             "初期設定のショートカットを使用します。",
-	"One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Session actions follow the prefix.": "1行に1つの操作を指定します。ctrl、alt、super、shift とキーを組み合わせられます。複数の候補はスペースで区切り、無効にする場合は none を指定します。session の操作はプレフィックスの後に押します。",
+	"One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Configure sessions, session_messages and prompt_field independently.": "1行に1つの操作を指定します。ctrl、alt、super、shift とキーを組み合わせられます。複数の候補はスペースで区切り、無効にする場合は none を指定します。セッション一覧（sessions）、メッセージ（session_messages）、入力欄（prompt_field）は個別に設定できます。",
 
 	"Draft":                             "下書き",
 	"Idle":                              "待機中",
@@ -317,8 +318,6 @@ var japaneseUI = map[string]string{
 	"Added to run":                            "実行中に追加",
 	"Additional directories  ·  one per line": "追加ディレクトリ（1行に1件）",
 
-	"After the prefix, press Space to search, N for a new session, Shift+N for a project, B or F for navigation, or U for the next unread session.": "プレフィックスを離してから、Space で検索、N で新規セッション、Shift+N で新規プロジェクト、B / F で前後に移動、U で次の未読セッションに移動します。",
-
 	"All projects":                 "すべてのプロジェクト",
 	"Allow":                        "許可",
 	"Allow exact commands":         "コマンドの完全一致で許可",
@@ -353,6 +352,7 @@ var japaneseUI = map[string]string{
 	"Approve pairing?":            "ペアリングを承認しますか？",
 	"Approve…":                    "承認…",
 	"Archive":                     "アーカイブ",
+	"Archive session?":            "セッションをアーカイブしますか？",
 	"Archive pinned session?":     "ピン留めしたセッションをアーカイブしますか？",
 	"Archived session":            "アーカイブ済みのセッション",
 	"Archiving this session also removes its pin.": "このセッションをアーカイブすると、ピン留めも解除されます。",
@@ -488,8 +488,6 @@ var japaneseUI = map[string]string{
 	"Create project  ·  Ctrl+Shift+N":         "新規プロジェクト  ·  Ctrl+Shift+N",
 	"Credential configured for this endpoint": "この送信先の認証情報は設定済みです",
 	"Credential updated.":                     "認証情報を更新しました。",
-
-	"Ctrl+Q quits Shiori unless you choose it as the session prefix.": "Ctrl+Q は終了のショートカットです。セッションのプレフィックスに Ctrl+Q を選ぶと、プレフィックスとして使えます。",
 
 	"Custom HTTPS":      "カスタム HTTPS",
 	"Dark":              "ダーク",
@@ -945,7 +943,6 @@ var japaneseUI = map[string]string{
 	"Monthly":                               "月間",
 	"Session model":                         "セッションのモデル",
 	"Session permissions":                   "セッションの権限",
-	"Session prefix":                        "セッションのプレフィックス",
 	"Session provider":                      "セッションのプロバイダ",
 	"Session unavailable":                   "セッションを利用できません",
 	"Sessions on this computer":             "このコンピュータのセッション",

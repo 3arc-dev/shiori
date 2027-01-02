@@ -40,7 +40,7 @@ func (s *fontSize) UnmarshalJSON(data []byte) error {
 
 type displayPreferences struct {
 	NotifyPermission, NotifyCompletion, NotifyDraft bool
-	Prefix, Language, FontFamily                    string
+	Language, FontFamily                            string
 	FontSize                                        fontSize
 }
 
@@ -71,7 +71,7 @@ func loadPrefs() preferences {
 		Provider:         "codex",
 		themePreferences: themePreferences{Light: "dayfox", Dark: "nightfox"},
 		displayPreferences: displayPreferences{
-			Prefix: "b", FontSize: defaultFontSize,
+			FontSize:         defaultFontSize,
 			NotifyPermission: true, NotifyCompletion: true, NotifyDraft: true,
 		},
 	}

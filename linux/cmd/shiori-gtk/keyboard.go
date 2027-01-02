@@ -26,7 +26,6 @@ import (
 )
 
 const defaultBindings = `# One action per line. Use none to disable.
-app.prefix ctrl+b
 app.settings ctrl+,
 app.newSession ctrl+n
 app.newProject ctrl+shift+n
@@ -41,57 +40,68 @@ app.nextPrompt alt+down
 app.refresh ctrl+r
 app.quit ctrl+q
 
-# Second key after app.prefix
-session.sidebar s
-session.messages m
-session.search space
-session.newSession n
-session.newProject shift+n
-session.back b
-session.forward f
-session.nextUnread u
-
-sidebar.up up k
-sidebar.down down j
-sidebar.prompt i
-sidebar.open return
-sidebar.left h left
-sidebar.right l right
-sidebar.collapseAll shift+h
-sidebar.expandAll shift+l
-sidebar.messages tab
-sidebar.previousField shift+tab
-sidebar.topTwice g
-sidebar.bottom shift+g
-sidebar.halfUp ctrl+u
-sidebar.halfDown ctrl+d
-sidebar.search /
+sessions.search /
+sessions.newSession n
+sessions.newProject shift+n
+sessions.back b
+sessions.forward f
+sessions.nextUnread u
+sessions.rename r
+sessions.archive x
+sessions.copy y
+sessions.pin p
+sessions.shortcuts ?
+sessions.up up k
+sessions.down down j
+sessions.prompt i
+sessions.open return
+sessions.left h left
+sessions.right l right
+sessions.collapseAll shift+h
+sessions.expandAll shift+l
+sessions.messages tab
+sessions.previousField shift+tab
+sessions.topTwice g
+sessions.bottom shift+g
+sessions.halfUp ctrl+u
+sessions.halfDown ctrl+d
 search.clear esc
 search.up up
 search.down down
 search.open return
 
-messages.up k
-messages.down j
-messages.halfUp ctrl+u
-messages.halfDown ctrl+d
-messages.previousPrompt shift+k
-messages.nextPrompt shift+j
-messages.topTwice g
-messages.bottom shift+g
-messages.prompt i tab
-messages.settings none
-messages.sidebar h shift+tab
-messages.rewind esc
+session_messages.search /
+session_messages.newSession n
+session_messages.newProject shift+n
+session_messages.back b
+session_messages.forward f
+session_messages.nextUnread u
+session_messages.rename r
+session_messages.archive x
+session_messages.copy y
+session_messages.pin p
+session_messages.shortcuts ?
+session_messages.up k
+session_messages.down j
+session_messages.halfUp ctrl+u
+session_messages.halfDown ctrl+d
+session_messages.previousPrompt shift+k
+session_messages.nextPrompt shift+j
+session_messages.topTwice g
+session_messages.bottom shift+g
+session_messages.prompt i tab
+session_messages.settings none
+session_messages.sessionList esc h shift+tab
+session_messages.rewind shift+r
 activity.toggle space return
 
-prompt.send return
-prompt.newline shift+return
-prompt.messages esc
-prompt.previous up
-prompt.next down
-prompt.nextField tab
-prompt.previousField shift+tab
+prompt_field.send return
+prompt_field.newline shift+return
+prompt_field.messages esc
+prompt_field.previous up
+prompt_field.next down
+prompt_field.nextField tab
+prompt_field.previousField shift+tab
 
 completion.moveUp up
 completion.moveDown down
@@ -132,26 +142,134 @@ type keymap struct {
 var bindings keymap
 
 func (p preferences) keySource() string {
-	if p.Keyboard != nil {
-		return *p.Keyboard
-	}
-	prefix := strings.ToLower(p.Prefix)
-	if len(prefix) != 1 || prefix[0] < 'a' || prefix[0] > 'z' || prefix == "b" {
+	if p.Keyboard == nil {
 		return defaultBindings
 	}
-	// A legacy prefix already took precedence over a matching global shortcut.
-	lines := strings.Split(defaultBindings, "\n")
+	return migrateKeymap(*p.Keyboard)
+}
+
+func migrateKeymap(source string) string {
+	lines := strings.Split(source, "\n")
+	var prefix, spaceSearch, slashTaken, escTaken, rewindTaken bool
+	search, sidebarSearch, list, rewind := -1, -1, -1, -1
+	var shared []int
 	for i, line := range lines {
-		if strings.HasPrefix(line, "app.") && strings.HasSuffix(line, " ctrl+"+prefix) {
-			name, _, _ := strings.Cut(line, " ")
-			lines[i] = name + " none"
+		words := strings.Fields(line)
+		if len(words) < 2 || strings.HasPrefix(words[0], "#") {
+			continue
+		}
+		name, keys := words[0], strings.ToLower(strings.Join(words[1:], " "))
+		scope, action, _ := strings.Cut(name, ".")
+		switch scope {
+		case "session":
+			switch action {
+			case "sidebar", "messages":
+				lines[i] = ""
+				continue
+			case "search":
+				search = i
+				spaceSearch = keys == "space"
+			case "shortcuts":
+				if keys == "shift+/" {
+					lines[i] = "session.shortcuts ?"
+				}
+			}
+			shared = append(shared, i)
+			slashTaken = slashTaken || slices.Contains(words[1:], "/")
+		case "sidebar":
+			name = "sessions." + action
+			if action == "search" && keys == "/" {
+				sidebarSearch = i
+			}
+		case "messages":
+			if action == "sidebar" {
+				action = "sessionList"
+				if keys == "h shift+tab" {
+					list = i
+				}
+			}
+			name = "session_messages." + action
+			if action == "rewind" && keys == "esc" {
+				rewind = i
+			}
+		case "prompt":
+			name = "prompt_field." + action
+		case "app":
+			if action == "prefix" {
+				prefix = true
+				lines[i] = ""
+			}
+		}
+		if name != words[0] {
+			lines[i] = strings.Replace(line, words[0], name, 1)
+		}
+		if strings.HasPrefix(name, "session_messages.") && i != rewind {
+			for _, word := range words[1:] {
+				escTaken = escTaken || strings.EqualFold(word, "esc")
+				rewindTaken = rewindTaken || strings.EqualFold(word, "shift+r")
+			}
 		}
 	}
-	return strings.Replace(strings.Join(lines, "\n"), "app.prefix ctrl+b", "app.prefix ctrl+"+prefix, 1)
+	if search >= 0 {
+		if sidebarSearch >= 0 {
+			lines[sidebarSearch] = ""
+		}
+		if prefix && spaceSearch && !slashTaken {
+			lines[search] = "session.search /"
+		}
+	}
+	if rewind >= 0 && !rewindTaken {
+		lines[rewind] = "session_messages.rewind shift+r"
+	}
+	if list >= 0 && !escTaken && (rewind < 0 || !rewindTaken) {
+		lines[list] = "session_messages.sessionList esc h shift+tab"
+	}
+
+	// A local action overrides its inherited binding. Other local actions
+	// mask only the individual strokes they use in this pane.
+	if len(shared) > 0 {
+		copies := make(map[int][]string)
+		for _, scope := range []string{"sessions.", "session_messages."} {
+			local := map[string]bool{}
+			taken := map[keyStroke]bool{}
+			for _, line := range lines {
+				words := strings.Fields(line)
+				if len(words) < 2 || !strings.HasPrefix(words[0], scope) {
+					continue
+				}
+				local[words[0]] = true
+				for _, word := range words[1:] {
+					if key, ok := parseStroke(word); ok {
+						taken[key] = true
+					}
+				}
+			}
+			for _, i := range shared {
+				words := strings.Fields(lines[i])
+				name := scope + strings.TrimPrefix(words[0], "session.")
+				if local[name] {
+					continue
+				}
+				keys := slices.DeleteFunc(words[1:], func(word string) bool {
+					key, ok := parseStroke(word)
+					return ok && taken[key]
+				})
+				if len(keys) > 0 {
+					copies[i] = append(copies[i], name+" "+strings.Join(keys, " "))
+				}
+			}
+		}
+		for _, i := range shared {
+			lines[i] = strings.Join(copies[i], "\n")
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func stroke(key uint, mods gdk.ModifierType) keyStroke {
 	switch key {
+	case gdk.KEY_question:
+		key, mods = gdk.KEY_slash, mods|gdk.ShiftMask
 	case gdk.KEY_ISO_Left_Tab:
 		key, mods = gdk.KEY_Tab, mods|gdk.ShiftMask
 	case gdk.KEY_KP_Enter:
@@ -195,7 +313,7 @@ func parseKeymap(source string) (keymap, error) {
 		}
 	}
 	m := keymap{map[string]map[keyStroke]string{}, map[string]string{}}
-	for i, line := range strings.Split(source, "\n") {
+	for i, line := range strings.Split(migrateKeymap(source), "\n") {
 		words := strings.Fields(line)
 		if len(words) == 0 || strings.HasPrefix(words[0], "#") {
 			continue
@@ -244,16 +362,7 @@ func (m keymap) action(scope string, key uint, mod gdk.ModifierType) string {
 }
 
 func (m keymap) label(name string) string {
-	label := m.labels[name]
-	if strings.HasPrefix(name, "session.") {
-		if m.labels["app.prefix"] == "" {
-			return ""
-		}
-		if label != "" {
-			label = m.labels["app.prefix"] + ", " + label
-		}
-	}
-	return label
+	return m.labels[name]
 }
 
 func shortcutText(title, name string) string {
@@ -264,7 +373,7 @@ func shortcutText(title, name string) string {
 }
 
 func (w *window) keyboardSettings(_ *gtk.Window, panel *gtk.Box) {
-	panel.Append(paragraph(tr("One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Session actions follow the prefix."), "dim-label"))
+	panel.Append(paragraph(tr("One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Configure sessions, session_messages and prompt_field independently."), "dim-label"))
 	editor, area := textArea(w.prefs.keySource(), 220)
 	area.SetVExpand(true)
 	area.SetHasFrame(true)
@@ -277,7 +386,7 @@ func (w *window) keyboardSettings(_ *gtk.Window, panel *gtk.Box) {
 	editor.Buffer().ConnectChanged(func() { edited(body(editor) != w.prefs.keySource()) })
 	reset := button(tr("Restore defaults"), func() { editor.Buffer().SetText(defaultBindings) })
 	save.ConnectClicked(func() {
-		source := body(editor)
+		source := migrateKeymap(body(editor))
 		keys, err := parseKeymap(source)
 		if err != nil {
 			result.SetText(errorText(err))
@@ -286,8 +395,11 @@ func (w *window) keyboardSettings(_ *gtk.Window, panel *gtk.Box) {
 		next := w.prefs
 		next.Keyboard = &source
 		if w.saveSection(next, result, save) {
+			if source != body(editor) {
+				editor.Buffer().SetText(source)
+			}
 			bindings = keys
-			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
+			w.topUntil = time.Time{}
 			w.updateShortcutLabels()
 			w.renderHeader()
 		}
@@ -305,7 +417,7 @@ func (w *window) updateShortcutLabels() {
 	for b, tip := range w.shortcutTips {
 		b.SetTooltipText(shortcutText(tip[0], tip[1]))
 	}
-	w.prompt.SetTooltipText(strings.Join([]string{shortcutText(tr("Send"), "prompt.send"), shortcutText(tr("New line"), "prompt.newline"), tr("Type / for skills")}, "\n"))
+	w.prompt.SetTooltipText(strings.Join([]string{shortcutText(tr("Send"), "prompt_field.send"), shortcutText(tr("New line"), "prompt_field.newline"), tr("Type / for skills")}, "\n"))
 }
 
 func (w *window) promptView() *gtk.TextView {
@@ -362,9 +474,7 @@ func (w *window) cancelSearch() {
 
 func (w *window) runShortcut(action string) {
 	switch action {
-	case "prefix":
-		w.prefixUntil = time.Now().Add(1500 * time.Millisecond)
-	case "sidebar":
+	case "sessionList":
 		w.hideOptions()
 		w.focusWhenReady = false
 		w.focusSidebar("session:" + w.sel)
@@ -406,9 +516,53 @@ func (w *window) runShortcut(action string) {
 		}
 	case "archive":
 		if w.detail != nil && !w.detail.ReadOnly {
-			w.archive(*w.detail)
+			w.archive(*w.detail, false)
 		}
 	}
+}
+
+func (w *window) shortcutTarget(sideIndex int) *session {
+	if sideIndex < 0 {
+		return w.detail
+	}
+	id, row := strings.CutPrefix(w.sideControls[sideIndex].key, "session:")
+	if s, ok := w.seen[id]; row && ok {
+		return &s
+	}
+	return nil
+}
+
+func (w *window) sessionShortcut(command string, sideIndex int) bool {
+	switch command {
+	case "":
+		return false
+	case "shortcuts":
+		if w.shortcutButton == nil {
+			return false
+		}
+		w.showShortcuts(sideIndex)
+		return true
+	case "rename", "archive", "copy", "pin":
+		run := w.sessionAction(command, w.shortcutTarget(sideIndex))
+		if run != nil {
+			run()
+		}
+		return true
+	}
+	previous := w.sel
+	w.runShortcut(command)
+	if w.sel == previous {
+		return true
+	}
+	switch command {
+	case "back", "forward", "nextUnread":
+		if sideIndex >= 0 {
+			w.focusSidebar("session:" + w.sel)
+		} else {
+			w.focusMessages()
+		}
+	}
+	return true
 }
 
 func (w *window) shortcuts() {
@@ -429,14 +583,8 @@ func (w *window) shortcuts() {
 			return false
 		}
 		now := time.Now()
-		prefix := now.Before(w.prefixUntil)
-		rewind := now.Before(w.escapeUntil)
 		top := now.Before(w.topUntil)
-		w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
-		if prefix {
-			w.runShortcut(bindings.action("session", key, state))
-			return true
-		}
+		w.topUntil = time.Time{}
 		if w.prompt.HasFocus() && len(w.candidates) > 0 {
 			switch bindings.action("completion", key, state) {
 			case "confirm":
@@ -476,7 +624,7 @@ func (w *window) shortcuts() {
 			return true
 		}
 		if view != nil && view.HasFocus() && (w.live != nil || w.active != nil) && view.IsSensitive() {
-			switch command := bindings.action("prompt", key, state); command {
+			switch command := bindings.action("prompt_field", key, state); command {
 			case "send":
 				if p := w.live; p != nil {
 					p.submit(p.session.promptCommand())
@@ -489,9 +637,6 @@ func (w *window) shortcuts() {
 				return w.history(command == "previous")
 			case "messages":
 				w.focusMessages()
-				if w.canRewind() {
-					w.escapeUntil = now.Add(650 * time.Millisecond)
-				}
 			case "nextField":
 				w.focusOption(0)
 			case "previousField":
@@ -503,7 +648,7 @@ func (w *window) shortcuts() {
 		}
 		if w.chatScroll.HasFocus() {
 			adj := w.chatScroll.VAdjustment()
-			switch bindings.action("messages", key, state) {
+			switch command := bindings.action("session_messages", key, state); command {
 			case "down":
 				adj.SetValue(adj.Value() + max(18, adj.StepIncrement()))
 			case "up":
@@ -528,37 +673,30 @@ func (w *window) shortcuts() {
 				if w.hasPrompt() {
 					w.focusPrompt()
 				} else if stroke(key, state).key == gdk.KEY_Tab && w.traverseSidebar() {
-					w.runShortcut("sidebar")
+					w.runShortcut("sessionList")
 				}
-			case "sidebar":
+			case "sessionList":
 				if stroke(key, state).key == gdk.KEY_Tab && !w.traverseSidebar() {
 					w.focusOption(-1)
 				} else {
-					w.runShortcut("sidebar")
+					w.runShortcut("sessionList")
 				}
 			case "settings":
 				w.focusOption(-1)
 			case "rewind":
-				if rewind {
-					w.pickRewind()
-				} else if w.canRewind() {
-					w.escapeUntil = now.Add(650 * time.Millisecond)
-				}
+				w.pickRewind()
 			default:
-				return false
+				return w.sessionShortcut(command, -1)
 			}
 			return true
 		}
 		if i := w.sideFocus(); i >= 0 {
-			switch command := bindings.action("sidebar", key, state); command {
+			switch command := bindings.action("sessions", key, state); command {
 			case "left", "right":
 				w.sideDirection(i, command == "right")
 				return true
 			case "collapseAll", "expandAll":
 				w.sideLevel(command == "expandAll")
-				return true
-			case "search":
-				w.searchSessions()
 				return true
 			case "messages":
 				w.focusMessages()
@@ -597,7 +735,7 @@ func (w *window) shortcuts() {
 				}
 				return true
 			default:
-				return false
+				return w.sessionShortcut(command, i)
 			}
 			b := w.sideControls[i].button
 			b.GrabFocus()
@@ -609,7 +747,43 @@ func (w *window) shortcuts() {
 	w.win.AddController(control)
 }
 
-func (w *window) shortcutMenu() *gtk.MenuButton {
+func (w *window) sessionAction(command string, s *session) func() {
+	if s == nil {
+		return nil
+	}
+	switch command {
+	case "rename":
+		if s.writable() {
+			return func() { w.rename(*s) }
+		}
+	case "archive":
+		if s.writable() && !s.Running() {
+			return func() { w.archive(*s, true) }
+		}
+	case "copy":
+		return func() { copyText(s.ref()) }
+	case "pin":
+		pinned := slices.Contains(w.prefs.Pinned, s.ID)
+		if w.canTogglePin(*s, pinned) {
+			return func() { w.pin(s.ID, !pinned) }
+		}
+	}
+	return nil
+}
+
+func (w *window) showShortcuts(sideIndex int) {
+	target := w.shortcutTarget(sideIndex)
+	scope := "session_messages."
+	if sideIndex >= 0 {
+		scope = "sessions."
+	}
+	sessionEntry := func(title, command string) action {
+		return action{shortcutText(title, scope+command), w.sessionAction(command, target)}
+	}
+	pin := tr("Pin session")
+	if target != nil && slices.Contains(w.prefs.Pinned, target.ID) {
+		pin = tr("Unpin session")
+	}
 	entry := func(title, key string, enabled bool) action {
 		_, name, _ := strings.Cut(key, ".")
 		item := action{label: shortcutText(title, key)}
@@ -623,18 +797,30 @@ func (w *window) shortcutMenu() *gtk.MenuButton {
 	if w.canRewind() {
 		rewind = w.pickRewind
 	}
-	return menu("input-keyboard-symbolic", tr("Keyboard shortcuts"),
-		entry(tr("Focus session list"), "session.sidebar", true),
-		entry(tr("Focus messages"), "session.messages", true),
-		entry(tr("Search"), "session.search", true),
-		entry(tr("New session"), "session.newSession", w.ready),
-		entry(tr("New project"), "session.newProject", w.ready),
-		entry(tr("Back"), "session.back", w.visits.target(-1, w.sessions) >= 0),
-		entry(tr("Forward"), "session.forward", w.visits.target(1, w.sessions) >= 0),
-		entry(tr("Next unread"), "session.nextUnread", len(w.unread) > 0),
-		action{}, entry(tr("Previous prompt"), "app.previousPrompt", prompts), entry(tr("Next prompt"), "app.nextPrompt", prompts),
-		action{shortcutText(tr("Rewind…"), "messages.rewind"), rewind},
-		action{}, entry(tr("Settings"), "app.settings", true))
+	focus := entry(tr("Focus session list"), "session_messages.sessionList", true)
+	rewindTitle := shortcutText(tr("Rewind…"), "session_messages.rewind")
+	if sideIndex >= 0 {
+		focus = action{shortcutText(tr("Focus messages"), "sessions.messages"), w.focusMessages}
+		rewindTitle = tr("Rewind…")
+	}
+	pop := actionMenu([]action{
+		focus,
+		action{shortcutText(tr("Focus prompt"), scope+"prompt"), w.focusPrompt},
+		entry(tr("Search"), scope+"search", true),
+		entry(tr("New session"), scope+"newSession", w.ready),
+		entry(tr("New project"), scope+"newProject", w.ready),
+		entry(tr("Back"), scope+"back", w.visits.target(-1, w.sessions) >= 0),
+		entry(tr("Forward"), scope+"forward", w.visits.target(1, w.sessions) >= 0),
+		entry(tr("Next unread"), scope+"nextUnread", len(w.unread) > 0),
+		{}, sessionEntry(tr("Rename…"), "rename"), sessionEntry(tr("Archive"), "archive"),
+		sessionEntry(tr("Copy session reference"), "copy"), sessionEntry(pin, "pin"),
+		{}, entry(tr("Previous prompt"), "app.previousPrompt", prompts), entry(tr("Next prompt"), "app.nextPrompt", prompts),
+		action{rewindTitle, rewind},
+		{}, entry(tr("Settings"), "app.settings", true),
+	})
+	pop.SetParent(w.shortcutButton)
+	pop.ConnectClosed(func() { pop.Unparent() })
+	pop.Popup()
 }
 
 // Keep the normal composer compact. Expand the three fields in place while
@@ -649,7 +835,7 @@ func (w *window) hideOptions() {
 }
 
 func (w *window) traverseSidebar() bool {
-	return bindings.action("sidebar", gdk.KEY_Tab, 0) == "messages" && bindings.action("sidebar", gdk.KEY_Tab, gdk.ShiftMask) == "previousField" &&
+	return bindings.action("sessions", gdk.KEY_Tab, 0) == "messages" && bindings.action("sessions", gdk.KEY_Tab, gdk.ShiftMask) == "previousField" &&
 		len(w.sideControls) > 0 && w.sidebar.Visible() && !w.preview.Visible()
 }
 
@@ -659,7 +845,7 @@ func (w *window) hasPrompt() bool {
 
 func (w *window) afterOptions() {
 	if w.traverseSidebar() {
-		w.runShortcut("sidebar")
+		w.runShortcut("sessionList")
 	} else {
 		w.focusMessages()
 	}

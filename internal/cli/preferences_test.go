@@ -71,7 +71,7 @@ func TestPreferenceMirrorHTTPS(t *testing.T) {
 			})
 		}
 		if _, err := macDefaults(t.Context(), sourceSuite, "write", preferences{
-			"fontSize": []byte("16"), "fontFamily": []byte(`"Menlo"`), "uiLanguage": []byte(`"japanese"`), "sessionShortcutPrefix": []byte(`"B"`), "notifyPermission": []byte("false"), "hiddenProviders": []byte(`["pi"]`), "hiddenQuotaTools": []byte(`["agy"]`), "themeMode": []byte(`"fixed"`),
+			"fontSize": []byte("16"), "fontFamily": []byte(`"Menlo"`), "uiLanguage": []byte(`"japanese"`), "notifyPermission": []byte("false"), "hiddenProviders": []byte(`["pi"]`), "hiddenQuotaTools": []byte(`["agy"]`), "themeMode": []byte(`"fixed"`),
 		}); err != nil {
 			t.Fatal(err)
 		}

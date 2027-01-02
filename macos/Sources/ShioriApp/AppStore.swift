@@ -24,7 +24,7 @@ extension ThreadItem {
 }
 
 enum PendingConfirmation: Equatable {
-    case archivePinnedThread(ThreadItem)
+    case archiveThread(ThreadItem)
     case archiveGroup(cwd: String, project: ProjectItem?, ids: [String])
     case deleteThread(ThreadItem)
     case deleteProject(ProjectItem)
@@ -665,10 +665,14 @@ final class AppStore {
         }
     }
 
+    func canToggleThreadPin(_ threadId: String) -> Bool {
+        pinnedThreadIds.contains(threadId) || groupedThreads.contains { $0.families.contains { $0.id == threadId } }
+    }
+
     func toggleThreadPin(_ threadId: String) {
         if pinnedThreadIds.contains(threadId) {
             saveThreadPins(pinnedThreadIds.filter { $0 != threadId })
-        } else if groupedThreads.contains(where: { $0.families.contains { $0.id == threadId } }) {
+        } else if canToggleThreadPin(threadId) {
             saveThreadPins(pinnedThreadIds + [threadId])
         }
     }
@@ -1377,7 +1381,7 @@ final class AppStore {
 
     func visitSession(older: Bool) {
         guard canVisitSession(older: older), let target = sessionVisits.target(older: older) else { return }
-        selectThread(target.id, historyTarget: (target.index, older), expectedRef: target.ref)
+        selectThread(target.id, focusPrompt: false, historyTarget: (target.index, older), expectedRef: target.ref)
     }
 
     func openHandoff(_ ref: ThreadRef) {
@@ -1867,7 +1871,7 @@ final class AppStore {
         guard let action = pendingConfirmation else { return }
         pendingConfirmation = nil
         switch action {
-        case .archivePinnedThread(let thread):
+        case .archiveThread(let thread):
             archiveThread(thread, confirmed: true)
         case .archiveGroup(let cwd, let project, let ids):
             guard groupArchiveAction(cwd: cwd) == action else {
@@ -3166,7 +3170,7 @@ final class AppStore {
     func archiveThread(_ target: ThreadItem, confirmed: Bool = false) {
         guard canArchive(target) else { return }
         if !confirmed && pinnedThreadIds.contains(target.id) {
-            pendingConfirmation = .archivePinnedThread(target)
+            pendingConfirmation = .archiveThread(target)
             return
         }
         archiveSessions([target.id])

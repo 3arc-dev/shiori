@@ -19,7 +19,7 @@ func (w *window) buildSidebar() {
 	w.shortcutTips = map[*gtk.Button][2]string{}
 	w.back = w.shortcutIcon("go-previous", tr("Previous session"), "app.back", func() { w.move(-1) })
 	w.forward = w.shortcutIcon("go-next", tr("Next session"), "app.forward", func() { w.move(1) })
-	top := row(0, label("Shiori", "brand"), space(), w.back, w.forward, w.shortcutIcon("mail-unread", tr("Next unread session"), "session.nextUnread", w.nextUnread))
+	top := row(0, label("Shiori", "brand"), space(), w.back, w.forward, w.shortcutIcon("mail-unread", tr("Next unread session"), "sessions.nextUnread", w.nextUnread))
 	margin(&top.Widget, 8, 12)
 	w.search = gtk.NewSearchEntry()
 	w.search.SetPlaceholderText(tr("Search sessions"))
@@ -42,8 +42,8 @@ func (w *window) buildSidebar() {
 		w.shortcutTips[b] = [2]string{title, command}
 		return b
 	}
-	w.levels = row(0, level(tr("Collapse one level"), "sidebar.collapseAll", "›‹", false),
-		level(tr("Expand one level"), "sidebar.expandAll", "‹›", true))
+	w.levels = row(0, level(tr("Collapse one level"), "sessions.collapseAll", "›‹", false),
+		level(tr("Expand one level"), "sessions.expandAll", "‹›", true))
 	w.search.ConnectChanged(func() {
 		w.searchIndex = 0
 		w.renderSidebar()

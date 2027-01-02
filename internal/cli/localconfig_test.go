@@ -376,7 +376,7 @@ func TestGTKConfigBackup(t *testing.T) {
 		t.Fatal("invalid export, leaked data or changed sync scope", err, out.String())
 	}
 	got, _ := json.Marshal(exported["linux"])
-	if string(got) != `{"Dark":"nightfox","FontSize":14,"HiddenProviders":{"pi":true},"HiddenQuotas":{"codex":false},"Language":"ja","Light":"dayfox","NotifyCompletion":true,"NotifyDraft":true,"NotifyPermission":true,"Prefix":"b"}` {
+	if string(got) != `{"Dark":"nightfox","FontSize":14,"HiddenProviders":{"pi":true},"HiddenQuotas":{"codex":false},"Language":"ja","Light":"dayfox","NotifyCompletion":true,"NotifyDraft":true,"NotifyPermission":true}` {
 		t.Fatal(string(got))
 	}
 	original, _ := os.ReadFile(path)

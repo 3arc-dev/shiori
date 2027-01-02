@@ -176,6 +176,9 @@ func (c *commandLine) configBackup(args []string) error {
 	if len(data) > limit || !jsontext.Value(data).IsValid() || json.Unmarshal(data, &b) != nil || b == nil {
 		return invalidBackup
 	}
+	// Discard obsolete shortcut prefixes when restoring older desktop backups.
+	delete(b["macOS"], "sessionShortcutPrefix")
+	delete(b["linux"], "Prefix")
 	approvals, present := b["autoApprove"]
 	delete(b, "autoApprove")
 	if !b.valid() || present && len(approvals) == 0 || !present && len(data) > defaultLimit {
@@ -303,18 +306,8 @@ func (b backup) valid() bool {
 				if v != "system" && v != "en" && v != "ja" {
 					return false
 				}
-			case "linux.Prefix":
-				s, _ := v.(string)
-				if len(s) != 1 || s[0] < 'a' || s[0] > 'z' {
-					return false
-				}
 			case "macOS.uiLanguage":
 				if v != "system" && v != "english" && v != "japanese" {
-					return false
-				}
-			case "macOS.sessionShortcutPrefix":
-				s, _ := v.(string)
-				if len(s) != 1 || s[0] < 'A' || s[0] > 'Z' {
 					return false
 				}
 			case "macOS.themeMode":
@@ -400,7 +393,7 @@ func gtkPreferences(ctx context.Context, changes preferences) (preferences, erro
 		return nil, err
 	}
 	if changes == nil {
-		out := selectPreferences(saved, "Language", "FontSize", "FontFamily", "Light", "Dark", "Fixed", "NotifyCompletion", "NotifyPermission", "NotifyDraft", "HiddenProviders", "HiddenQuotas", "Prefix")
+		out := selectPreferences(saved, "Language", "FontSize", "FontFamily", "Light", "Dark", "Fixed", "NotifyCompletion", "NotifyPermission", "NotifyDraft", "HiddenProviders", "HiddenQuotas")
 		for k, v := range out {
 			if !(backup{"linux": {k: v}}).valid() {
 				delete(out, k)
@@ -472,7 +465,7 @@ function run(argv) {
     if (!input && domain.isNil()) return "{}"
     const pref = k => k === "hiddenProviders" || k === "hiddenQuotaTools" ? "shiori." + k : k
     if (!input) {
-        for (const k of ["fontFamily","fontSize","uiLanguage","sessionShortcutPrefix","notifyCompletion","notifyDraft","notifyPermission","hiddenProviders","hiddenQuotaTools"]) {
+        for (const k of ["fontFamily","fontSize","uiLanguage","notifyCompletion","notifyDraft","notifyPermission","hiddenProviders","hiddenQuotaTools"]) {
             if (inspect && k === "hiddenProviders") continue
             const value = domain.objectForKey(pref(k))
             if ((inspect || settings) && !value.isNil()) result[k] = null

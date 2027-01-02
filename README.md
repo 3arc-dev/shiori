@@ -75,7 +75,7 @@ If the text request exceeds 128 KiB, Shiori includes recent context and a path t
 
 ## Rewind a conversation on macOS and Linux
 
-Choose **Rewind to here** on a previous prompt on Mac or **Rewind to this prompt** from a reply’s menu on Linux. You can also press Escape twice in the idle composer. Use ↑ and ↓ to select a prompt, Return to select, or Escape to cancel. Shiori puts that prompt and its attachments back in the editor and hides everything from that prompt onward in the same session. You can change the current provider and model before sending.
+Choose **Rewind to here** on a previous prompt on Mac or **Rewind to this prompt** from a reply’s menu on Linux. You can also press Shift+R while the conversation has focus in an idle session. Use ↑ and ↓ to select a prompt, Return to select, or Escape to cancel. Shiori puts that prompt and its attachments back in the editor and hides everything from that prompt onward in the same session. You can change the current provider and model before sending.
 
 Choose **Undo rewind** above the editor to restore the conversation and your previous draft. Sending commits the replacement and ends undo. The original events remain in the history log. Existing forks and working files stay unchanged.
 
@@ -138,7 +138,7 @@ To replace `/Applications/shiori.app` (this rebuilds, stops a running copy, and 
 
 For UI-only changes, run `./scripts/install-mac.sh --frontend-only`. This rebuilds and reopens the GUI with the installed core, leaving the daemon and its sessions running. If the GUI owns a standalone core, finish its runs and quit the app first. Use the full install for core or protocol changes.
 
-In the app, press **Ctrl+B**, then **Shift+n** to register a project and its working directory. With the project selected, press **Ctrl+B**, then **n** to start a session. Choose an agent, enter a prompt, and press **Enter** to send it. Use **Ctrl+B**, then **Space** to find existing sessions.
+With the session list or conversation focused, press **Shift+n** to register a project and its working directory. With the project selected, press **n** to start a session. Choose an agent, enter a prompt, and press **Enter** to send it. Press **Esc** to leave the prompt, then **/** to find existing sessions.
 
 When you send or queue a message, it appears in the conversation with a clock icon. You can type the next message immediately. Send stays disabled until the request finishes. If submission fails, the app restores the original message and attachments above any new input. Review both before retrying.
 

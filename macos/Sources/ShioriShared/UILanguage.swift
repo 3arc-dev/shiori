@@ -335,7 +335,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case settings, close, display, keyboard, notifications
     case sessionProviders, visibleQuotas
     case permissionsApprovals, aiQuotas, providerCLIs, desktopUpdates, settingsCategories, fontFamily, textSize
-    case shortcutPrefix, prefixKey, notifyApproval, notifyCompletion, notifyDraft
+    case notifyApproval, notifyCompletion, notifyDraft
     case newDraft, thread, searchThreads, rename, stopRun, archive
     case runningThreads, quitConfirmation, quit, cancel
     case searchPlaceholder, enterSessionID, noMatchingSessions, untitled, searchSessions
@@ -553,7 +553,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case subsessionsFor
     case oneSubsession
     case subsessionCount
-    case copySessionMenu
+    case copySessionMenu, copySessionNumber
+    case archiveQuestion
     case archiveGroupMenu
     case removeGroupMenu
     case archiveGroupQuestion
@@ -561,7 +562,6 @@ public enum UIString: String, CaseIterable, Sendable {
     case archiveGroupInfo
     case archiveGroupBusy
     case removeGroupAction
-    case archivePinnedQuestion
     case archivePinnedInfo
     case archiveDeletes
     case coreNotice
@@ -1463,7 +1463,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .subsessionsFor: "%@ · %@ のサブセッション"
             case .oneSubsession: "サブセッション 1 件"
             case .subsessionCount: "サブセッション %lld 件"
+            case .copySessionNumber: "セッション番号をコピー"
             case .copySessionMenu: "セッション番号をコピー（%@）"
+            case .archiveQuestion: "「%@」をアーカイブしますか？"
             case .archiveGroupMenu: "セッションを一括アーカイブ…"
             case .removeGroupMenu: "一括アーカイブして登録解除…"
             case .archiveGroupQuestion: "「%@」のセッションをアーカイブしますか？"
@@ -1471,7 +1473,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .archiveGroupInfo: "ピン留めを含む %lld 件をアーカイブします。他のマシンのセッションは対象外です。フォルダとファイルは残ります。"
             case .archiveGroupBusy: "対象が変わったか、処理中のセッションがあります。一覧を確認してからやり直してください。"
             case .removeGroupAction: "アーカイブして登録解除"
-            case .archivePinnedQuestion: "「%@」をアーカイブしますか？"
             case .archivePinnedInfo: "アーカイブするとピン留めも解除されます。"
             case .archiveDeletes: "アーカイブ（%@ 日後に削除）"
             case .coreNotice: "Core: %@"
@@ -1760,8 +1761,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .settingsCategories: "設定カテゴリ"
             case .fontFamily: "フォント"
             case .textSize: "文字サイズ"
-            case .shortcutPrefix: "ショートカットのプレフィックス"
-            case .prefixKey: "プレフィックスキー"
             case .notifyApproval: "承認が必要なときに通知"
             case .notifyCompletion: "タスクの完了または失敗を通知"
             case .notifyDraft: "新しい下書きを通知"
@@ -2339,7 +2338,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .subsessionsFor: "%@ subsessions for %@"
             case .oneSubsession: "1 subsession"
             case .subsessionCount: "%lld subsessions"
+            case .copySessionNumber: "Copy Session Number"
             case .copySessionMenu: "Copy Session Number (%@)"
+            case .archiveQuestion: "Archive “%@”?"
             case .archiveGroupMenu: "Archive All Sessions…"
             case .removeGroupMenu: "Archive All Sessions and Unregister…"
             case .archiveGroupQuestion: "Archive sessions in “%@”?"
@@ -2347,7 +2348,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .archiveGroupInfo: "This will archive %lld sessions, including pinned sessions. Other computers’ sessions and local files are unaffected."
             case .archiveGroupBusy: "The group changed or a session is busy. Check the list and try again."
             case .removeGroupAction: "Archive and Unregister"
-            case .archivePinnedQuestion: "Archive “%@”?"
             case .archivePinnedInfo: "Archiving this session will also unpin it."
             case .archiveDeletes: "Archive (deletes after %@ days)"
             case .coreNotice: "Core: %@"
@@ -2636,8 +2636,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .settingsCategories: "Settings Categories"
             case .fontFamily: "Font"
             case .textSize: "Text Size"
-            case .shortcutPrefix: "Shortcut Prefix"
-            case .prefixKey: "Prefix Key"
             case .notifyApproval: "Notify when approval is required"
             case .notifyCompletion: "Notify when tasks complete or fail"
             case .notifyDraft: "Notify about new drafts"

@@ -126,40 +126,41 @@ type window struct {
 	desktopDark, overrideAppearance bool
 	themes                          []theme
 
-	sessions                           []session
-	projects                           []domain.Project
-	models                             catalog
-	quota                              map[string]quotaSnapshot
-	quotaAt                            time.Time
-	quotaLoading                       bool
-	quotaPanel                         *gtk.Box
-	issues                             string
-	sel                                string
-	detail                             *session
-	edits                              map[string]*editor
-	visits                             visits
-	unread, pending                    map[string]bool
-	seen                               map[string]session
-	sidebar                            *gtk.Box
-	search                             *gtk.SearchEntry
-	sessionRows, levels                *gtk.Box
-	sideScroll                         *gtk.ScrolledWindow
-	back, forward, selectedRow         *gtk.Button
-	header, alert, mainPane, preview   *gtk.Box
-	previewEpoch                       uint64
-	alertText, connection              *gtk.Label
-	retry                              *gtk.Button
-	sidebarOrder                       []string
-	showRefs, showTimes                bool
-	shortcutTips                       map[*gtk.Button][2]string
-	renaming, focusWhenReady           bool
-	searchReturn                       string
-	sideControls                       []sideControl
-	showAll                            map[string]bool
-	resultIDs                          []string
-	prefixUntil, escapeUntil, topUntil time.Time
-	results                            []*gtk.Button
-	searchIndex                        int
+	sessions                         []session
+	projects                         []domain.Project
+	models                           catalog
+	quota                            map[string]quotaSnapshot
+	quotaAt                          time.Time
+	quotaLoading                     bool
+	quotaPanel                       *gtk.Box
+	issues                           string
+	sel                              string
+	detail                           *session
+	edits                            map[string]*editor
+	visits                           visits
+	unread, pending                  map[string]bool
+	seen                             map[string]session
+	sidebar                          *gtk.Box
+	search                           *gtk.SearchEntry
+	sessionRows, levels              *gtk.Box
+	sideScroll                       *gtk.ScrolledWindow
+	back, forward, selectedRow       *gtk.Button
+	header, alert, mainPane, preview *gtk.Box
+	previewEpoch                     uint64
+	alertText, connection            *gtk.Label
+	retry                            *gtk.Button
+	sidebarOrder                     []string
+	showRefs, showTimes              bool
+	shortcutButton                   *gtk.Button
+	shortcutTips                     map[*gtk.Button][2]string
+	renaming, focusWhenReady         bool
+	searchReturn                     string
+	sideControls                     []sideControl
+	showAll                          map[string]bool
+	resultIDs                        []string
+	topUntil                         time.Time
+	results                          []*gtk.Button
+	searchIndex                      int
 
 	conversation
 	composer
@@ -264,7 +265,7 @@ func newWindow(app *gtk.Application) *window {
 			w.refreshSuggestion()
 			w.refreshPeers()
 		} else {
-			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
+			w.topUntil = time.Time{}
 		}
 		w.readVisibleReply()
 	})
@@ -647,7 +648,7 @@ func (w *window) choose(id string) {
 	w.rememberPosition()
 	w.epoch++
 	w.hidePreview()
-	w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
+	w.topUntil = time.Time{}
 	w.focusWhenReady = false
 	w.dropLive()
 	w.location = nil

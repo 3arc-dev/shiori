@@ -29,14 +29,14 @@ func settingDefaults() backup {
 		b["linux"] = preferences{
 			"Language": []byte(`"system"`), "FontSize": []byte("13"), "FontFamily": []byte(`""`),
 			"NotifyCompletion": []byte("true"), "NotifyPermission": []byte("true"), "NotifyDraft": []byte("true"),
-			"HiddenProviders": []byte("{}"), "HiddenQuotas": []byte("{}"), "Prefix": []byte(`"b"`),
+			"HiddenProviders": []byte("{}"), "HiddenQuotas": []byte("{}"),
 			"Light": []byte(`"dayfox"`), "Dark": []byte(`"nightfox"`), "Fixed": []byte(`""`),
 		}
 	case "darwin":
 		b["macOS"] = preferences{
 			"uiLanguage": []byte(`"system"`), "fontSize": []byte("13"), "fontFamily": []byte(`""`),
 			"notifyCompletion": []byte("true"), "notifyPermission": []byte("true"), "notifyDraft": []byte("true"),
-			"hiddenProviders": []byte("[]"), "hiddenQuotaTools": []byte("[]"), "sessionShortcutPrefix": []byte(`"B"`),
+			"hiddenProviders": []byte("[]"), "hiddenQuotaTools": []byte("[]"),
 			"themeMode": []byte(`"automatic"`), "light": []byte(`"dayfox"`), "dark": []byte(`"nightfox"`), "fixed": []byte(`"nightfox"`),
 		}
 	}
