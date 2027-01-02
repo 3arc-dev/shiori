@@ -121,7 +121,7 @@ func runHelp(t *testing.T, args []string) string {
 }
 
 func TestCommandHelp(t *testing.T) {
-	for _, path := range []string{"run", "draft", "show", "list", "answer", "watch", "wait", "rename", "handoff", "projects", "subsession", "rename x", "handoff x", "projects add", "projects update", "projects remove", "subsession spawn", "subsession wait"} {
+	for _, path := range []string{"run", "draft", "show", "list", "archive", "answer", "watch", "wait", "rename", "handoff", "projects", "subsession", "rename x", "handoff x", "projects add", "projects update", "projects remove", "subsession spawn", "subsession wait"} {
 		args := strings.Fields(path)
 		var out bytes.Buffer
 		if err := Run(t.Context(), append(args, "--help"), nil, &out, &out); err != nil {

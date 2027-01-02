@@ -34,7 +34,6 @@ Use the [manual backup](cli.md#back-up-local-preferences) names below. Each row 
 | --- | --- | --- |
 | Language and type | `macOS.uiLanguage`, `macOS.fontSize`, `macOS.fontFamily` | System, English or Japanese using the backup enum. Integer 11–20. Empty family selects the system font. For sync, allow only a fixed set of public families (initially Menlo, Monaco and Helvetica Neue), installed at both ends. No custom font names or font inventory. |
 | Color | `macOS.themeMode`, `macOS.dark`, `macOS.light`, `macOS.fixed` | One group. Automatic or fixed mode and built-in theme IDs only. Skip the group when a local selection uses an imported theme. Merge into the existing theme data, preserving imports, favorites, recent items and other local fields. |
-| Shortcuts | `macOS.sessionShortcutPrefix` | One uppercase ASCII letter. |
 | Desktop alerts | `macOS.notifyCompletion`, `macOS.notifyDraft`, `macOS.notifyPermission` | Independent booleans. These select local alerts, including alerts for pending approvals. They never answer a request, change OS authorization or enable forwarding. |
 | Display | `macOS.hiddenQuotaTools` | A unique list of known backup tool IDs. An empty list shows all tools. |
 | Auto-archive | `autoArchive.keep`, `autoArchive.hours` | One inseparable pair of integers, 1–1000 and 1–8760 respectively. Require both PCs' archive opt-in. Use the existing archive schedule. Never invoke archive, sweep or deletion from sync. |

@@ -49,6 +49,13 @@ final class SubagentTests: XCTestCase {
         XCTAssertEqual(last.rows.map(\.id), ["newest", "parent", "older", "old", "oldest"])
         XCTAssertTrue(last.next.isEmpty)
 
+        let child = RecentSessions(families, pageSize: 1, additionalRows: 0, selectedId: "child")
+        XCTAssertEqual(child.rows.map(\.id), ["newest", "parent"])
+        XCTAssertEqual(child.hidden.map(\.id), ["older", "old", "oldest"])
+        XCTAssertEqual(child.next.first?.id, "older")
+        let more = RecentSessions(families, pageSize: 1, additionalRows: child.nextAdditionalRows, selectedId: "child")
+        XCTAssertEqual(more.rows.map(\.id), ["newest", "parent", "older"])
+
         store.sidebarExpansion.expandedIds = ["/other"]
         func step(_ expanding: Bool) -> String? {
             store.changeSidebarLevel(expanding: expanding, groups: [], visibleRows: first.rows, cursor: "child")
@@ -314,6 +321,27 @@ final class SubagentTests: XCTestCase {
         XCTAssertEqual(store.sidebarExpansion.expandedIds, ["/repo"])
         store.expandedSubagentParentIds.remove("parent")
         XCTAssertEqual(store.selectedThreadId, "child", "Expansion must not change selection")
+    }
+
+    @MainActor
+    func testArchiveGroupIncludesHiddenSessionsButRejectsBusyOrChangedGroups() throws {
+        let store = AppStore()
+        var remote = thread("peer")
+        remote.readOnly = true
+        store.threads = [thread("parent"), thread("child", parent: "parent"), thread("hidden"),
+                         thread("outside", cwd: "/repo/sub"), remote, thread("old", archived: true)]
+        store.searchQuery = "child"
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.requestArchiveGroup(group)
+        XCTAssertEqual(store.pendingConfirmation, .archiveGroup(cwd: "/repo", project: nil, ids: ["child", "hidden", "parent"]))
+        store.threads.append(thread("new"))
+        store.confirmPendingAction()
+        XCTAssertNotNil(store.alertMessage)
+        store.alertMessage = nil
+        store.threads.append(thread("busy", status: .waitingPermission))
+        store.requestArchiveGroup(group)
+        XCTAssertNil(store.pendingConfirmation)
+        XCTAssertNotNil(store.alertMessage)
     }
 
     @MainActor

@@ -25,9 +25,13 @@ directory, and ask when effects or scope are unclear.
 - Replace blanket command-family decisions for directory changes, nested
   execution, wrappers, ambiguous flags and ordinary file operations with
   model assessment. Keep clear privilege changes, external transfer (including
-  curl/wget), publication, destructive Git operations and history changes,
+  curl/wget and git send-email), publishing or merging PRs with gh,
   recursive or visibly out-of-scope deletion and other explicit destructive
   operations manual. Preserve local protection for sensitive paths.
+- Route Git pushes and history changes to session review, never to static
+  approval. Assess scope, destination and recoverability using the
+  [session policy](configuration.md#model-assisted-approval-settings).
+  Keep recursive git rm and unverified worktree removal manual.
 - Inspect every command position in the AST, including later branches,
   substitutions and literal shell scripts. Check known command names even
   when arguments are dynamic. Inspect decoded literals for secrets, sensitive

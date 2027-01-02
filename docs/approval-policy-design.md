@@ -1,5 +1,7 @@
 # Design note: approval coverage and suggestion safety
 
+> Historical proposal. The [session routing decision](approval-shell-routing.md) supersedes the Git restrictions below. Session review now scores pushes and history changes in context.
+
 ## Diagnosis
 
 The shell parser decomposes static pipelines, conditionals and shell wrappers. Secret detection, supported syntax, directory and exclusion checks precede full-operation regex matching. All components must match. Unmatched eligible requests can reach the configured judge. Session mode sends kind, raw command or tool operation and verified PR push status, with fixed instructions, optional effective policy notes and output language. No working directory, history or project identity is included. HTTP review has separate evidence requirements.

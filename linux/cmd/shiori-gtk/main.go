@@ -126,42 +126,41 @@ type window struct {
 	desktopDark, overrideAppearance bool
 	themes                          []theme
 
-	sessions                           []session
-	projects                           []domain.Project
-	models                             catalog
-	quota                              map[string]quotaSnapshot
-	quotaAt                            time.Time
-	quotaLoading                       bool
-	quotaPanel                         *gtk.Box
-	issues                             string
-	sel                                string
-	detail                             *session
-	edits                              map[string]*editor
-	visits                             visits
-	unread, pending                    map[string]bool
-	seen                               map[string]session
-	sidebar                            *gtk.Box
-	search                             *gtk.SearchEntry
-	sessionRows, levels                *gtk.Box
-	sideScroll                         *gtk.ScrolledWindow
-	back, forward, selectedRow         *gtk.Button
-	header, alert, mainPane, preview   *gtk.Box
-	previewEpoch                       uint64
-	draftBanner                        *gtk.Box
-	bannerID                           string
-	alertText, connection              *gtk.Label
-	retry                              *gtk.Button
-	sidebarOrder                       []string
-	showRefs, showTimes                bool
-	shortcutTips                       map[*gtk.Button][2]string
-	renaming, focusWhenReady           bool
-	searchReturn                       string
-	sideControls                       []sideControl
-	showAll                            map[string]bool
-	resultIDs                          []string
-	prefixUntil, escapeUntil, topUntil time.Time
-	results                            []*gtk.Button
-	searchIndex                        int
+	sessions                         []session
+	projects                         []domain.Project
+	models                           catalog
+	quota                            map[string]quotaSnapshot
+	quotaAt                          time.Time
+	quotaLoading                     bool
+	quotaPanel                       *gtk.Box
+	issues                           string
+	sel                              string
+	detail                           *session
+	edits                            map[string]*editor
+	visits                           visits
+	unread, pending                  map[string]bool
+	seen                             map[string]session
+	sidebar                          *gtk.Box
+	search                           *gtk.SearchEntry
+	sessionRows, levels              *gtk.Box
+	sideScroll                       *gtk.ScrolledWindow
+	back, forward, selectedRow       *gtk.Button
+	header, alert, mainPane, preview *gtk.Box
+	previewEpoch                     uint64
+	alertText, connection            *gtk.Label
+	retry                            *gtk.Button
+	sidebarOrder                     []string
+	showRefs, showTimes              bool
+	shortcutButton                   *gtk.Button
+	shortcutTips                     map[*gtk.Button][2]string
+	renaming, focusWhenReady         bool
+	searchReturn                     string
+	sideControls                     []sideControl
+	showAll                          map[string]bool
+	resultIDs                        []string
+	topUntil                         time.Time
+	results                          []*gtk.Button
+	searchIndex                      int
 
 	conversation
 	composer
@@ -196,10 +195,7 @@ func newWindow(app *gtk.Application) *window {
 	w.alert = row(8, w.alertText, w.retry, icon("window-close", tr("Dismiss"), func() { w.alert.SetVisible(false) }))
 	w.alert.AddCSSClass("notice")
 	w.alert.SetVisible(false)
-	w.draftBanner = row(8)
-	w.draftBanner.AddCSSClass("notice")
-	w.draftBanner.SetVisible(false)
-	w.mainPane = column(0, w.header, w.alert, w.draftBanner, w.chatPane, w.approvalDock, w.composePane)
+	w.mainPane = column(0, w.header, w.alert, w.chatPane, w.approvalDock, w.composePane)
 	w.mainPane.SetHExpand(true)
 	pane := gtk.NewPaned(gtk.OrientationHorizontal)
 	pane.SetStartChild(w.sidebar)
@@ -269,7 +265,7 @@ func newWindow(app *gtk.Application) *window {
 			w.refreshSuggestion()
 			w.refreshPeers()
 		} else {
-			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
+			w.topUntil = time.Time{}
 		}
 		w.readVisibleReply()
 	})
@@ -652,7 +648,7 @@ func (w *window) choose(id string) {
 	w.rememberPosition()
 	w.epoch++
 	w.hidePreview()
-	w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
+	w.topUntil = time.Time{}
 	w.focusWhenReady = false
 	w.dropLive()
 	w.location = nil
@@ -660,9 +656,6 @@ func (w *window) choose(id string) {
 	delete(w.requestedTurns, w.sel)
 	w.sel = id
 	w.detail = nil
-	if id == w.bannerID {
-		w.showDraftBanner(session{})
-	}
 	w.search.SetText("")
 	w.showSelection()
 	w.resetChat()

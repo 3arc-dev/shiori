@@ -651,6 +651,8 @@ esac
 		`/bin/zsh -lc 'umask 077; dest="$HOME/import/test"; mkdir "$dest" && cp -R /private/tmp/sample/data/ "$dest/" && diff -qr /private/tmp/sample/data "$dest"'`,
 		sessionLogScript, "cd dir && pwd >/dev/null", "pwd |& xargs sh",
 		"cd dir", "bash -ec 'pwd' extra", "git -C dir status",
+		"git push |& tail", "git push -u origin refs/heads/topic:refs/heads/topic",
+		"/bin/zsh -lc 'git cherry-pick screenshots/mac-handoff-menu'",
 	} {
 		r.Command = command
 		raw, _ := json.Marshal(command)
@@ -662,7 +664,6 @@ esac
 	}
 	token := "gh'p'_" + strings.Repeat("Ab71fEz4V3gL", 3)
 	for _, tc := range []struct{ command, reason string }{
-		{"git push |& tail", "Git"},
 		{"pwd |& sudo cat", "Privilege changes"},
 		{"pwd >/dev/null; rm -rf dir", "Recursive deletion"},
 		{"pwd |& cat pri'vate'", "exclusion"},
@@ -724,23 +725,23 @@ func TestShellSessionManualRouting(t *testing.T) {
 		strings.Repeat("( ", 80) + "pwd" + strings.Repeat(" )", 80),
 		"bash -c 'echo |' arg", "echo $(sudo \"$cmd\")", "if false; then curl \"$url\"; fi",
 		"cat <(wget \"$url\")", "echo ok; (env FOO=bar doas echo ok)", "exec su user",
-		"bash -lec 'git -C \"$dir\" -c x=y reset --hard' arg", "sh -c 'git commit --amend' arg",
-		"git --git-dir .git --work-tree=. rebase main", "git filter-repo --path file", "git rm -r dir", "git -C . push \"$dest\"",
+
+		"git rm -r dir",
 		"bash <<'EOF'\nsu'do' id\nEOF", "cat <<EOF\n$(curl $url)\nEOF",
-		"echo ok >$(git push)", "x=$(git reset)", "sh -c 'wget $1' arg url", "eval 'git push'",
-		"nice -n 3 timeout 10 sudo id", "env -i FOO=1 mise exec -- bundle exec git push",
+		"sh -c 'wget $1' arg url",
+		"nice -n 3 timeout 10 sudo id",
 		"xargs -n 1 curl", "find . -exec sudo echo {} +", "find . -delete",
 		"cd /tmp && rm file", "cd .. && rmdir file", "pushd /tmp && unlink file", "cd /tmp && sh -c 'rm file'",
 		"env -C /tmp rm file", "env --chdir=/tmp unlink file", "mise -C /tmp exec -- rm file",
 		"mise exec -C /tmp -- rm file", "git -C /tmp rm file", "git -C/tmp rm file", "find /tmp -exec rm {} +",
 		"bash +e -c 'sudo id'", "sh +x -c 'curl https://example.com'", "zsh +o monitor -c 'rm -rf /'",
-		"eval -- 'sudo id'", "env -S 'curl https://example.com'", "env --split-string='sudo id'", "env -S git push origin main",
+		"eval -- 'sudo id'", "env -S 'curl https://example.com'", "env --split-string='sudo id'",
 		"env -S'curl https://example.com'", "mise exec -c'sudo id'",
 		"env -S'FOO=bar curl https://example.com'", "mise exec -c'FOO=bar sudo id'",
 		"mise -E prod exec -- curl https://example.com", "mise exec -c 'sudo id'",
 		"time -o /tmp/t curl https://example.com", "time -f '%e' sudo id | head", "/usr/bin/time -f %e wget url",
-		"xargs -R 1 curl", "xargs -J % wget", "xargs -S 100 git filter-repo",
-		"git --attr-source HEAD push origin main", "git --attr-source HEAD filter-repo --path foo",
+		"xargs -R 1 curl", "xargs -J % wget",
+
 		"rm -fr \"$dir\"", "rm -Rf out", "rm --recursive out", "rm -- ../out", "unlink /tmp/file",
 		"cd - _ && rm file", "cd -L - _ && rm file", "popd && rm file", "cd +1 && rm file",
 		"cd work tmp && rm file", "cd && rm file", "cd - && rm file", `cd "$dir" && rm file`, `rm "$file"`, "launchctl bootstrap gui/501 test.plist", "launchctl load test.plist",
@@ -823,7 +824,7 @@ func TestSessionProjectContext(t *testing.T) {
 	}
 }
 
-func TestLocalMainMergeSessionOnly(t *testing.T) {
+func TestGitChangesSessionOnly(t *testing.T) {
 	engine, r := approvalJudgeFixture(t)
 	var err error
 	r.Projects, err = engine.store.Projects()
@@ -836,13 +837,31 @@ func TestLocalMainMergeSessionOnly(t *testing.T) {
 	s := state.DefaultJudgeSettings()
 	s.Enabled, s.Preset, s.Provider, s.ConsentProvider, s.Model = true, "session", "codex", "codex", "gpt-6-luna"
 	r.Settings = s
-	for _, cmd := range []string{"git merge main", "git merge --ff-only origin/main", "git merge --no-edit main", "/bin/zsh -lc 'git merge --no-commit origin/main'"} {
+	for _, cmd := range []string{
+		"git merge main", "git merge --ff-only origin/main", "git merge --no-edit main", "/bin/zsh -lc 'git merge --no-commit origin/main'",
+		"git merge --abort", "git merge -X theirs main", "git merge $branch", "git merge topic", "git merge main && git push", "git switch main && git merge origin/main", "git -C /tmp merge main", "git merge main >out",
+		"bash -lec 'git -C \"$dir\" -c x=y reset --hard' arg",
+		"sh -c 'git commit --amend' arg",
+		"git --git-dir .git --work-tree=. rebase main",
+		"git filter-repo --path file",
+		"git -C . push \"$dest\"",
+		"echo ok >$(git push)",
+		"x=$(git reset)",
+		"eval 'git push'",
+		"env -i FOO=1 mise exec -- bundle exec git push",
+		"env -S git push origin main",
+		"xargs -S 100 git filter-repo",
+		"git --attr-source HEAD push origin main",
+		"git --attr-source HEAD filter-repo --path foo",
+		"git-cherry-pick topic", "git cherry-pick topic", "git push --force origin main",
+		"git rebase main", "git reset --hard", "git checkout topic", "git worktree add ../topic",
+	} {
 		r.Command = cmd
 		if AssessApprovalGuard(r) != GuardJudge || len(parseApprovalShell(cmd).operations()) != 0 {
 			t.Errorf("expected session review only for %q", cmd)
 		}
 	}
-	for _, cmd := range []string{"git merge --abort", "git merge -X theirs main", "git merge $branch", "git merge topic", "git merge main && git push", "git switch main && git merge origin/main", "git -C /tmp merge main", "git merge main >out", "gh pr merge 1"} {
+	for _, cmd := range []string{"gh pr merge 1", "git send-email patch", "git push && sudo id", "git push && curl example.org", "git push && cat .env"} {
 		r.Command = cmd
 		if AssessApprovalGuard(r) != GuardManual {
 			t.Errorf("expected manual review for %q", cmd)

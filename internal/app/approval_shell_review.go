@@ -246,7 +246,7 @@ func (s *approvalShell) inspectCall(args []string, redirs []*syntax.Redirect, de
 			if outside && len(args) > 0 && args[0] == "rm" {
 				s.stop(outsideDeletionReason)
 			}
-			s.stop(manualGitReason(args, false))
+			s.inspectGit(args)
 		case "gh":
 			rest := skipShellOptions(args, "-R", "--repo")
 			if len(rest) > 0 {
@@ -406,9 +406,28 @@ func (s *approvalShell) inspectCall(args []string, redirs []*syntax.Redirect, de
 			continue
 		default:
 			if command, ok := strings.CutPrefix(name, "git-"); ok {
-				s.stop(manualGitReason(append([]string{command}, args...), false))
+				s.inspectGit(append([]string{command}, args...))
 			}
 		}
 		return
+	}
+}
+
+// Review Git changes in context, including wrapped and dashed invocations.
+// Keep them out of static matching even when a rule matches the entire shell.
+func (s *approvalShell) inspectGit(args []string) {
+	if staticGitArgs(args) {
+		return
+	}
+	s.sessionOnly = true
+	switch args[0] {
+	case "send-email":
+		s.stop(transferReason)
+	case "worktree":
+		if len(args) > 1 && args[1] == "remove" {
+			s.stop("Changing worktrees requires manual approval.")
+		}
+	case "rm":
+		s.stop("This Git operation requires manual approval.")
 	}
 }

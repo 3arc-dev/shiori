@@ -116,6 +116,39 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[1].id])
     }
 
+    func testSidebarArchiveKeyConfirmsCursorSession() throws {
+        let current = ThreadItem(id: "current", title: "Current", provider: .codex, cwd: "/tmp",
+                                 createdAt: "", updatedAt: "2026-01-01", status: .idle)
+        let other = ThreadItem(id: "other", title: "Other", provider: .codex, cwd: "/tmp",
+                               createdAt: "", updatedAt: "", status: .idle)
+        let store = makeTestStore(thread: current)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("local"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try store.loadThreadPins(root: root)
+        store.threads = [current, other]
+        store.sidebarExpansion.expandedIds.insert(try XCTUnwrap(store.groupedThreads.first).id)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.sidebar)
+        pumpRunLoop()
+        sendKey(window, "k", 40)
+        sendKey(window, "x", 7)
+        XCTAssertNil(store.pendingConfirmation)
+        sendKey(window, "j", 38)
+        sendKey(window, "j", 38)
+        sendKey(window, "p", 35)
+        XCTAssertEqual(store.pinnedThreadIds, [other.id])
+        sendKey(window, "p", 35)
+        XCTAssertTrue(store.pinnedThreadIds.isEmpty)
+        sendKey(window, "x", 7)
+        XCTAssertEqual(store.pendingConfirmation, .archiveThread(other))
+        XCTAssertEqual(store.selectedThreadId, current.id)
+        store.pendingConfirmation = nil
+    }
+
     func testSidebarSwitchFocusesMessages() throws {
         let previous = ThreadItem(id: "previous", title: "Previous session", provider: .codex, cwd: "/tmp",
                                   createdAt: "", updatedAt: "2026-01-01", status: .idle)
@@ -282,8 +315,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         store.modelCatalog.codex = [ModelOption(id: "gpt-5", label: "GPT-5", efforts: [.low, .high])]
         store.draftModel = "gpt-5"
         store.draftEffort = .high
-        // Exercise focus and rewind routing even when rendering stalls between Escape events.
-        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store, rewindInterval: .seconds(5)))
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
         defer { window.close() }
         window.makeKeyAndOrderFront(nil)
         pumpRunLoop(seconds: 0.3)
@@ -293,13 +325,20 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
             sendKey(window, text, code, flags)
         }
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
         key("\u{1b}", 53)
-        XCTAssertTrue(waitForLayout { window.firstResponder !== editor })
-        key("\u{1b}", 53)
+        XCTAssertTrue(waitForLayout { monitor.scope == .messages })
+        key("R", 15, .shift)
         XCTAssertTrue(waitForLayout { window.firstResponder === editor })
         key("\u{1b}", 53) // Dismiss the rewind picker.
         XCTAssertTrue(window.firstResponder === editor)
+        key("n", 45)
+        XCTAssertEqual(editor.string, "n")
         key("\u{1b}", 53)
+        key("\u{1b}", 53)
+        XCTAssertTrue(waitForLayout { monitor.scope == .sidebar })
+        key("\t", 48)
+        XCTAssertTrue(waitForLayout { monitor.scope == .messages })
         key("k", 40)
         key("i", 34)
         XCTAssertTrue(window.firstResponder === editor)
@@ -358,7 +397,6 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         key("\u{f700}", 126, .function)
         XCTAssertEqual(store.draftEffort, .low)
 
-        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
         monitor.run?(.sidebar)
         pumpRunLoop()
         key("k", 40)

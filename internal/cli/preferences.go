@@ -20,7 +20,7 @@ func portableMac(key string, raw json.RawMessage) bool {
 		if json.Unmarshal(raw, &font) != nil || (font != "" && font != "Menlo" && font != "Monaco" && font != "Helvetica Neue") {
 			return false
 		}
-	case "uiLanguage", "fontSize", "sessionShortcutPrefix", "notifyPermission", "notifyCompletion", "notifyDraft", "hiddenQuotaTools", "themeMode", "dark", "light", "fixed":
+	case "uiLanguage", "fontSize", "notifyPermission", "notifyCompletion", "notifyDraft", "hiddenQuotaTools", "themeMode", "dark", "light", "fixed":
 	default:
 		return false
 	}

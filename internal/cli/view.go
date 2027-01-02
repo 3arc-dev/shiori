@@ -332,6 +332,103 @@ func before(timestamp string, since time.Time) bool {
 	return err != nil || at.Before(since)
 }
 
+type sessionFilter struct {
+	projectID string
+	cwd       string
+	matcher   *state.ProjectMatcher
+}
+
+func newSessionFilter(opts options, projects []domain.Project) (sessionFilter, error) {
+	var filter sessionFilter
+	if projects != nil {
+		filter.matcher = state.NewProjectMatcher(projects)
+	}
+	if opts.has("project") {
+		project, err := state.ResolveProject(projects, opts.get("project"))
+		if err != nil {
+			return filter, err
+		}
+		filter.projectID = project.ID
+	}
+	if opts.has("cwd") {
+		dir, err := filepath.Abs(opts.get("cwd"))
+		if err != nil {
+			return filter, err
+		}
+		filter.cwd = dir
+	}
+	return filter, nil
+}
+
+func (f sessionFilter) matches(cwd string) bool {
+	if f.cwd != "" && cwd != f.cwd {
+		return false
+	}
+	if f.projectID != "" {
+		ref := f.matcher.Find(cwd)
+		return ref != nil && ref.ID == f.projectID
+	}
+	return true
+}
+
+func (c *commandLine) archive(args []string) error {
+	opts, err := parse(args, "project cwd", "")
+	if err != nil {
+		return err
+	}
+	if opts.help {
+		_, err := fmt.Fprint(c.out, commandHelp("archive"))
+		return err
+	}
+	if len(opts.args) != 0 || len(opts.values["project"])+len(opts.values["cwd"]) != 1 ||
+		(opts.get("project") == "" && opts.get("cwd") == "") {
+		return errors.New("Specify exactly one of --project NAME|ID or --cwd DIR")
+	}
+	if err := c.openStore(); err != nil {
+		return err
+	}
+	var ids []string
+	err = c.store.Update(func(tx *state.Tx) error {
+		projects, err := tx.Projects()
+		if err != nil {
+			return err
+		}
+		scope, err := newSessionFilter(opts, projects)
+		if err != nil {
+			return err
+		}
+		threads, err := tx.List(projects)
+		if err != nil {
+			return err
+		}
+		for _, thread := range threads {
+			if thread.ReadOnly || domain.StringValue(thread.ArchivedAt) != nil || !scope.matches(thread.Cwd) {
+				continue
+			}
+			if thread.Running() {
+				return fmt.Errorf("session %s is running", thread.ID)
+			}
+			ids = append(ids, thread.ID)
+		}
+		now := time.Now()
+		for _, id := range ids {
+			if err := tx.SetArchive(id, true, now); err != nil {
+				return err
+			}
+		}
+		if scope.projectID != "" {
+			_, err = tx.RemoveProject(scope.projectID)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	socketapi.Notify(c.store.Root())
+	_, err = fmt.Fprintf(c.out, "Archived %d sessions\n", len(ids))
+	return err
+}
+
 func (c *commandLine) list(opts options, since time.Time) error {
 	var limit int
 	if opts.has("limit") {
@@ -342,7 +439,6 @@ func (c *commandLine) list(opts options, since time.Time) error {
 		limit = n
 	}
 	var rows []listRow
-	var matcher *state.ProjectMatcher
 	var projects []domain.Project
 	ok := !opts.has("project") && c.daemonRead("threads.list", struct{}{}, &rows) && rows != nil
 	if err := c.ctx.Err(); err != nil {
@@ -356,29 +452,15 @@ func (c *commandLine) list(opts options, since time.Time) error {
 		if err != nil {
 			return err
 		}
-		matcher = state.NewProjectMatcher(projects)
+	}
+	scope, err := newSessionFilter(opts, projects)
+	if err != nil {
+		return err
 	}
 	rows = slices.DeleteFunc(rows, func(r listRow) bool {
 		archived := r.ArchivedAt != nil && string(r.ArchivedAt) != "null"
-		return archived != opts.flag("archived") || (opts.flag("waiting") && (r.ReadOnly || r.Status != "waiting_permission"))
+		return archived != opts.flag("archived") || (opts.flag("waiting") && (r.ReadOnly || r.Status != "waiting_permission")) || !scope.matches(r.Cwd)
 	})
-	if opts.has("project") {
-		project, err := state.ResolveProject(projects, opts.get("project"))
-		if err != nil {
-			return err
-		}
-		rows = slices.DeleteFunc(rows, func(r listRow) bool {
-			ref := matcher.Find(r.Cwd)
-			return ref == nil || ref.ID != project.ID
-		})
-	}
-	if opts.has("cwd") {
-		dir, err := filepath.Abs(opts.get("cwd"))
-		if err != nil {
-			return err
-		}
-		rows = slices.DeleteFunc(rows, func(t listRow) bool { return t.Cwd != dir })
-	}
 	if opts.has("since") {
 		rows = slices.DeleteFunc(rows, func(t listRow) bool { return before(t.UpdatedAt, since) })
 	}
@@ -388,8 +470,8 @@ func (c *commandLine) list(opts options, since time.Time) error {
 	if opts.mode == "json" {
 		items := make([]listItem, 0, len(rows))
 		for _, r := range rows {
-			if matcher != nil {
-				r.Project = matcher.Find(r.Cwd)
+			if scope.matcher != nil {
+				r.Project = scope.matcher.Find(r.Cwd)
 			}
 			r.QueuedCount = 0
 			items = append(items, r.listItem)

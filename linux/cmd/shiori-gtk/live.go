@@ -443,7 +443,7 @@ func (p *livePanel) bindInput() {
 	})
 	p.resizeInput()
 	p.editor.Append(scroll)
-	view.SetTooltipText(shortcutText(tr("Send"), "prompt.send") + "\n" + shortcutText(tr("New line"), "prompt.newline"))
+	view.SetTooltipText(shortcutText(tr("Send"), "prompt_field.send") + "\n" + shortcutText(tr("New line"), "prompt_field.newline"))
 	if p.w.focusWhenReady || p.w.sideFocus() < 0 && !p.w.chatScroll.HasFocus() && p.w.search.FocusChild() == nil {
 		p.w.focusWhenReady = false
 		view.GrabFocus()

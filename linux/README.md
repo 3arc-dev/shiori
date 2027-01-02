@@ -98,7 +98,7 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 - Choose **System**, **Japanese** or **English** under **Settings → Display → Language**. Save, then quit and reopen Shiori to apply the language change. System uses the first Japanese or English locale in the desktop language list and defaults to English. Install a Japanese font such as `fonts-noto-cjk` if characters appear as boxes. Provider messages, commands and session names retain their original text.
 - In **Settings → Display**, preview installed fonts and sizes (11–20 pt, default 13 pt). **Save** applies the font to conversation text, session titles and the editor. Timestamps and code previews scale with the size. Toolbar controls keep their size.
 - In **Settings → Color themes**, choose a fixed theme or set a light and dark pair to follow your desktop. Search, filter by appearance, star favorites, browse recent choices or load Base16 YAML. The arrow keys preview colors in the main window. Shiori adjusts low-contrast text without altering the original palette. **Save** keeps the changes and matches native controls in Settings and dialogs to the saved light or dark appearance. Previewing or resetting a palette leaves native controls unchanged until Save. User CSS keeps its priority. Setting `GTK_THEME` leaves native controls under the desktop’s control. Leaving the page restores the saved colors.
-- **Settings → Display → Desktop notifications** lets you choose approvals, task completion or failure, and new drafts separately. Each starts with your previous notification preference. Muting desktop notifications leaves unread markers, draft banners and iPhone delivery unchanged.
+- **Settings → Display → Desktop notifications** lets you choose approvals, task completion or failure, and new drafts separately. Each starts with your previous notification preference. Muting desktop notifications leaves unread markers and iPhone delivery unchanged.
 - Drafts autosave per session. Unsent input during a run stays in memory until the run ends. If the saved version changes or acknowledgement is lost, **Review** the saved draft and your edits before continuing. Check the queue and conversation before sending again. The client never retries a send automatically. If another client deletes the session, use **Recover draft** in the sidebar to copy unsaved text and images before closing.
 
 ### Keyboard
@@ -107,11 +107,11 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 | --- | --- |
 | Ctrl+N / Ctrl+Shift+N | New session / add project |
 | Ctrl+F, then ↑ or ↓ and Enter | Search and open a session |
-| Ctrl+B, S | Focus the sidebar. Use J/K or ↓/↑ to move the outline and Enter to activate a session, group or Show more/fewer. I returns to the editor. |
-| H / L or ← / → | Fold or unfold a project or parent session. Left also moves to the group header. Right opens messages. H in messages returns to the list. |
+| Escape | Move from the prompt to messages, then to the session list. Two quick presses work too. Escape dismisses a completion first. |
+| J/K or ↓/↑ in the session list | Move between rows. Enter activates a session, group or Show more/fewer. I returns to the prompt. |
+| H / L or ← / → | Fold or unfold a project or parent session. Left also moves to the group header. L or → opens messages on a session with no folded children. H in messages returns to the list. |
 | Shift+H / Shift+L | Collapse children first, then groups, or expand in reverse order. The buttons beside search do the same. Search and archives are excluded. |
 | /, G twice, Shift+G, Ctrl+U/D | Search, first row, last row or half a page in the sidebar |
-| Ctrl+B, M or Escape from the prompt | Focus the conversation. Escape dismisses completion first. |
 | J / K, Ctrl+D / Ctrl+U | Scroll a line or half a page down / up with conversation focus |
 | G twice / Shift+G | Start / end of the visible conversation |
 | Shift+K / Shift+J | Previous / next prompt with conversation focus |
@@ -123,12 +123,18 @@ The default prefix is `~/.local`. Installation writes **both** executables, the 
 | Alt+↑ / Alt+↓ | Previous / next prompt in the conversation |
 | ↑ / ↓ in an empty editor | Recall sent prompts without saving a preview |
 | Enter / Shift+Enter | Send or queue / insert a line break or continue a list |
-| Escape twice in the idle editor | Choose a prompt to rewind |
+| Shift+R in messages when idle | Choose a prompt to rewind |
 | Ctrl+, / Ctrl+R / Ctrl+Q | Settings / refresh / quit |
 
-The keyboard menu lists the current prefix shortcuts. Press **Ctrl+B** followed by **Space**, **N**, **Shift+N**, **B**, **F** or **U** for search, new session, add project, back, forward or next unread. Search accepts a pasted full UUID. Escape cancels search and restores the previous focus.
+With the sidebar or messages focused, press **/** to search, **N** for a new session, **Shift+N** to add a project, **B** to go back, **F** to go forward or **U** for the next unread session. Back, forward and next unread keep focus in the same pane. Search accepts a pasted full UUID. Escape cancels search and restores the previous focus.
 
-Edit **Settings → Keyboard**, then **Save**. Existing prefix choices carry over. Saved keymaps keep their old behavior. Restore defaults or add the new bindings (for example, `sidebar.left h left` and `sidebar.right l right`) to opt in. **Restore defaults** changes only the draft. Use one action per line, for example `app.prefix ctrl+space`, `sidebar.down down j ctrl+j` or `prompt.send ctrl+return`. The first word names a context and action. A missing action or `none` disables its binding. Use one key for app and dialog actions. Separate other alternatives with spaces. Lines starting with `#` are comments.
+Use **R** to rename, **X** to archive after confirmation, **Y** to copy the session reference (including the machine prefix when shown), and **P** to pin or unpin. In the sidebar these keys act on the focused session without opening it. They do nothing on group or Show more/fewer rows. In messages they act on the open session. Press **?** in either pane, including on group rows, to open the keyboard shortcuts menu for the focused pane.
+
+Edit **Settings → Keyboard**, then **Save**. Configure the session list (`sessions`), conversation (`session_messages`) and editor (`prompt_field`) independently. For example, `sessions.search /` and `session_messages.search ctrl+j` give search a different key in each pane. Use `prompt_field.send ctrl+return` to change how you send a prompt.
+
+Older maps automatically move `sidebar.*`, `messages.*` and `prompt.*` to the corresponding contexts. Each pane inherits `session.*` shortcuts except for keys already in use there. A custom sidebar search binding takes precedence in the list. The old default `sidebar.search /` yields to `session.search` when present.
+
+**Restore defaults** changes only the draft. The first word names a context and action. A missing action or `none` disables its binding. Use one key for app and dialog actions. Separate other alternatives with spaces. Lines starting with `#` are comments.
 
 Combine `ctrl`, `alt`, `super` or `shift` with a letter, digit, punctuation mark or a named key (`return`, `tab`, `esc`, `space`, `delete`, `backspace`, `plus`, arrows, `home`, `end`, `pageup`, `pagedown`). Use explicit `shift` for uppercase letters. Desktop shortcuts and input methods can take precedence. Native GTK text fields, dialogs and lists also keep their built-in editing and navigation keys.
 
@@ -153,7 +159,7 @@ With the daemon enabled, Shiori connects to the same user's `ui.sock`, checks th
 
 In a new draft, choose the destination machine and project in the header. **New session** follows the selected remote draft or synced owner. The plus button on a local project always starts locally. Review the destination, permissions and prompt before running. Shiori saves the destination with the local draft and opens the synced conversation once the owner confirms sending. If the result is uncertain, check the owner before retrying. A removed or replaced registration requires an explicit destination choice.
 
-The [state directory](../docs/privacy.md#local-state) follows `SHIORI_STATE_DIR`. Session pins in `local/pinned-threads.json` protect sessions from automatic archiving. Desktop preferences, including themes, project pins and the shortcut prefix, live in `$XDG_CONFIG_HOME/shiori/desktop.json` (normally `~/.config/shiori/desktop.json`). Webhook secrets can use `secret-tool` and an unlocked Secret Service keyring. See [configuration](../docs/configuration.md#completion-webhooks).
+The [state directory](../docs/privacy.md#local-state) follows `SHIORI_STATE_DIR`. Session pins in `local/pinned-threads.json` protect sessions from automatic archiving. Desktop preferences, including themes, project pins and keyboard bindings, live in `$XDG_CONFIG_HOME/shiori/desktop.json` (normally `~/.config/shiori/desktop.json`). Webhook secrets can use `secret-tool` and an unlocked Secret Service keyring. See [configuration](../docs/configuration.md#completion-webhooks).
 
 ## Test
 

@@ -465,7 +465,7 @@ final class PasteTextView: NSTextView {
         }
         let map = Keymap.current
         let stroke = KeyStroke(event)
-        let action = map.action("prompt", stroke)
+        let action = map.action("prompt_field", stroke)
         let rewind = map.action("rewind", stroke).flatMap(RewindKey.init(rawValue:))
         let completion = map.action("completion", stroke).flatMap(PromptCompletionKey.init(rawValue:))
         if event.isARepeat && (action == "send" || action == "messages" || action == "nextField" || action == "previousField") {

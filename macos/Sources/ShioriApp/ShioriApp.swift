@@ -114,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
 @main
 struct ShioriApp: App {
-    @AppStorage(Keymap.setting) private var bindings = Keymap.initial
+    @AppStorage(Keymap.setting) private var bindings = Keymap.defaults
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = AppStore()

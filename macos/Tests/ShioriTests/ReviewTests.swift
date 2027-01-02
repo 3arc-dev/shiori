@@ -16,13 +16,12 @@ final class ReviewTests: XCTestCase {
         var draft = ReviewDraft()
         draft.comments.append(ReviewComment(path: "skip", start: nil, end: nil, deleted: false, body: " \n"))
         XCTAssertTrue(draft.feedback.isEmpty)
-        draft.summary = "Overall"
         draft.comments += [
             ReviewComment(path: "one", start: 2, end: 5, deleted: false, body: "Range"),
             ReviewComment(path: "one", start: 2, end: 2, deleted: true, body: "Deletion"),
             ReviewComment(path: "two", start: nil, end: nil, deleted: false, body: "File"),
         ]
-        XCTAssertEqual(draft.feedback, "Review feedback:\n\nOverall\n\n- one:2-5: Range\n\n- one:2 (removed): Deletion\n\n- two: File")
+        XCTAssertEqual(draft.feedback, "Review feedback:\n\n- one:2-5: Range\n\n- one:2 (removed): Deletion\n\n- two: File")
     }
 
     func testCommentEditsFollowIDsAfterDeletion() {
@@ -81,11 +80,20 @@ final class ReviewTests: XCTestCase {
         try "two\n".write(to: source, atomically: true, encoding: .utf8)
         try git("commit", "-am", "topic")
         try "new\n".write(to: root.appendingPathComponent("new file"), atomically: true, encoding: .utf8)
-        let working = try ReviewChanges.load(cwd: sub.path, branch: false)
+        let working = try ReviewChanges.load(cwd: sub.path)
         XCTAssertEqual(working.paths, ["new file"])
         XCTAssertEqual(try working.lines(for: "new file").filter(\.isAddition).map(\.text), ["new"])
-        let branch = try ReviewChanges.load(cwd: sub.path, branch: true)
+        let branches = try ReviewChanges.branches(cwd: sub.path)
+        XCTAssertEqual(branches.defaultBase, "refs/heads/main")
+        XCTAssertTrue(branches.refs.contains("refs/heads/topic"))
+        let branch = try ReviewChanges.load(cwd: sub.path, base: branches.defaultBase)
         XCTAssertEqual(branch.paths, ["new file", "src/item [1].txt"])
         XCTAssertEqual(try branch.lines(for: "src/item [1].txt").filter(\.isDeletion).map(\.text), ["one"])
+        try git("switch", "main")
+        let comparison = try ReviewChanges.load(cwd: sub.path, base: branches.defaultBase, target: "refs/heads/topic")
+        XCTAssertEqual(comparison.paths, ["src/item [1].txt"])
+        XCTAssertEqual(try comparison.lines(for: comparison.paths[0]).filter(\.isAddition).map(\.text), ["two"])
+        let reverse = try ReviewChanges.load(cwd: sub.path, base: "refs/heads/topic", target: branches.defaultBase)
+        XCTAssertTrue(reverse.paths.isEmpty)
     }
 }

@@ -51,11 +51,19 @@ Sign in to Codex and the unified `grok` CLI (2.x) on your Mac. Shiori uses those
 Quick Handoff starts a new session in the same working directory. The receiving agent gets recent turns, Git status when available, and a reference to the local transcript. Check what you’re sharing before switching providers. [Handoff options](docs/cli.md#handoff)
 
 1. In a sample task list project, send Codex “Add a function that returns only completed tasks.” Wait for Codex to finish.
-2. Choose **Hand Off → Quick (use recent turns)**, then select **Grok Build** and a model.
+2. Open **Session Actions (…)** in the session header, choose **Hand Off → Quick (use recent turns)**, then select **Grok Build** and a model.
 3. Enter “Review this change without editing the code.” Choose **Start Quick Handoff**.
 4. Read the review, then follow **Continued from** back to the Codex session. Both conversations remain available.
 
 Shiori keeps history on your machine and has no Shiori cloud service or telemetry. Agents communicate with their providers, and optional notifications send data to the destinations you configure. [Privacy and network access](docs/privacy.md)
+
+## Archive a group of sessions
+
+On Mac, right-click a directory in the sidebar and choose **Archive All Sessions…**. For a registered project, choose **Archive All Sessions and Unregister…**. The count includes pinned sessions, subsessions and rows hidden by search or collapsed groups. **Unregister Project…** alone keeps sessions active.
+
+On iPhone, press and hold a session in the Inbox and choose **Archive All Sessions…** for its project or directory. The project stays registered. From the [CLI](docs/cli.md#commands), use `shiori archive --project NAME` or `shiori archive --cwd DIR`.
+
+Wait for running sessions and pending approvals to finish first. Read-only sessions and working files stay untouched. Archived sessions remain available until [retention cleanup](docs/history-retention.md).
 
 ## Fork a conversation on macOS and Linux
 
@@ -67,7 +75,7 @@ If the text request exceeds 128 KiB, Shiori includes recent context and a path t
 
 ## Rewind a conversation on macOS and Linux
 
-Choose **Rewind to here** on a previous prompt on Mac or **Rewind to this prompt** from a reply’s menu on Linux. You can also press Escape twice in the idle composer. Use ↑ and ↓ to select a prompt, Return to select, or Escape to cancel. Shiori puts that prompt and its attachments back in the editor and hides everything from that prompt onward in the same session. You can change the current provider and model before sending.
+Choose **Rewind to here** on a previous prompt on Mac or **Rewind to this prompt** from a reply’s menu on Linux. You can also press Shift+R while the conversation has focus in an idle session. Use ↑ and ↓ to select a prompt, Return to select, or Escape to cancel. Shiori puts that prompt and its attachments back in the editor and hides everything from that prompt onward in the same session. You can change the current provider and model before sending.
 
 Choose **Undo rewind** above the editor to restore the conversation and your previous draft. Sending commits the replacement and ends undo. The original events remain in the history log. Existing forks and working files stay unchanged.
 
@@ -75,9 +83,9 @@ Shiori uses a matching Codex checkpoint when available. Otherwise it starts a fr
 
 ## Review changes on macOS
 
-In a local session, choose **Review** (the speech bubble in the toolbar) to open the right pane. **Uncommitted** compares the working tree against HEAD. **Branch** compares it against the merge base with the default branch (origin's HEAD, then main or master). Both include untracked files unless Git ignores them. Select a file from the menu and refresh after edits. To review a text file from the conversation, open its link first and choose **Review → File**.
+In a local session, choose **Review** (the speech bubble in the toolbar) to open the right pane. **Uncommitted** compares the working tree against HEAD. **Branch** shows changes since the merge base of **Base** and **Target**. Choose local or remote branches, or keep **Working tree** as the target to include uncommitted edits. Both working tree views include untracked files unless Git ignores them. Scroll through the files or use the file count menu to jump to a diff. Refresh after edits. To review a text file from the conversation, open its link first and choose **Review → File**.
 
-Click a line number to comment, then Shift-click another line to select a range. Removed lines use the old line numbers. Use the bubble beside the filename for a file comment or the bottom field for overall feedback. The comment count opens all notes for editing. Notes stay with the session and working directory while the window is open. **Add to prompt** moves them into the existing draft for you to check and send. It does not post to a forge.
+Click a line number to comment, then Shift-click another line to select a range. Removed lines use the old line numbers. Use the bubble beside the filename for a file comment. Write general instructions directly in the prompt. The comment count opens all notes for editing. Notes stay with the session and working directory while the window is open. **Add to prompt** moves them into the existing draft for you to check and send. It does not post to a forge.
 
 ## Platforms
 
@@ -130,7 +138,7 @@ To replace `/Applications/shiori.app` (this rebuilds, stops a running copy, and 
 
 For UI-only changes, run `./scripts/install-mac.sh --frontend-only`. This rebuilds and reopens the GUI with the installed core, leaving the daemon and its sessions running. If the GUI owns a standalone core, finish its runs and quit the app first. Use the full install for core or protocol changes.
 
-In the app, press **Ctrl+B**, then **Shift+n** to register a project and its working directory. With the project selected, press **Ctrl+B**, then **n** to start a session. Choose an agent, enter a prompt, and press **Enter** to send it. Use **Ctrl+B**, then **Space** to find existing sessions.
+With the session list or conversation focused, press **Shift+n** to register a project and its working directory. With the project selected, press **n** to start a session. Choose an agent, enter a prompt, and press **Enter** to send it. Press **Esc** to leave the prompt, then **/** to find existing sessions.
 
 When you send or queue a message, it appears in the conversation with a clock icon. You can type the next message immediately. Send stays disabled until the request finishes. If submission fails, the app restores the original message and attachments above any new input. Review both before retrying.
 

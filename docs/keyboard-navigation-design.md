@@ -9,19 +9,15 @@ The native desktop UI for the Go version lets users recall sent messages from th
 | Input | Action |
 | --- | --- |
 | `↑` or `↓` in the composer | Move the caret to the adjacent visual line. If there is no line in that direction, step back or forward through sent messages in the current session. |
-| `prefix` → `Space` | Open session search. |
-| `prefix` → `n` | Create an empty session in the current project and focus the composer. |
-| `prefix` → `Shift+n` (uppercase `N`) | Open the project form. Select **Add** to register the project. |
-| `prefix` → `b` or `f` | Go backward or forward through visited sessions. |
+| `/` | Open session search. |
+| `n` | Create an empty session in the current project and focus the composer. |
+| `Shift+n` (uppercase `N`) | Open the project form. Select **Add** to register the project. |
+| `b` or `f` | Go backward or forward through visited sessions. |
 | **Shortcuts** in the upper right | List actions and their keys. Clicking an enabled action runs the same handler as the shortcut. Unavailable actions appear disabled. |
 
-## Prefix and Settings
+## Focus and Settings
 
-On Linux, choose the Ctrl prefix letter under **Settings → Display**. The default is `B`. The client saves changes immediately. The upper-right keyboard menu shows the current assignments. [macOS settings](../macos/Sources/ShioriApp/SettingsView.swift)
-
-1. Consume the configured Ctrl-plus-letter combination and wait for a second key while the main window is active and accepting ordinary input. Search, settings, creation dialogs, and text fields with active IME composition keep their own key handling.
-2. Consume the next non-modifier keystroke once, leave the waiting state, and run the corresponding action. Consume unassigned and unavailable actions too. For example, pressing `Enter` while waiting leaves the message unsent.
-3. Leave the waiting state on `Esc`, after about 1.5 seconds, or when the window loses focus, a modal opens, or settings change. Ignore repeats of a consumed key until release to prevent re-entering the waiting state, running an action twice, or typing into the destination.
+Configure sessions and session_messages independently. Keep editing, IME composition and dialogs independent. Press Esc to move from the prompt to the conversation and again to reach the session list. Use l or → to enter the conversation and i to resume editing. Configure bindings in **Settings → Keyboard**.
 
 ## Sent Messages and Drafts
 
@@ -53,10 +49,10 @@ Keep an in-memory list of full session IDs and the current position per window. 
 
 | Client | Changes and existing entry points |
 | --- | --- |
-| macOS | Handle the prefix in the main `ShioriApp` window and add settings in `SettingsView`. Put the shortcuts button in the upper-right `ContentView` toolbar. Reuse `PopoverSearchField` and model picker navigation for search. The existing `⌘F` continues to open sidebar search. Navigate via `AppStore.selectThread` and create projects through `ProjectEditorSheet` → `saveProject`. [Window and key settings](../macos/Sources/ShioriApp/ShioriApp.swift#L85) · [Upper-right toolbar](../macos/Sources/ShioriApp/ContentView.swift#L1021) · [Project form](../macos/Sources/ShioriApp/ContentView.swift#L4158) |
+| macOS | Handle session keys in the main `ShioriApp` window and add settings in `SettingsView`. Put the shortcuts button in the upper-right `ContentView` toolbar. Reuse `PopoverSearchField` and model picker navigation for search. The existing `⌘F` continues to open sidebar search. Navigate via `AppStore.selectThread` and create projects through `ProjectEditorSheet` → `saveProject`. [Window and key settings](../macos/Sources/ShioriApp/ShioriApp.swift#L85) · [Upper-right toolbar](../macos/Sources/ShioriApp/ContentView.swift#L1021) · [Project form](../macos/Sources/ShioriApp/ContentView.swift#L4158) |
 | Linux GTK | [Sidebar and shortcuts](../linux/cmd/shiori-gtk/sidebar.go) · [Composer](../linux/cmd/shiori-gtk/composer.go) · [Project form and settings](../linux/cmd/shiori-gtk/settings.go) · [Go client](../internal/socketclient/desktop.go) |
 
-`prefix → n` always creates a fresh session ID. Because macOS `createNewDraft` can reuse an existing draft, use its fresh-creation path for this action. Use the current registered project's ID and working directory. If it is unregistered, use the current session's working directory. Disable the action if no working directory can be determined. Resolve the model, permission mode, and additional directories using the existing client and core creation paths. [macOS draft creation](../macos/Sources/ShioriApp/AppStore.swift#L884) · [Core project resolution](../internal/cli/serve.go#L476)
+`n` always creates a fresh session ID. Because macOS `createNewDraft` can reuse an existing draft, use its fresh-creation path for this action. Use the current registered project's ID and working directory. If it is unregistered, use the current session's working directory. Disable the action if no working directory can be determined. Resolve the model, permission mode, and additional directories using the existing client and core creation paths. [macOS draft creation](../macos/Sources/ShioriApp/AppStore.swift#L884) · [Core project resolution](../internal/cli/serve.go#L476)
 
 ## Implementation Order and Acceptance Checks
 
@@ -64,5 +60,5 @@ Keep an in-memory list of full session IDs and the current position per window. 
 | --- | --- |
 | 1. macOS composer and selection | Test explicit line breaks, wrapping, window resizing, trailing blank lines, text selection, Japanese IME, and skill completion. Verify that browsing history restores the draft, attachments, and caret. Ensure a save failure or a switch during a run preserves edits. |
 | 2. Navigation history and search | Mix sidebar, link, and search navigation when going back, going forward, and branching. Exercise soft deletion, fetch failure, and rapid navigation. Test queries combining project names and titles, duplicate titles, a bare `#`, copied short IDs, full IDs, ambiguous matches, and disappearing results. Hover and IME confirmation leave the current session open, while Enter applies edits and a second Enter or a click opens the selected ID. |
-| 3. Prefix, settings, shortcuts, and creation | Test the default `Ctrl+B`, timeout, `Esc`, unassigned keys, modifier-only input, key repeat, and switching windows. Changing the prefix to `G` makes `Ctrl+G → Space` open search and gives `Ctrl+B` back to ordinary input. Check the `prefix → b` binding, shortcut labels, and settings persistence after restart. Keys and clicks run the same actions. Verify that `n` creates a fresh ID even when a draft exists and that `N` opens the project form. Run `npm run test:macos` and `mise exec -- macos/build_app.sh`, then check the built app. |
+| 3. Session keys | Check focus, text input, key repeat, custom bindings and shortcut labels. Keys and clicks run the same actions. Verify that `n` creates a fresh ID even when a draft exists and that `N` opens the project form. Run `npm run test:macos` and `mise exec -- macos/build_app.sh`, then check the built app. |
 | 4. Linux GTK | Run `make -C linux test smoke` on Linux. In the app, check wrapping and trailing blank lines, IME key priority, search confirmation, settings changes, and switching during a send with per-session input restoration. |

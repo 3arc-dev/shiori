@@ -13,11 +13,11 @@ final class SessionShortcutTests: XCTestCase {
         prompt.send ctrl+return
         app.stop none
         """)
-        XCTAssertEqual(map.action("sidebar", KeyStroke("j", [])), "down")
-        XCTAssertEqual(map.action("sidebar", KeyStroke(.downArrow, [])), "down")
-        XCTAssertEqual(map.action("messages", KeyStroke("j", [])), "up")
-        XCTAssertEqual(map.action("prompt", KeyStroke(.return, .control)), "send")
-        XCTAssertNil(map.action("prompt", KeyStroke(.return, [])))
+        XCTAssertEqual(map.action("sessions", KeyStroke("j", [])), "down")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.downArrow, [])), "down")
+        XCTAssertEqual(map.action("session_messages", KeyStroke("j", [])), "up")
+        XCTAssertEqual(map.action("prompt_field", KeyStroke(.return, .control)), "send")
+        XCTAssertNil(map.action("prompt_field", KeyStroke(.return, [])))
         XCTAssertNil(map.shortcut("app.stop"))
         for invalid in ["sidebar.up j", "sidebar.down k", "unknown j", "sidebar.up ctrl+oops"] {
             XCTAssertThrowsError(try Keymap("sidebar.down j\n" + invalid)) {
@@ -27,11 +27,11 @@ final class SessionShortcutTests: XCTestCase {
     }
 
     @MainActor
-    func testPrefixRebindingConsumesOnlyOneCommandAndItsRepeats() throws {
+    func testSessionKeysRespectFocusLocalBindingsAndRepeats() throws {
         _ = NSApplication.shared
         var keys = SessionShortcutKeys()
         let standard = try Keymap(Keymap.defaults)
-        let custom = try Keymap(Keymap.defaults.replacingOccurrences(of: "ctrl+b", with: "ctrl+g"))
+        let custom = try Keymap("app.prefix ctrl+b\nsession.search j\nsidebar.down j\nsession.newSession none")
 
         func key(_ value: String, _ code: UInt16, _ time: TimeInterval,
                  modifiers: NSEvent.ModifierFlags = [], type: NSEvent.EventType = .keyDown,
@@ -41,44 +41,65 @@ final class SessionShortcutTests: XCTestCase {
                 context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: repeats, keyCode: code
             ))
         }
-        for shortcut in [SessionShortcut.sidebar, .messages] {
-            let command = try key(shortcut == .sidebar ? "s" : "m", shortcut == .sidebar ? 1 : 46, 0.2)
-            let prefix = try key("b", 11, 0.1, modifiers: .control)
-            XCTAssertEqual(keys.handle(command, map: standard, enabled: true), .pass)
-            XCTAssertEqual(keys.handle(prefix, map: standard, enabled: true), .consume)
-            XCTAssertEqual(keys.handle(command, map: standard, enabled: false), .pass)
-            XCTAssertEqual(keys.handle(command, map: standard, enabled: true), .pass)
-            XCTAssertEqual(keys.handle(prefix, map: standard, enabled: true), .consume)
-            XCTAssertEqual(keys.handle(command, map: standard, enabled: true), .run(shortcut))
+        let commands: [(String, SessionShortcut)] = [
+            ("/", .search), ("n", .newSession),
+            ("N", .newProject), ("b", .back), ("f", .forward), ("u", .nextUnread),
+            ("r", .rename), ("x", .archive), ("y", .copy), ("p", .pin), ("?", .shortcuts)
+        ]
+        for (value, shortcut) in commands {
+            let event = try key(value, 45, 1, modifiers: value == "N" || value == "?" ? .shift : [])
+            XCTAssertEqual(keys.handle(event, map: standard, scope: nil), .pass)
+            XCTAssertEqual(keys.handle(event, map: standard, scope: .messages), .run(shortcut))
+            XCTAssertEqual(keys.handle(event, map: standard, scope: .sidebar), .run(shortcut))
         }
-        XCTAssertEqual(keys.handle(try key("b", 11, 1, modifiers: .control), map: custom, enabled: true), .pass)
-        XCTAssertEqual(keys.handle(try key("g", 5, 2, modifiers: .control), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("g", 5, 2.1, type: .keyUp), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key(" ", 49, 2.2), map: custom, enabled: true), .run(.search))
-        XCTAssertEqual(keys.handle(try key(" ", 49, 2.3, repeats: true), map: custom, enabled: false), .consume)
-        XCTAssertEqual(keys.handle(try key(" ", 49, 2.4, type: .keyUp), map: custom, enabled: false), .consume)
-        XCTAssertEqual(keys.handle(try key("n", 45, 2.5), map: custom, enabled: true), .pass)
+        XCTAssertEqual(keys.handle(try key("u", 45, 2, repeats: true), map: standard, scope: nil), .consume)
+        XCTAssertEqual(keys.handle(try key("u", 45, 3, type: .keyUp), map: standard, scope: nil), .consume)
+        XCTAssertEqual(keys.handle(try key("b", 11, 4, modifiers: .control), map: standard, scope: .messages), .pass)
+        XCTAssertEqual(keys.handle(try key("j", 38, 5), map: custom, scope: .sidebar), .pass)
+        XCTAssertEqual(keys.handle(try key("j", 38, 6), map: custom, scope: .messages), .run(.search))
+        XCTAssertEqual(keys.handle(try key("n", 45, 7), map: custom, scope: .messages), .pass)
+    }
 
-        XCTAssertEqual(keys.handle(try key("g", 5, 3, modifiers: .control), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("g", 5, 3.1, type: .keyUp), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("N", 45, 3.2, modifiers: .shift), map: custom, enabled: true), .run(.newProject))
-        XCTAssertEqual(keys.handle(try key("g", 5, 4, modifiers: .control), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("f", 3, 5.6), map: custom, enabled: true), .pass)
+    func testIndependentSessionActions() throws {
+        let map = try Keymap("sessions.pin p\nsession_messages.pin z\nsession_messages.copy p")
+        XCTAssertEqual(map.action("sessions", KeyStroke("p", [])), "pin")
+        XCTAssertEqual(map.action("session_messages", KeyStroke("p", [])), "copy")
+        XCTAssertNil(map.action("sessions", KeyStroke("z", [])))
+    }
+
+    func testLegacySearchLeavesSpaceForActivity() throws {
+        let source = "session.search space\nactivity.toggle space return"
+        let legacy = try Keymap("app.prefix ctrl+b\n" + source)
+        XCTAssertNil(legacy.action("session_messages", KeyStroke(.space, [])))
+        XCTAssertEqual(legacy.action("activity", KeyStroke(.space, [])), "toggle")
+        XCTAssertEqual(legacy.action("session_messages", KeyStroke("/", [])), "search")
+        XCTAssertEqual(try Keymap(source).label("session_messages.search"), "space")
+        XCTAssertEqual(try Keymap("app.prefix ctrl+b\n" + source + "\nsession.pin /").label("session_messages.pin"), "/")
     }
 
     func testPaneNavigationDefaults() throws {
         let map = try Keymap(Keymap.defaults)
         XCTAssertTrue(map.traversesSidebar)
+        XCTAssertNil(map.action("session_messages", KeyStroke("s", [])))
+        XCTAssertNil(map.action("session_messages", KeyStroke("m", [])))
+        XCTAssertEqual(map.label("session_messages.shortcuts"), "?")
+        XCTAssertEqual(map.action("session_messages", KeyStroke(.escape, [])), "sessionList")
+        XCTAssertEqual(map.action("sessions", KeyStroke("g", [])), "topTwice")
+        XCTAssertEqual(map.action("sessions", KeyStroke("g", .shift)), "bottom")
+        let old = try Keymap("session.sidebar s\nsession.messages m\nsidebar.down j\nmessages.sidebar h shift+tab\nmessages.rewind esc")
+        XCTAssertEqual(old.action("sessions", KeyStroke("j", [])), "down")
+        XCTAssertEqual(old.action("session_messages", KeyStroke(.escape, [])), "sessionList")
+        XCTAssertEqual(old.action("session_messages", KeyStroke("r", .shift)), "rewind")
         XCTAssertFalse(try Keymap("messages.settings shift+tab").traversesSidebar)
         XCTAssertFalse(try Keymap("sidebar.messages none\nsidebar.previousField shift+tab").traversesSidebar)
-        XCTAssertEqual(map.action("sidebar", KeyStroke(.tab, [])), "messages")
-        XCTAssertEqual(map.action("sidebar", KeyStroke(.tab, .shift)), "previousField")
-        XCTAssertEqual(map.action("messages", KeyStroke(.tab, .shift)), "sidebar")
-        XCTAssertEqual(map.action("messages", KeyStroke("h", [])), "sidebar")
-        XCTAssertEqual(map.action("sidebar", KeyStroke("h", [])), "left")
-        XCTAssertEqual(map.action("sidebar", KeyStroke(.leftArrow, [])), "left")
-        XCTAssertEqual(map.action("sidebar", KeyStroke("l", [])), "right")
-        XCTAssertEqual(map.action("sidebar", KeyStroke(.rightArrow, [])), "right")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.tab, [])), "messages")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.tab, .shift)), "previousField")
+        XCTAssertEqual(map.action("session_messages", KeyStroke(.tab, .shift)), "sessionList")
+        XCTAssertEqual(map.action("session_messages", KeyStroke("h", [])), "sessionList")
+        XCTAssertEqual(map.action("sessions", KeyStroke("h", [])), "left")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.leftArrow, [])), "left")
+        XCTAssertEqual(map.action("sessions", KeyStroke("l", [])), "right")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.rightArrow, [])), "right")
         XCTAssertEqual(map.action("completion", KeyStroke(.tab, [])), "confirm")
     }
 
@@ -129,9 +150,16 @@ final class SessionShortcutTests: XCTestCase {
         let unread = store.groupedThreads.flatMap(\.threads).filter(store.isThreadUnread)
         XCTAssertEqual(unread.count, 2)
         store.selectedThreadId = unread.last?.id
-        XCTAssertEqual(store.nextUnreadId, unread.first?.id)
+        XCTAssertEqual(store.nextUnreadId(recent: false), unread.first?.id)
         store.markThreadRead(ThreadReadPosition(try XCTUnwrap(unread.first)))
-        XCTAssertNil(store.nextUnreadId)
+        XCTAssertNil(store.nextUnreadId(recent: false))
+
+        store.threads[1].cwd = "/tmp/other"
+        store.threads[1].finishedTurnCount = 2
+        store.threads[2].finishedTurnCount = 2
+        store.selectedThreadId = "a"
+        XCTAssertEqual(store.nextUnreadId(recent: true), "b")
+        XCTAssertEqual(store.nextUnreadId(recent: false), "c")
     }
 
     func testSharedHandoffVisitRetainsOwnerAcrossRefreshAndHistoryNavigation() {

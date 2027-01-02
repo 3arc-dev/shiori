@@ -99,7 +99,7 @@ struct SettingsView: View {
     @State private var fontFamilyDraft = ""
     @AppStorage("fontSize") private var fontSize: Double = 13
     @State private var fontSizeDraft: Double = 13
-    @AppStorage(Keymap.setting) private var bindings = Keymap.initial
+    @AppStorage(Keymap.setting) private var bindings = Keymap.defaults
     @State private var bindingsDraft = ""
     @AppStorage("notifyPermission") private var notifyPermission = true
     @State private var notifyPermissionDraft = true
@@ -228,7 +228,7 @@ struct SettingsView: View {
                                 archiveSettings
                             case .keyboard:
                                 Section {
-                                    Text("Use cmd, ctrl, opt and shift with +. Separate alternatives with spaces. Omitted actions are disabled.")
+                                    Text("Use app for global keys. Configure sessions, session_messages and prompt_field independently. Use cmd, ctrl, opt and shift with +. Separate alternatives with spaces. Omitted actions are disabled.")
                                         .font(.caption)
                                     TextEditor(text: $bindingsDraft)
                                         .font(.system(.body, design: .monospaced))
@@ -293,7 +293,7 @@ struct SettingsView: View {
             languageRawDraft = languageRaw
             fontFamilyDraft = NSFontManager.shared.availableFontFamilies.contains(fontFamily) ? fontFamily : ""
             fontSizeDraft = fontSize
-            bindingsDraft = bindings
+            bindingsDraft = Keymap.upgraded(bindings)
             notifyPermissionDraft = notifyPermission
             notifyCompletionDraft = notifyCompletion
             draftNotificationPreference = notifyDraft

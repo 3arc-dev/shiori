@@ -56,7 +56,6 @@ struct ReviewComment: Identifiable, Equatable {
 }
 
 struct ReviewDraft {
-    var summary = ""
     var comments: [ReviewComment] = []
 
     subscript(commentID id: UUID) -> String {
@@ -72,47 +71,63 @@ struct ReviewDraft {
             let body = comment.body.trimmingCharacters(in: .whitespacesAndNewlines)
             return body.isEmpty ? nil : "- \(comment.location): \(body)"
         }
-        let parts = [summary.trimmingCharacters(in: .whitespacesAndNewlines)] + notes
-        let text = parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let text = notes.joined(separator: "\n\n")
         return text.isEmpty ? "" : "Review feedback:\n\n" + text
     }
 }
 
 struct ReviewChanges: Sendable {
     let root: String
-    let base: String
-    let revision: String
+    let revisions: [String]
     let paths: [String]
     let untracked: Set<String>
 
     enum Failure: Error { case unavailable, tooLarge }
 
-    static func load(cwd: String, branch: Bool) throws -> Self {
+    struct Branches: Sendable {
+        let refs: [String]
+        let defaultBase: String
+
+        static func label(_ ref: String) -> String {
+            for prefix in ["refs/heads/", "refs/remotes/"] where ref.hasPrefix(prefix) {
+                return String(ref.dropFirst(prefix.count))
+            }
+            return ref
+        }
+    }
+
+    static func branches(cwd: String) throws -> Branches {
+        guard !cwd.isEmpty else { throw Failure.unavailable }
+        let output = try git(cwd, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"])
+        let refs = output.split(separator: "\n").map(String.init)
+        let upstream = try? git(cwd, ["symbolic-ref", "refs/remotes/origin/HEAD"])
+        let candidates = [upstream.map { String($0.dropLast()) } ?? "", "refs/remotes/origin/main", "refs/heads/main",
+                          "refs/remotes/origin/master", "refs/heads/master"]
+        return Branches(refs: refs, defaultBase: candidates.first(where: refs.contains) ?? refs.first ?? "HEAD")
+    }
+
+    static func load(cwd: String, base: String? = nil, target: String? = nil) throws -> Self {
         guard !cwd.isEmpty else { throw Failure.unavailable }
         let root = try git(cwd, ["rev-parse", "--show-toplevel"]).dropLast()
         guard !root.isEmpty else { throw Failure.unavailable }
         let directory = String(root)
-        var base = "HEAD"
-        var revision = "HEAD"
-        if branch {
-            let upstream = try? git(directory, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
-            let candidates = [upstream.map { String($0.dropLast()) }, "origin/main", "main", "origin/master", "master"]
-            guard let ref = candidates.compactMap({ $0 }).first(where: {
-                (try? git(directory, ["rev-parse", "--verify", $0 + "^{commit}"])) != nil
-            }) else { throw Failure.unavailable }
-            base = ref
-            revision = String(try git(directory, ["merge-base", ref, "HEAD"]).dropLast())
+        var revisions = ["HEAD"]
+        if let base {
+            let tip = try git(directory, ["rev-parse", "--verify", (target ?? "HEAD") + "^{commit}"]).dropLast()
+            let ancestor = try git(directory, ["merge-base", base, String(tip)]).dropLast()
+            revisions = [String(ancestor)]
+            if target != nil { revisions.append(String(tip)) }
         }
-        let tracked = try git(directory, diff + ["--name-only", "-z", revision, "--"])
-        let others = try git(directory, ["ls-files", "--others", "--exclude-standard", "-z"])
+        let tracked = try git(directory, diff + ["--name-only", "-z"] + revisions + ["--"])
+        let others = target == nil ? try git(directory, ["ls-files", "--others", "--exclude-standard", "-z"]) : ""
         let extra = Set(others.split(separator: "\0").map(String.init))
         let paths = Set(tracked.split(separator: "\0").map(String.init)).union(extra).sorted()
-        return Self(root: directory, base: base, revision: revision, paths: paths, untracked: extra)
+        return Self(root: directory, revisions: revisions, paths: paths, untracked: extra)
     }
 
     func lines(for path: String) throws -> [ReviewLine] {
         let isNew = untracked.contains(path)
-        let arguments = isNew ? ["--no-index", "--", "/dev/null", path] : [revision, "--", path]
+        let arguments = isNew ? ["--no-index", "--", "/dev/null", path] : revisions + ["--", path]
         return ReviewLine.patch(try Self.git(root, Self.diff + arguments, noIndex: isNew))
     }
 
