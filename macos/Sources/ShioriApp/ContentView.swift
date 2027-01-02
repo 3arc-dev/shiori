@@ -280,6 +280,55 @@ private struct SidebarSearchField: View {
     }
 }
 
+private struct ConfirmationButton: NSViewRepresentable {
+    let title: String
+    let destructive: Bool
+    let initiallyFocused: Bool
+    let action: () -> Void
+
+    final class Button: NSButton {
+        var initiallyFocused = false
+        var onPress: (() -> Void)?
+
+        // Keep both choices in the Tab loop even with Keyboard Navigation off.
+        override var canBecomeKeyView: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if initiallyFocused { window?.makeFirstResponder(self) }
+        }
+
+        override func keyDown(with event: NSEvent) {
+            if Keymap.current.action("dialog", KeyStroke(event)) == "confirm" {
+                if !event.isARepeat { performClick(nil) }
+            } else {
+                super.keyDown(with: event)
+            }
+        }
+
+        @objc func activate() { onPress?() }
+    }
+
+    func makeNSView(context: Context) -> Button {
+        let button = Button(title: title, target: nil, action: #selector(Button.activate))
+        button.target = button
+        button.initiallyFocused = initiallyFocused
+        button.bezelStyle = .rounded
+        button.hasDestructiveAction = destructive
+        if destructive {
+            button.contentTintColor = .systemRed
+        } else {
+            button.keyEquivalent = "\u{1b}"
+        }
+        return button
+    }
+
+    func updateNSView(_ button: Button, context: Context) {
+        button.title = title
+        button.onPress = action
+    }
+}
+
 struct ContentView: View {
     @Environment(\.disclosureTestDriver) private var navigationDriver
     @Environment(\.systemAppearanceOverride) private var systemAppearanceOverride
@@ -484,22 +533,24 @@ struct ContentView: View {
         } message: {
             Text(store.alertMessage ?? "")
         }
-        .confirmationDialog(
-            confirmationTitle,
-            isPresented: Binding(
-                get: { store.pendingConfirmation != nil },
-                set: { if !$0 { store.pendingConfirmation = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button(confirmationButtonLabel, role: .destructive) {
-                store.confirmPendingAction()
+        .sheet(isPresented: Binding(
+            get: { store.pendingConfirmation != nil },
+            set: { if !$0 { store.pendingConfirmation = nil } }
+        )) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(confirmationTitle).font(.headline).lineLimit(4)
+                Text(confirmationMessage)
+                HStack {
+                    ConfirmationButton(title: UIString.cancelAction.text(language), destructive: false,
+                                       initiallyFocused: !focusArchive) {
+                        store.pendingConfirmation = nil
+                    }
+                    ConfirmationButton(title: confirmationButtonLabel, destructive: true,
+                                       initiallyFocused: focusArchive, action: store.confirmPendingAction)
+                }
             }
-            Button(UIString.cancelAction.text(language), role: .cancel) {
-                store.pendingConfirmation = nil
-            }
-        } message: {
-            Text(confirmationMessage)
+            .padding(22)
+            .frame(width: 340)
         }
         .sheet(item: $projectSheet) { target in
             ProjectEditorSheet(store: store, existing: target.existing, initialCwd: target.initialCwd)
@@ -716,6 +767,11 @@ struct ContentView: View {
             containingThreadId: id,
             in: groups.map { ($0.id, $0.threads.map(\.id)) }
         )
+    }
+
+    private var focusArchive: Bool {
+        if case .archiveThread = store.pendingConfirmation { return true }
+        return false
     }
 
     private var confirmationTitle: String {
@@ -936,6 +992,8 @@ struct ContentView: View {
         case "prompt":
             guard store.canTypePrompt else { return .ignored }
             store.focusPromptTrigger += 1
+        case "messages" where press.key == .tab && !canRun(.messages):
+            isSearchFocused = true
         case "messages": runSessionShortcut(.messages)
         case "previousField": previousFieldTrigger += 1
         case "search": runSessionShortcut(.search)

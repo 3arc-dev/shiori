@@ -146,7 +146,19 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         sendKey(window, "x", 7)
         XCTAssertEqual(store.pendingConfirmation, .archiveThread(other))
         XCTAssertEqual(store.selectedThreadId, current.id)
-        store.pendingConfirmation = nil
+        XCTAssertTrue(waitForLayout { window.attachedSheet?.firstResponder is NSButton })
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let archive = UIString.archive.text(UILanguage.stored())
+        XCTAssertEqual((sheet.firstResponder as? NSButton)?.title, archive)
+        sheet.selectNextKeyView(nil)
+        XCTAssertEqual((sheet.firstResponder as? NSButton)?.title, UIString.cancelAction.text(UILanguage.stored()))
+        sheet.selectPreviousKeyView(nil)
+        XCTAssertEqual((sheet.firstResponder as? NSButton)?.title, archive)
+        sheet.makeFirstResponder(nil)
+        sheet.selectNextKeyView(nil)
+        XCTAssertTrue(sheet.firstResponder is NSButton)
+        sendKey(sheet, "\u{1b}", 53)
+        XCTAssertNil(store.pendingConfirmation)
     }
 
     func testSidebarSwitchFocusesMessages() throws {
@@ -264,6 +276,8 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         sendKey(window, "h", 4)
         sendKey(window, "h", 4)
         XCTAssertFalse(store.sidebarExpansion.expandedIds.contains(group.id))
+        sendKey(window, "\t", 48)
+        XCTAssertTrue((window.firstResponder as? NSTextView)?.isFieldEditor == true)
         Task { await transport.resume() }
         pumpRunLoop()
         XCTAssertTrue(store.canFocusMessages)
