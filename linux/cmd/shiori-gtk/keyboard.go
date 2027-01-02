@@ -26,7 +26,6 @@ import (
 )
 
 const defaultBindings = `# One action per line. Use none to disable.
-app.prefix ctrl+b
 app.settings ctrl+,
 app.newSession ctrl+n
 app.newProject ctrl+shift+n
@@ -41,10 +40,10 @@ app.nextPrompt alt+down
 app.refresh ctrl+r
 app.quit ctrl+q
 
-# Second key after app.prefix
+# With sidebar or message focus
 session.sidebar s
 session.messages m
-session.search space
+session.search /
 session.newSession n
 session.newProject shift+n
 session.back b
@@ -135,19 +134,7 @@ func (p preferences) keySource() string {
 	if p.Keyboard != nil {
 		return *p.Keyboard
 	}
-	prefix := strings.ToLower(p.Prefix)
-	if len(prefix) != 1 || prefix[0] < 'a' || prefix[0] > 'z' || prefix == "b" {
-		return defaultBindings
-	}
-	// A legacy prefix already took precedence over a matching global shortcut.
-	lines := strings.Split(defaultBindings, "\n")
-	for i, line := range lines {
-		if strings.HasPrefix(line, "app.") && strings.HasSuffix(line, " ctrl+"+prefix) {
-			name, _, _ := strings.Cut(line, " ")
-			lines[i] = name + " none"
-		}
-	}
-	return strings.Replace(strings.Join(lines, "\n"), "app.prefix ctrl+b", "app.prefix ctrl+"+prefix, 1)
+	return defaultBindings
 }
 
 func stroke(key uint, mods gdk.ModifierType) keyStroke {
@@ -201,6 +188,9 @@ func parseKeymap(source string) (keymap, error) {
 			continue
 		}
 		name := words[0]
+		if name == "app.prefix" { // Ignore obsolete lines in saved keymaps.
+			continue
+		}
 		scope, action, _ := strings.Cut(name, ".")
 		invalid := func(reason string) (keymap, error) {
 			return keymap{}, fmt.Errorf(tr("Line %d (%s) — %s"), i+1, name, reason)
@@ -244,16 +234,7 @@ func (m keymap) action(scope string, key uint, mod gdk.ModifierType) string {
 }
 
 func (m keymap) label(name string) string {
-	label := m.labels[name]
-	if strings.HasPrefix(name, "session.") {
-		if m.labels["app.prefix"] == "" {
-			return ""
-		}
-		if label != "" {
-			label = m.labels["app.prefix"] + ", " + label
-		}
-	}
-	return label
+	return m.labels[name]
 }
 
 func shortcutText(title, name string) string {
@@ -264,7 +245,7 @@ func shortcutText(title, name string) string {
 }
 
 func (w *window) keyboardSettings(_ *gtk.Window, panel *gtk.Box) {
-	panel.Append(paragraph(tr("One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Session actions follow the prefix."), "dim-label"))
+	panel.Append(paragraph(tr("One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Session actions apply in the sidebar and messages. Local bindings take priority."), "dim-label"))
 	editor, area := textArea(w.prefs.keySource(), 220)
 	area.SetVExpand(true)
 	area.SetHasFrame(true)
@@ -287,7 +268,7 @@ func (w *window) keyboardSettings(_ *gtk.Window, panel *gtk.Box) {
 		next.Keyboard = &source
 		if w.saveSection(next, result, save) {
 			bindings = keys
-			w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
+			w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
 			w.updateShortcutLabels()
 			w.renderHeader()
 		}
@@ -362,8 +343,6 @@ func (w *window) cancelSearch() {
 
 func (w *window) runShortcut(action string) {
 	switch action {
-	case "prefix":
-		w.prefixUntil = time.Now().Add(1500 * time.Millisecond)
 	case "sidebar":
 		w.hideOptions()
 		w.focusWhenReady = false
@@ -411,6 +390,27 @@ func (w *window) runShortcut(action string) {
 	}
 }
 
+func (w *window) sessionShortcut(key uint, state gdk.ModifierType, sidebar bool) bool {
+	command := bindings.action("session", key, state)
+	if command == "" {
+		return false
+	}
+	previous := w.sel
+	w.runShortcut(command)
+	if w.sel == previous {
+		return true
+	}
+	switch command {
+	case "back", "forward", "nextUnread":
+		if sidebar {
+			w.focusSidebar("session:" + w.sel)
+		} else {
+			w.focusMessages()
+		}
+	}
+	return true
+}
+
 func (w *window) shortcuts() {
 	control := gtk.NewEventControllerKey()
 	control.SetPropagationPhase(gtk.PhaseCapture)
@@ -429,14 +429,9 @@ func (w *window) shortcuts() {
 			return false
 		}
 		now := time.Now()
-		prefix := now.Before(w.prefixUntil)
 		rewind := now.Before(w.escapeUntil)
 		top := now.Before(w.topUntil)
-		w.prefixUntil, w.escapeUntil, w.topUntil = time.Time{}, time.Time{}, time.Time{}
-		if prefix {
-			w.runShortcut(bindings.action("session", key, state))
-			return true
-		}
+		w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
 		if w.prompt.HasFocus() && len(w.candidates) > 0 {
 			switch bindings.action("completion", key, state) {
 			case "confirm":
@@ -545,7 +540,7 @@ func (w *window) shortcuts() {
 					w.escapeUntil = now.Add(650 * time.Millisecond)
 				}
 			default:
-				return false
+				return w.sessionShortcut(key, state, false)
 			}
 			return true
 		}
@@ -597,7 +592,7 @@ func (w *window) shortcuts() {
 				}
 				return true
 			default:
-				return false
+				return w.sessionShortcut(key, state, true)
 			}
 			b := w.sideControls[i].button
 			b.GrabFocus()

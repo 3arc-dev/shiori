@@ -75,11 +75,14 @@ launch "$link"
 wait_for has_input 'first prompt'
 check_state "$id" draft 0 'first prompt'
 # Focus moves must not edit the prompt or activate a row while browsing.
-key ctrl+b s k j Left Left Right j Right h shift+h shift+l g g shift+g slash Escape i
+key Escape s k j Left Left Right j Right h shift+h shift+l g g shift+g slash Escape i
 wait_for has_input 'first prompt'
 key shift+Tab shift+Tab Tab i
 wait_for has_input 'first prompt'
-key ctrl+b m j k g g shift+g i
+key Escape s m slash
+xdotool type 'smnNbfuu'
+wait_for has_input 'smnNbfuu'
+key Escape j k g g shift+g i
 wait_for has_input 'first prompt'
 key Tab shift+Tab
 wait_for has_input 'first prompt'
@@ -309,7 +312,7 @@ launch "$link"
 recall_first() {
     # The window may be mapped before its session is ready. Target the
     # editor explicitly and clear the selection left by has_input.
-    key ctrl+b m i End Up
+    key Escape i End Up
     has_input 'first prompt'
 }
 wait_for recall_first

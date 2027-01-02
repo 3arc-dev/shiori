@@ -353,7 +353,7 @@ func TestSplitNotificationPreferences(t *testing.T) {
 			t.Fatal(err)
 		}
 		p = loadPrefs()
-		if p.NotifyPermission != enabled || p.NotifyCompletion != enabled || p.NotifyDraft != enabled || p.Prefix != "q" {
+		if p.NotifyPermission != enabled || p.NotifyCompletion != enabled || p.NotifyDraft != enabled {
 			t.Fatal(p)
 		}
 		p.NotifyCompletion = !enabled
@@ -820,10 +820,21 @@ func TestNestedSidebarLevel(t *testing.T) {
 func TestKeyboardBindings(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := loadPrefs()
-	p.Prefix = "q"
 	m, err := parseKeymap(p.keySource())
-	if err != nil || m.action("app", 'q', gdk.ControlMask) != "prefix" || m.label("app.quit") != "" || m.label("session.sidebar") != "ctrl+q, s" {
-		t.Fatalf("legacy prefix: %v %s", err, m.label("session.sidebar"))
+	if err != nil || m.action("app", 'b', gdk.ControlMask) != "" || m.label("app.quit") != "ctrl+q" {
+		t.Fatalf("default shortcuts: %v", err)
+	}
+	for action, key := range map[string]string{
+		"sidebar": "s", "messages": "m", "search": "/", "newSession": "n",
+		"newProject": "shift+n", "back": "b", "forward": "f", "nextUnread": "u",
+	} {
+		k, ok := parseStroke(key)
+		if !ok || m.action("session", k.key, k.mod) != action || m.label("session."+action) != key {
+			t.Errorf("expected session.%s on %s", action, key)
+		}
+	}
+	if m.action("sidebar", '/', 0) != "search" || m.action("sidebar", 'h', 0) != "left" || m.action("sidebar", 'l', 0) != "right" {
+		t.Fatal("missing local shortcuts")
 	}
 	if m.action("messages", 'K', gdk.ShiftMask|gdk.LockMask) != "previousPrompt" || m.action("prompt", gdk.KEY_ISO_Left_Tab, 0) != "previousField" ||
 		m.action("completion", gdk.KEY_KP_Enter, 0) != "confirm" || m.action("sidebar", 'j', 0) != "down" || m.action("prompt", 'j', 0) != "" {
@@ -832,18 +843,19 @@ func TestKeyboardBindings(t *testing.T) {
 	if m.action("sidebar", gdk.KEY_Left, 0) != "left" || m.action("sidebar", gdk.KEY_Right, 0) != "right" || m.action("sidebar", 'l', gdk.ShiftMask) != "expandAll" || m.action("messages", gdk.KEY_ISO_Left_Tab, 0) != "sidebar" {
 		t.Fatal("missing sidebar navigation")
 	}
-	for _, bad := range []string{"app.search", "app.search ctrl+f ctrl+h", "unknown.action b", "prompt.send ctrl+ctrl+j", "prompt.send none\nprompt.send tab", "sidebar.down j\nsidebar.up J", "app.prefix ctrl+j\napp.quit CTRL+J", "prompt.send shfit+return"} {
+	for _, bad := range []string{"app.search", "app.search ctrl+f ctrl+h", "unknown.action b", "prompt.send ctrl+ctrl+j", "prompt.send none\nprompt.send tab", "sidebar.down j\nsidebar.up J", "app.search ctrl+j\napp.quit CTRL+J", "prompt.send shfit+return"} {
 		if _, err := parseKeymap(bad); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
-	custom := "# comment\napp.prefix ctrl+space\nmessages.up k ctrl+k\nprompt.send ctrl+return\nsidebar.up none"
+	custom := "# comment\napp.prefix ctrl+space\nsession.search space\nmessages.up k ctrl+k\nprompt.send ctrl+return\nsidebar.up none"
 	p.Keyboard = &custom
 	if err := p.write(); err != nil {
 		t.Fatal(err)
 	}
 	m, err = parseKeymap(loadPrefs().keySource())
-	if err != nil || m.action("prompt", gdk.KEY_Return, gdk.ControlMask) != "send" || m.action("prompt", gdk.KEY_Return, 0) != "" || m.action("messages", 'k', gdk.ControlMask) != "up" || m.label("sidebar.up") != "" {
+	if err != nil || m.label("app.prefix") != "" || m.action("app", gdk.KEY_space, gdk.ControlMask) != "" || m.label("session.search") != "space" ||
+		m.action("prompt", gdk.KEY_Return, gdk.ControlMask) != "send" || m.action("prompt", gdk.KEY_Return, 0) != "" || m.action("messages", 'k', gdk.ControlMask) != "up" || m.label("sidebar.up") != "" {
 		t.Fatal(err)
 	}
 }
