@@ -228,7 +228,7 @@ struct SettingsView: View {
                                 archiveSettings
                             case .keyboard:
                                 Section {
-                                    Text("Session keys work in the list and conversation. Use cmd, ctrl, opt and shift with +. Separate alternatives with spaces. Omitted actions are disabled.")
+                                    Text("Use app for global keys. Configure session_list, session_view and prompt_field independently. Use cmd, ctrl, opt and shift with +. Separate alternatives with spaces. Omitted actions are disabled.")
                                         .font(.caption)
                                     TextEditor(text: $bindingsDraft)
                                         .font(.system(.body, design: .monospaced))

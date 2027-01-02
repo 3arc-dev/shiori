@@ -849,31 +849,47 @@ func TestKeyboardBindings(t *testing.T) {
 		t.Fatalf("default shortcuts: %v", err)
 	}
 	for action, key := range map[string]string{
-		"sidebar": "s", "messages": "m", "search": "/", "newSession": "n",
+		"search": "/", "newSession": "n",
 		"newProject": "shift+n", "back": "b", "forward": "f", "nextUnread": "u",
-		"rename": "r", "archive": "x", "copy": "y", "pin": "p", "shortcuts": "shift+/",
+		"rename": "r", "archive": "x", "copy": "y", "pin": "p", "shortcuts": "?",
 	} {
 		k, ok := parseStroke(key)
-		if !ok || m.action("session", k.key, k.mod) != action || m.label("session."+action) != key {
-			t.Errorf("expected session.%s on %s", action, key)
+		for _, scope := range []string{"session_list", "session_view"} {
+			if !ok || m.action(scope, k.key, k.mod) != action || m.label(scope+"."+action) != key {
+				t.Errorf("expected %s.%s on %s", scope, action, key)
+			}
 		}
 	}
-	if m.action("session", gdk.KEY_question, gdk.ShiftMask) != "shortcuts" ||
+	if m.action("session_list", gdk.KEY_question, gdk.ShiftMask) != "shortcuts" ||
+		m.action("session_view", gdk.KEY_slash, gdk.ShiftMask) != "shortcuts" ||
 		m.action("app", 'R', gdk.ControlMask|gdk.ShiftMask) != "rename" ||
 		m.action("app", gdk.KEY_Delete, gdk.ControlMask|gdk.ShiftMask) != "archive" {
 		t.Fatal("shifted question mark or app shortcuts failed")
 	}
-	if m.action("sidebar", '/', 0) != "search" || m.action("sidebar", 'h', 0) != "left" || m.action("sidebar", 'l', 0) != "right" {
+	if m.action("session_list", 'h', 0) != "left" || m.action("session_list", 'l', 0) != "right" {
 		t.Fatal("missing local shortcuts")
 	}
-	if m.action("messages", 'K', gdk.ShiftMask|gdk.LockMask) != "previousPrompt" || m.action("prompt", gdk.KEY_ISO_Left_Tab, 0) != "previousField" ||
-		m.action("completion", gdk.KEY_KP_Enter, 0) != "confirm" || m.action("sidebar", 'j', 0) != "down" || m.action("prompt", 'j', 0) != "" {
+	if m.action("session_view", 'K', gdk.ShiftMask|gdk.LockMask) != "previousPrompt" || m.action("prompt_field", gdk.KEY_ISO_Left_Tab, 0) != "previousField" ||
+		m.action("completion", gdk.KEY_KP_Enter, 0) != "confirm" || m.action("session_list", 'j', 0) != "down" || m.action("prompt_field", 'j', 0) != "" {
 		t.Fatal("context or key normalization failed")
 	}
-	if m.action("sidebar", gdk.KEY_Left, 0) != "left" || m.action("sidebar", gdk.KEY_Right, 0) != "right" || m.action("sidebar", 'l', gdk.ShiftMask) != "expandAll" || m.action("messages", gdk.KEY_ISO_Left_Tab, 0) != "sidebar" {
+	if m.action("session_list", gdk.KEY_Left, 0) != "left" || m.action("session_list", gdk.KEY_Right, 0) != "right" || m.action("session_list", 'l', gdk.ShiftMask) != "expandAll" || m.action("session_view", gdk.KEY_ISO_Left_Tab, 0) != "sessionList" {
 		t.Fatal("missing sidebar navigation")
 	}
-	for _, bad := range []string{"app.search", "app.search ctrl+f ctrl+h", "unknown.action b", "prompt.send ctrl+ctrl+j", "prompt.send none\nprompt.send tab", "sidebar.down j\nsidebar.up J", "app.search ctrl+j\napp.quit CTRL+J", "prompt.send shfit+return"} {
+	if m.action("prompt_field", gdk.KEY_Escape, 0) != "messages" || m.action("session_view", gdk.KEY_Escape, 0) != "sessionList" ||
+		m.action("session_view", 'h', 0) != "sessionList" || m.action("session_view", 'i', 0) != "prompt" ||
+		m.action("session_view", 'R', gdk.ShiftMask) != "rewind" {
+		t.Fatal("missing focus or rewind bindings")
+	}
+	for _, scope := range []string{"session_list", "session_view"} {
+		if m.action(scope, 's', 0) != "" || m.action(scope, 'm', 0) != "" {
+			t.Errorf("obsolete focus keys in %s", scope)
+		}
+		if m.action(scope, 'g', 0) != "topTwice" || m.action(scope, 'G', gdk.ShiftMask) != "bottom" {
+			t.Errorf("missing gg/G in %s", scope)
+		}
+	}
+	for _, bad := range []string{"session_view.shortcuts ?\nsession_view.search shift+/", "app.search", "app.search ctrl+f ctrl+h", "unknown.action b", "prompt_field.send ctrl+ctrl+j", "prompt_field.send none\nprompt_field.send tab", "session_list.down j\nsession_list.up J", "app.search ctrl+j\napp.quit CTRL+J", "prompt_field.send shfit+return"} {
 		if _, err := parseKeymap(bad); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
@@ -884,9 +900,47 @@ func TestKeyboardBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err = parseKeymap(loadPrefs().keySource())
-	if err != nil || m.label("app.prefix") != "" || m.action("app", gdk.KEY_space, gdk.ControlMask) != "" || m.label("session.search") != "/" || m.action("session", gdk.KEY_space, 0) != "" ||
-		m.action("prompt", gdk.KEY_Return, gdk.ControlMask) != "send" || m.action("prompt", gdk.KEY_Return, 0) != "" || m.action("messages", 'k', gdk.ControlMask) != "up" || m.label("sidebar.up") != "" {
+	if err != nil || m.label("app.prefix") != "" || m.action("app", gdk.KEY_space, gdk.ControlMask) != "" || m.label("session_list.search") != "/" || m.label("session_view.search") != "/" || m.action("session_view", gdk.KEY_space, 0) != "" ||
+		m.action("prompt_field", gdk.KEY_Return, gdk.ControlMask) != "send" || m.action("prompt_field", gdk.KEY_Return, 0) != "" || m.action("session_view", 'k', gdk.ControlMask) != "up" || m.label("session_list.up") != "" {
 		t.Fatal(err)
+	}
+}
+
+func TestLegacyKeyboardBindings(t *testing.T) {
+	for _, tc := range []struct{ old, want string }{
+		{"session.sidebar s\nsession.messages m\nsession.shortcuts shift+/\nsidebar.search /\nmessages.sidebar h shift+tab\nmessages.rewind esc",
+			"session_list.shortcuts ?\nsession_view.shortcuts ?\nsession_list.search /\nsession_view.sessionList esc h shift+tab\nsession_view.rewind shift+r"},
+		{"sidebar.search ctrl+j\nmessages.sidebar none\nmessages.rewind alt+r",
+			"session_list.search ctrl+j\nsession_view.sessionList none\nsession_view.rewind alt+r"},
+		{"app.prefix ctrl+space\nsession.search space\nsession.copy /\nmessages.sidebar left\nmessages.rewind none",
+			"session_list.search space\nsession_view.search space\nsession_list.copy /\nsession_view.copy /\nsession_view.sessionList left\nsession_view.rewind none"},
+		{"messages.sidebar h shift+tab\nmessages.rewind esc\nmessages.up shift+r",
+			"session_view.sessionList h shift+tab\nsession_view.rewind esc\nsession_view.up shift+r"},
+	} {
+		source := preferences{Keyboard: &tc.old}.keySource()
+		if strings.TrimSpace(source) != tc.want || migrateKeymap(source) != source {
+			t.Errorf("migrated %q to %q, want %q", tc.old, source, tc.want)
+		}
+		if _, err := parseKeymap(tc.old); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestPaneKeyboardBindings(t *testing.T) {
+	for _, tc := range []struct{ source, action, list, view string }{
+		{"session_list.copy a\nsession_view.copy b", "copy", "a", "b"},
+		{"session_list.copy none\nsession_view.copy y", "copy", "", "y"},
+		{"sidebar.search /\nsession.search ctrl+j", "search", "ctrl+j", "ctrl+j"},
+		{"session.search ctrl+j\nsidebar.search alt+s", "search", "alt+s", "ctrl+j"},
+		{"session.search /\nsidebar.search none", "search", "", "/"},
+		{"session.copy j ctrl+k ? y\nsidebar.down J\nmessages.up CTRL+K shift+/", "copy", "ctrl+k / ? / y", "j / y"},
+		{"messages.up y\nsession.copy y", "copy", "y", ""},
+	} {
+		m, err := parseKeymap(tc.source)
+		if err != nil || m.label("session_list."+tc.action) != tc.list || m.label("session_view."+tc.action) != tc.view {
+			t.Errorf("%q: labels %v, error %v", tc.source, m.labels, err)
+		}
 	}
 }
 

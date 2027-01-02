@@ -35,7 +35,8 @@ func (w *window) mutate(method string, args params, done func(mutation)) {
 func (w *window) renderHeader() {
 	clear(w.header)
 	w.header.Append(icon("sidebar-show", tr("Toggle sidebar"), func() { w.sidebar.SetVisible(!w.sidebar.Visible()) }))
-	w.shortcutButton = icon("input-keyboard", shortcutText(tr("Keyboard shortcuts"), "session.shortcuts"), func() { w.showShortcuts(w.detail) })
+	w.shortcutButton = icon("input-keyboard", tr("Keyboard shortcuts"), func() { w.showShortcuts(w.sideFocus()) })
+	w.shortcutButton.SetFocusOnClick(false)
 	defer w.header.Append(w.shortcutButton)
 	s := w.detail
 	if s == nil {

@@ -160,7 +160,7 @@ type window struct {
 	sideControls                     []sideControl
 	showAll                          map[string]bool
 	resultIDs                        []string
-	escapeUntil, topUntil            time.Time
+	topUntil                         time.Time
 	results                          []*gtk.Button
 	searchIndex                      int
 
@@ -270,7 +270,7 @@ func newWindow(app *gtk.Application) *window {
 			w.refreshSuggestion()
 			w.refreshPeers()
 		} else {
-			w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
+			w.topUntil = time.Time{}
 		}
 		w.readVisibleReply()
 	})
@@ -653,7 +653,7 @@ func (w *window) choose(id string) {
 	w.rememberPosition()
 	w.epoch++
 	w.hidePreview()
-	w.escapeUntil, w.topUntil = time.Time{}, time.Time{}
+	w.topUntil = time.Time{}
 	w.focusWhenReady = false
 	w.dropLive()
 	w.location = nil

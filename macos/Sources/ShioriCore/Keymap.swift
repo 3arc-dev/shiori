@@ -27,6 +27,7 @@ package struct KeyStroke: Equatable {
     }
 
     init?(_ token: String) {
+        if token == "?" { self.init("/", .shift); return }
         var parts = token.lowercased().components(separatedBy: "+")
         let name = parts.removeLast()
         let names: [String: KeyEquivalent] = [
@@ -55,60 +56,66 @@ package struct Keymap {
     app.stop cmd+.
     app.archive cmd+delete
 
-    # Direct keys in the session list and conversation
-    session.sidebar s
-    session.messages m
-    session.search /
-    session.newSession n
-    session.newProject shift+n
-    session.back b
-    session.forward f
-    session.nextUnread u
-    session.rename r
-    session.archive x
-    session.copy y
-    session.pin p
-    session.shortcuts shift+/
+    session_list.up up k
+    session_list.down down j
+    session_list.prompt i
+    session_list.open return
+    session_list.left h left
+    session_list.right l right
+    session_list.collapseAll shift+h
+    session_list.expandAll shift+l
+    session_list.messages tab
+    session_list.previousField shift+tab
+    session_list.topTwice g
+    session_list.bottom shift+g
+    session_list.halfUp ctrl+u
+    session_list.halfDown ctrl+d
+    session_list.search /
+    session_list.newSession n
+    session_list.newProject shift+n
+    session_list.back b
+    session_list.forward f
+    session_list.nextUnread u
+    session_list.rename r
+    session_list.archive x
+    session_list.copy y
+    session_list.pin p
+    session_list.shortcuts ?
 
-    sidebar.up up k
-    sidebar.down down j
-    sidebar.prompt i
-    sidebar.open return
-    sidebar.left h left
-    sidebar.right l right
-    sidebar.collapseAll shift+h
-    sidebar.expandAll shift+l
-    sidebar.messages tab
-    sidebar.previousField shift+tab
-    sidebar.topTwice g
-    sidebar.bottom shift+g
-    sidebar.halfUp ctrl+u
-    sidebar.halfDown ctrl+d
-    sidebar.search /
+    session_view.up k
+    session_view.down j
+    session_view.halfUp ctrl+u
+    session_view.halfDown ctrl+d
+    session_view.previousPrompt shift+k
+    session_view.nextPrompt shift+j
+    session_view.topTwice g
+    session_view.bottom shift+g
+    session_view.prompt i tab
+    session_view.settings none
+    session_view.sessionList esc h shift+tab
+    session_view.rewind shift+r
+    session_view.search /
+    session_view.newSession n
+    session_view.newProject shift+n
+    session_view.back b
+    session_view.forward f
+    session_view.nextUnread u
+    session_view.rename r
+    session_view.archive x
+    session_view.copy y
+    session_view.pin p
+    session_view.shortcuts ?
+
+    prompt_field.send return
+    prompt_field.newline shift+return
+    prompt_field.messages esc
+    prompt_field.previous up
+    prompt_field.next down
+    prompt_field.nextField tab
+    prompt_field.previousField shift+tab
+
     search.clear esc
-
-    messages.up k
-    messages.down j
-    messages.halfUp ctrl+u
-    messages.halfDown ctrl+d
-    messages.previousPrompt shift+k
-    messages.nextPrompt shift+j
-    messages.topTwice g
-    messages.bottom shift+g
-    messages.prompt i tab
-    messages.settings none
-    messages.sidebar h shift+tab
-    messages.rewind esc
     activity.toggle space return
-
-    prompt.send return
-    prompt.newline shift+return
-    prompt.messages esc
-    prompt.previous up
-    prompt.next down
-    prompt.nextField tab
-    prompt.previousField shift+tab
-
     completion.moveUp up
     completion.moveDown down
     completion.confirm return tab
@@ -146,23 +153,65 @@ package struct Keymap {
         package var errorDescription: String? { message }
     }
 
-    // The old search chord ended in Space, which also activates focused controls.
+    // Preserve pane-specific overrides when splitting a saved session binding.
     package static func upgraded(_ source: String) -> String {
-        guard source.contains("app.prefix") else { return source }
-        var lines = source.components(separatedBy: "\n")
-        var prefix: Int?
-        var slashTaken = false
-        var search: Int?
-        for (index, line) in lines.enumerated() {
-            let words = line.split(whereSeparator: \.isWhitespace)
-            guard let name = words.first else { continue }
-            if name == "app.prefix" { prefix = index }
-            if name.hasPrefix("session."), words.dropFirst().contains("/") { slashTaken = true }
-            if name == "session.search", words.count == 2, words[1].lowercased() == "space" { search = index }
+        guard ["session.", "sidebar.", "messages.", "prompt.", "app.prefix"].contains(where: source.contains)
+        else { return source }
+        var lines = source.components(separatedBy: "\n").map { $0 == "# Second key after app.prefix" ? "" : $0 }
+        let rows = lines.map { $0.split(whereSeparator: \.isWhitespace).map(String.init) }
+        let prefix = rows.contains { $0.first == "app.prefix" }
+        let slashTaken = rows.contains { $0.first?.hasPrefix("session.") == true && $0.contains("/") }
+        let hasSearch = rows.contains { $0.first == "session.search" }
+        let viewKeys = rows.filter { $0.first?.hasPrefix("messages.") == true && $0.first != "messages.rewind" }
+            .flatMap { $0.dropFirst().map { $0.lowercased() } }
+        let moveRewind = rows.contains { $0 == ["messages.rewind", "esc"] } && !viewKeys.contains("shift+r")
+        var local: [String: [KeyStroke]] = [:]
+        var shared: [(Int, String, [String])] = []
+        for (index, words) in rows.enumerated() {
+            guard let name = words.first, !name.hasPrefix("#") else { continue }
+            var keys = words.dropFirst().map { $0.lowercased() }
+            let action: String
+            switch name {
+            case "app.prefix", "session.sidebar", "session.messages":
+                lines[index] = ""
+                continue
+            case "messages.sidebar":
+                action = "session_view.sessionList"
+                if keys == ["h", "shift+tab"], !viewKeys.contains("esc"),
+                   moveRewind || !rows.contains(where: { $0.first == "messages.rewind" && $0.contains("esc") }) {
+                    keys.insert("esc", at: 0)
+                }
+            case "messages.rewind":
+                action = "session_view.rewind"
+                if moveRewind { keys = ["shift+r"] }
+            case "sidebar.search" where hasSearch && keys == ["/"]:
+                lines[index] = ""
+                continue
+            default:
+                if name.hasPrefix("session.") {
+                    if name == "session.search", prefix, !slashTaken, keys == ["space"] { keys = ["/"] }
+                    if name == "session.shortcuts", keys == ["shift+/"] { keys = ["?"] }
+                    shared.append((index, String(name.dropFirst(8)), keys))
+                    continue
+                }
+                if name.hasPrefix("sidebar.") { action = "session_list." + name.dropFirst(8) }
+                else if name.hasPrefix("messages.") { action = "session_view." + name.dropFirst(9) }
+                else if name.hasPrefix("prompt.") { action = "prompt_field." + name.dropFirst(7) }
+                else { action = name }
+            }
+            local[action] = keys.compactMap(KeyStroke.init)
+            if name != action { lines[index] = ([action] + keys).joined(separator: " ") }
         }
-        guard let prefix else { return source }
-        if let search, !slashTaken { lines[search] = "session.search /" }
-        lines[prefix] = ""
+        for (index, suffix, keys) in shared {
+            lines[index] = ["session_list.", "session_view."].compactMap { scope -> String? in
+                guard local[scope + suffix] == nil else { return nil }
+                let available = keys.filter { key in
+                    guard let stroke = KeyStroke(key) else { return true }
+                    return !local.contains { $0.key.hasPrefix(scope) && $0.value.contains(stroke) }
+                }
+                return ([scope + suffix] + (available.isEmpty && !keys.isEmpty ? ["none"] : available)).joined(separator: " ")
+            }.joined(separator: "\n")
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -171,8 +220,6 @@ package struct Keymap {
             let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
             guard let action = words.first, !action.hasPrefix("#") else { continue }
             func invalid(_ reason: String) -> Invalid { Invalid(message: "Line \(index + 1) — \(reason)") }
-            // Older saved maps include a prefix before their session bindings.
-            if action == "app.prefix" { continue }
             guard Self.known.contains(action) else { throw invalid("Unknown action \(action)") }
             guard bindings[action] == nil else { throw invalid("Repeated action \(action)") }
             let scope = String(action.prefix { $0 != "." }) + "."
@@ -187,7 +234,7 @@ package struct Keymap {
                 }
                 bindings[action]?.append(stroke)
             }
-            labels[action] = words.dropFirst().joined(separator: " / ")
+            labels[action] = words.dropFirst().map { $0 == "shift+/" ? "?" : String($0) }.joined(separator: " / ")
         }
     }
 
@@ -202,8 +249,8 @@ package struct Keymap {
 
     // Saved keymaps may predate list traversal or explicitly disable it.
     package var traversesSidebar: Bool {
-        action("sidebar", KeyStroke(.tab, [])) == "messages"
-            && action("sidebar", KeyStroke(.tab, .shift)) == "previousField"
+        action("session_list", KeyStroke(.tab, [])) == "messages"
+            && action("session_list", KeyStroke(.tab, .shift)) == "previousField"
     }
 
     package func label(_ action: String) -> String { labels[action] ?? "—" }

@@ -52,24 +52,24 @@ The app includes 374 offline [Base16 themes from Tinted Theming](https://github.
 
 Press **Esc** to leave the prompt and **i** to resume typing. Session shortcuts work directly in the session list and conversation. Text fields keep their usual editing keys.
 
-Open [Settings → Keyboard](keyboard/session-keys.png) to edit the complete list, then choose **Save**. For example, change these lines in place to use u or Ctrl+J for the next unread session, move down with either ↓ or j, and send with Command+Return:
+Open **Settings → Keyboard** to edit the complete list, then choose **Save**. For example, change these lines in place to use u or Ctrl+J for the next unread session, move down with either ↓ or j, and send with Command+Return:
 
 ```text
-session.nextUnread u ctrl+j
-sidebar.down down j
-prompt.send cmd+return
+session_list.nextUnread u ctrl+j
+session_view.nextUnread u ctrl+j
+session_list.down down j
+prompt_field.send cmd+return
 ```
 
 Use one action per line. Lines starting with `#` are comments. Combine `cmd`, `ctrl`, `opt` and `shift` with a letter, digit, punctuation mark or a named key (`return`, `tab`, `esc`, `space`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`). Use explicit `shift` for uppercase letters. Separate alternatives with spaces except for app and dialog commands, which accept one key. A missing action or `none` disables the binding. **Restore Defaults** replaces the draft. Save to apply it.
 
-The part before the dot identifies the context. Pane-specific bindings take priority over session keys. Saved session bindings now work directly. Old `app.prefix` lines are removed. The former Space search shortcut moves to / unless another session action already uses it. Press the key for `messages.topTwice` twice. Completion and rewind bindings take priority while their lists are open. System text editing, input methods and macOS shortcuts can take precedence.
+The part before the dot identifies the context. Use `app` for global commands, `session_list` for the list, `session_view` for the conversation and `prompt_field` for text entry. Change the two session panes independently. Older `session.*` bindings are copied into both panes where local keys are available. The former prefix is removed and its default Space search moves to / unless another session command uses it. Press the key for `topTwice` twice. Completion and rewind bindings take priority while their lists are open. System text editing, input methods and macOS shortcuts can take precedence.
 
 | Keys | Action |
 | --- | --- |
-| s | Focus the session list. Move the outline with ↑ / ↓ or k / j, then press Enter to expand or collapse a project, open a session, or activate **Show N More** / **Show Fewer**. The filled row shows the open session. Press i to focus an editable prompt. |
+| ↑ / ↓ or k / j | In the session list, move the outline with ↑ / ↓ or k / j, then press Enter to expand or collapse a project, open a session, or activate **Show N More** / **Show Fewer**. The filled row shows the open session. Press i to focus an editable prompt. |
 | h / l or ← / → | In the session list, h or ← collapses an expanded parent session or project, or moves to the project header. Press l or → to expand a project or parent session, or to open messages for a session with no hidden children. From messages, press h to return to the list. |
 | Shift+H / Shift+L | Shift+H (`><`) collapses visible subsessions first, then projects. Shift+L (`<>`) expands projects first, then subsessions under visible parents. Both are disabled during search. |
-| m | Focus messages |
 | / | Search sessions |
 | n | Create a session |
 | Shift+n | Create a project |
@@ -80,8 +80,9 @@ The part before the dot identifies the context. Pane-specific bindings take prio
 | x | Ask before archiving the session |
 | y | Copy the session reference, including its machine prefix when shared |
 | p | Pin or unpin the session |
-| ? (Shift+/) | [Show keyboard shortcuts](keyboard/shortcuts.png) |
-| Esc | Focus the conversation from the prompt. Esc dismisses suggestions first. Press Esc twice quickly to open the rewind picker when available. |
+| ? | Show keyboard shortcuts |
+| Esc | Move from the prompt to the conversation, then to the list. Esc dismisses suggestions first. |
+| Shift+R | Open the rewind picker from the conversation when available. |
 | Tab / Shift+Tab | Move forward / backward through the session list, conversation, prompt, provider, model and reasoning effort. Unavailable controls are skipped. Tab accepts a highlighted completion first. With prompt suggestions enabled in [Assistant Model](keyboard/assistant-model.png), Tab inserts the gray suggestion in an empty prompt without sending. Esc dismisses it. |
 | j / k | Scroll down / up one line while the conversation has focus |
 | Shift+K / Shift+J | Jump to your previous / next prompt while the conversation has focus, just like the ↑ / ↓ buttons in the lower-right corner. |
@@ -94,7 +95,7 @@ The part before the dot identifies the context. Pane-specific bindings take prio
 | Shift+Enter | Insert a newline |
 | Command+, | Open Settings |
 
-In the list, r, x, y and p act on the session under the keyboard cursor. Project headers and Show More rows have no session actions. In the conversation, these keys act on the open session. To add them to a saved keymap, use `session.rename r`, `session.archive x`, `session.copy y`, `session.pin p` and `session.shortcuts shift+/` on separate lines.
+In the list, r, x, y and p act on the session under the keyboard cursor. Project headers and Show More rows have no session actions. In the conversation, these keys act on the open session. For example, set `session_list.pin p` and `session_view.pin none` to allow pinning only from the list.
 
 From the [prompt](keyboard/prompt.png), press Tab twice to reach the [model](keyboard/model.png) when all options are available. Space or Enter opens the model list. Use ↑ / ↓ to change the provider or reasoning effort when its control has focus. Shift+Tab from the prompt goes straight to the [conversation](keyboard/messages.png).
 

@@ -75,11 +75,11 @@ launch "$link"
 wait_for has_input 'first prompt'
 check_state "$id" draft 0 'first prompt'
 # Focus moves must not edit the prompt or activate a row while browsing.
-key Escape s k j Left Left Right j Right h shift+h shift+l g g shift+g slash Escape i
+key Escape Escape k j Left Left Right j Right h shift+h shift+l g g shift+g slash Escape i
 wait_for has_input 'first prompt'
 key shift+Tab shift+Tab Tab i
 wait_for has_input 'first prompt'
-key Escape s m slash
+key Escape Escape l slash
 xdotool type 'smnNbfuu'
 wait_for has_input 'smnNbfuu'
 key Escape j k g g shift+g i
@@ -89,12 +89,12 @@ wait_for has_input 'first prompt'
 key Escape i
 wait_for has_input 'first prompt'
 # Copy the focused row, then cancel an unpinned archive from messages.
-key Escape s y
+key Escape Escape y
 copied_ref() {
     [[ "$(timeout 1 xclip -selection clipboard -o 2>/dev/null)" == "#:${id:0:2}" ]]
 }
 wait_for copied_ref
-key m x
+key Right x
 wait_for xdotool search --onlyvisible --name '^Archive session[?]$'
 modal=$(xdotool search --onlyvisible --name '^Archive session[?]$')
 xdotool windowfocus --sync "$modal"
@@ -116,7 +116,19 @@ wait_for check_state "$id" idle 2 ''
 # Recalling a prompt must not turn a read into a persisted draft.
 key ctrl+r
 sleep .3
-key Up
+# A fast double Escape reaches the list even when rewind is available.
+key Escape Escape
+if xdotool search --onlyvisible --name '^Rewind to a prompt$'; then
+    echo "Double Escape opened rewind" >&2
+    exit 1
+fi
+key l shift+r
+wait_for xdotool search --onlyvisible --name '^Rewind to a prompt$'
+modal=$(xdotool search --onlyvisible --name '^Rewind to a prompt$')
+xdotool windowfocus --sync "$modal"
+key Escape
+xdotool windowfocus --sync "$wid"
+key i Up
 wait_for has_input 'second prompt'
 sleep .6
 check_state "$id" idle 2 ''

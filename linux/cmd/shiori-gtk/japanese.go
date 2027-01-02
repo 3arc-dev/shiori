@@ -115,6 +115,7 @@ var japaneseUI = map[string]string{
 	"Previous session":                      "前のセッション",
 	"Create project":                        "プロジェクトを作成",
 	"New line":                              "改行",
+	"Focus prompt":                          "入力欄にフォーカス",
 	"Focus messages":                        "会話にフォーカス",
 	"Focus session list":                    "セッション一覧にフォーカス",
 	"Missing key":                           "キーを指定してください",
@@ -126,7 +127,7 @@ var japaneseUI = map[string]string{
 	"%s is already assigned to %s":          "%s はすでに %s に割り当てられています",
 	"Line %d (%s) — %s":                     "%d 行目（%s）— %s",
 	"Using default shortcuts. ":             "初期設定のショートカットを使用します。",
-	"One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Session actions apply in the sidebar and messages. Local bindings take priority.": "1行に1つの操作を指定します。ctrl、alt、super、shift とキーを組み合わせられます。複数の候補はスペースで区切り、無効にする場合は none を指定します。session の操作はサイドバーとメッセージで使えます。各欄のキー設定が優先されます。",
+	"One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Configure session_list, session_view and prompt_field independently.": "1行に1つの操作を指定します。ctrl、alt、super、shift とキーを組み合わせられます。複数の候補はスペースで区切り、無効にする場合は none を指定します。セッション一覧（session_list）、メッセージ（session_view）、入力欄（prompt_field）は個別に設定できます。",
 
 	"Draft":                             "下書き",
 	"Idle":                              "待機中",

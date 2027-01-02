@@ -315,8 +315,7 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         store.modelCatalog.codex = [ModelOption(id: "gpt-5", label: "GPT-5", efforts: [.low, .high])]
         store.draftModel = "gpt-5"
         store.draftEffort = .high
-        // Exercise focus and rewind routing even when rendering stalls between Escape events.
-        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store, rewindInterval: .seconds(5)))
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
         defer { window.close() }
         window.makeKeyAndOrderFront(nil)
         pumpRunLoop(seconds: 0.3)
@@ -326,19 +325,19 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
             sendKey(window, text, code, flags)
         }
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
         key("\u{1b}", 53)
-        XCTAssertTrue(waitForLayout { window.firstResponder !== editor })
-        key("\u{1b}", 53)
+        XCTAssertTrue(waitForLayout { monitor.scope == .messages })
+        key("R", 15, .shift)
         XCTAssertTrue(waitForLayout { window.firstResponder === editor })
         key("\u{1b}", 53) // Dismiss the rewind picker.
         XCTAssertTrue(window.firstResponder === editor)
         key("n", 45)
         XCTAssertEqual(editor.string, "n")
         key("\u{1b}", 53)
-        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
-        key("s", 1)
+        key("\u{1b}", 53)
         XCTAssertTrue(waitForLayout { monitor.scope == .sidebar })
-        key("m", 46)
+        key("\t", 48)
         XCTAssertTrue(waitForLayout { monitor.scope == .messages })
         key("k", 40)
         key("i", 34)

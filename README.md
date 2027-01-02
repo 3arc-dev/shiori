@@ -67,7 +67,7 @@ If the text request exceeds 128 KiB, Shiori includes recent context and a path t
 
 ## Rewind a conversation on macOS and Linux
 
-Choose **Rewind to here** on a previous prompt on Mac or **Rewind to this prompt** from a reply’s menu on Linux. You can also press Escape twice in the idle composer. Use ↑ and ↓ to select a prompt, Return to select, or Escape to cancel. Shiori puts that prompt and its attachments back in the editor and hides everything from that prompt onward in the same session. You can change the current provider and model before sending.
+Choose **Rewind to here** on a previous prompt on Mac or **Rewind to this prompt** from a reply’s menu on Linux. You can also press Shift+R while the conversation has focus in an idle session. Use ↑ and ↓ to select a prompt, Return to select, or Escape to cancel. Shiori puts that prompt and its attachments back in the editor and hides everything from that prompt onward in the same session. You can change the current provider and model before sending.
 
 Choose **Undo rewind** above the editor to restore the conversation and your previous draft. Sending commits the replacement and ends undo. The original events remain in the history log. Existing forks and working files stay unchanged.
 

@@ -62,7 +62,7 @@ private struct TurnOrigins: PreferenceKey {
 @MainActor
 func promptJumpStep(key: KeyEquivalent, modifiers: EventModifiers, composing: Bool) -> Int {
     guard !composing else { return 0 }
-    switch Keymap.current.action("messages", KeyStroke(key, modifiers)) {
+    switch Keymap.current.action("session_view", KeyStroke(key, modifiers)) {
     case "previousPrompt": return -1
     case "nextPrompt": return 1
     default: return 0
@@ -311,17 +311,14 @@ struct ContentView: View {
     private enum KeyboardPanel { case shortcuts, search }
 
     @Bindable var store: AppStore
-    private let rewindInterval: Duration
 
     init(
         store: AppStore,
         initialThemes: ThemePreferences? = nil,
         initialPreviewThemes: ThemePreferences? = nil,
-        themeDefaults: UserDefaults = .standard,
-        rewindInterval: Duration = .milliseconds(500)
+        themeDefaults: UserDefaults = .standard
     ) {
         self.store = store
-        self.rewindInterval = rewindInterval
         self.themeDefaults = themeDefaults
         _themes = State(initialValue: initialThemes ?? ThemePreferences.load(from: themeDefaults))
         _previewThemes = State(initialValue: initialPreviewThemes)
@@ -329,6 +326,7 @@ struct ContentView: View {
     @Environment(\.appearsActive) private var appearsActive
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     @State private var keyboardPanel: KeyboardPanel?
+    @State private var shortcutScope: SessionShortcutKeys.Scope = .messages
     @State private var shortcutTargetId: String?
     @State private var keyboardPanelFocus: NSResponder?
     @State private var showQuota = false
@@ -349,7 +347,6 @@ struct ContentView: View {
     @FocusState private var editorFocus: EditorFocus?
     @State private var selectedSetting: Setting = .provider
     @State private var openModelTrigger = 0
-    @State private var rewindDeadline: ContinuousClock.Instant?
     @State private var rewindTrigger = 0
     @State private var waitingForG = false
     @State private var promptJump = 0
@@ -616,7 +613,10 @@ struct ContentView: View {
                 $0.isFieldEditor ? $0.delegate as? NSView : nil
             } ?? NSApp.keyWindow?.firstResponder
         }
-        if panel == .shortcuts { shortcutTargetId = shortcutTarget?.id }
+        if panel == .shortcuts {
+            shortcutScope = isSidebarSessionListFocused ? .sidebar : .messages
+            shortcutTargetId = shortcutTarget?.id
+        }
         keyboardPanel = panel
     }
 
@@ -918,7 +918,7 @@ struct ContentView: View {
 
     private func handleSidebarKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard isSidebarSessionListFocused else { return .ignored }
-        let action = press.binding("sidebar")
+        let action = press.binding("session_list")
         let ids = sidebarRowIds
         sidebarCursor.navigate(action, in: ids, selected: store.selectedThreadId,
                                halfPage: max(1, Int(sidebarVisibleFraction * CGFloat(ids.count) / 2)),
@@ -1804,8 +1804,8 @@ struct ContentView: View {
                                 // message focus. Keep pane traversal available there.
                                 if editorFocus != .messages {
                                     guard !(NSApp.keyWindow?.firstResponder is NSTextView),
-                                          let action = press.binding("messages"),
-                                          ["prompt", "settings", "sidebar"].contains(action) else { return .ignored }
+                                          let action = press.binding("session_view"),
+                                          ["prompt", "settings", "sessionList"].contains(action) else { return .ignored }
                                 }
                                 return handleMessageKey(press, thread: thread, compact: compactEditor)
                             }
@@ -1858,11 +1858,9 @@ struct ContentView: View {
                 .focused($editorFocus, equals: .messages)
                 .onChange(of: editorFocus) {
                     waitingForG = false
-                    if editorFocus != .messages { rewindDeadline = nil }
                 }
                 .onChange(of: store.selectedThreadId) {
                     waitingForG = false
-                    rewindDeadline = nil
                 }
                 .onKeyPress { press in
                     guard store.detailError == nil, let thread = store.selectedThread,
@@ -1934,7 +1932,7 @@ struct ContentView: View {
                                 HStack {
                                     Text(shortcut.localizedTitle(language, pinned: pinned))
                                     Spacer(minLength: 20)
-                                    Text(Keymap.current.label("session.\(shortcut.rawValue)"))
+                                    Text(Keymap.current.label(shortcut.bindingName(in: shortcutScope)))
                                         .shioriFont(.caption, design: .monospaced)
                                         .foregroundStyle(.secondary)
                                 }
@@ -2733,18 +2731,15 @@ struct ContentView: View {
     }
 
     private func handleMessageKey(_ press: KeyPress, thread: ThreadItem, compact: Bool) -> KeyPress.Result {
-        let deadline = rewindDeadline
-        rewindDeadline = nil
-        let action = press.binding("messages")
-        if action == "rewind", press.phase == .down,
-           let deadline, ContinuousClock.now <= deadline, store.canRewindSelection(thread) {
+        let action = press.binding("session_view")
+        if action == "rewind", press.phase == .down, store.canRewindSelection(thread) {
             rewindTrigger += 1
             store.focusPromptTrigger += 1
             return .handled
         }
         let pending = waitingForG
         waitingForG = false
-        if action == "sidebar" {
+        if action == "sessionList" {
             if KeyStroke(press.key, press.modifiers) == KeyStroke(.tab, .shift) && !canTraverseSidebar {
                 focusSettings(backwards: true, thread: thread, compact: compact)
             } else {
@@ -2870,7 +2865,6 @@ struct ContentView: View {
                     activeProvider: activeProvider, lowQuota: lowQuota, permissionMode: permissionMode,
                     rewindTrigger: rewindTrigger,
                     onEscape: {
-                        rewindDeadline = store.canRewindSelection(thread) ? .now + rewindInterval : nil
                         editorFocus = .messages
                     },
                     onTab: { backwards in
@@ -3163,9 +3157,9 @@ private struct PromptComposer<ModelControl: View>: View {
                 .help(
                     thread.status.isActive
                         ? (live == nil && thread.allowsQueuedSteer
-                            ? String(format: UIString.queueSteerHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"), thread.queuedActionTitle(language))
-                            : String(format: UIString.queueHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline")))
-                        : String(format: UIString.sendHelp.text(language), Keymap.current.label("prompt.send"), Keymap.current.label("prompt.newline"))
+                            ? String(format: UIString.queueSteerHelp.text(language), Keymap.current.label("prompt_field.send"), Keymap.current.label("prompt_field.newline"), thread.queuedActionTitle(language))
+                            : String(format: UIString.queueHelp.text(language), Keymap.current.label("prompt_field.send"), Keymap.current.label("prompt_field.newline")))
+                        : String(format: UIString.sendHelp.text(language), Keymap.current.label("prompt_field.send"), Keymap.current.label("prompt_field.newline"))
                 )
                 .disabled(!canSubmit(displayedPrompt, recalled: recalledPrompt != nil))
             }

@@ -19,6 +19,14 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
+    func bindingName(in scope: SessionShortcutKeys.Scope) -> String {
+        switch self {
+        case .sidebar: "session_view.sessionList"
+        case .messages: "session_list.right"
+        default: "\(scope.rawValue).\(rawValue)"
+        }
+    }
+
     func localizedTitle(_ language: UILanguage, pinned: Bool = false) -> String {
         switch self {
         case .sidebar: UIString.focusSessionList.text(language)
@@ -77,7 +85,7 @@ struct SessionShortcutKeys {
         case pass, consume, run(SessionShortcut)
     }
 
-    enum Scope: String { case sidebar, messages }
+    enum Scope: String { case sidebar = "session_list", messages = "session_view" }
 
     private var held: Set<UInt16> = []
 
@@ -88,8 +96,9 @@ struct SessionShortcutKeys {
         if event.isARepeat { return held.contains(event.keyCode) ? .consume : .pass }
         held.remove(event.keyCode)
         guard let scope, let stroke = KeyStroke(event),
-              map.action("app", stroke) == nil, map.action(scope.rawValue, stroke) == nil,
-              let name = map.action("session", stroke), let action = SessionShortcut(rawValue: name)
+              map.action("app", stroke) == nil,
+              let name = map.action(scope.rawValue, stroke), let action = SessionShortcut(rawValue: name),
+              action != .messages, action != .sidebar
         else { return .pass }
         held.insert(event.keyCode)
         return .run(action)
