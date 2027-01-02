@@ -55,15 +55,15 @@ Press **Esc** to leave the prompt and **i** to resume typing. Session shortcuts 
 Open **Settings → Keyboard** to edit the complete list, then choose **Save**. For example, change these lines in place to use u or Ctrl+J for the next unread session, move down with either ↓ or j, and send with Command+Return:
 
 ```text
-session_list.nextUnread u ctrl+j
-session_view.nextUnread u ctrl+j
-session_list.down down j
+sessions.nextUnread u ctrl+j
+session_messages.nextUnread u ctrl+j
+sessions.down down j
 prompt_field.send cmd+return
 ```
 
 Use one action per line. Lines starting with `#` are comments. Combine `cmd`, `ctrl`, `opt` and `shift` with a letter, digit, punctuation mark or a named key (`return`, `tab`, `esc`, `space`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`). Use explicit `shift` for uppercase letters. Separate alternatives with spaces except for app and dialog commands, which accept one key. A missing action or `none` disables the binding. **Restore Defaults** replaces the draft. Save to apply it.
 
-The part before the dot identifies the context. Use `app` for global commands, `session_list` for the list, `session_view` for the conversation and `prompt_field` for text entry. Change the two session panes independently. Older `session.*` bindings are copied into both panes where local keys are available. The former prefix is removed and its default Space search moves to / unless another session command uses it. Press the key for `topTwice` twice. Completion and rewind bindings take priority while their lists are open. System text editing, input methods and macOS shortcuts can take precedence.
+The part before the dot identifies the context. Use `app` for global commands, `sessions` for the list, `session_messages` for the conversation and `prompt_field` for text entry. Change the two session panes independently. Older `session.*` bindings are copied into both panes where local keys are available. The former prefix is removed and its default Space search moves to / unless another session command uses it. Press the key for `topTwice` twice. Completion and rewind bindings take priority while their lists are open. System text editing, input methods and macOS shortcuts can take precedence.
 
 | Keys | Action |
 | --- | --- |
@@ -95,7 +95,7 @@ The part before the dot identifies the context. Use `app` for global commands, `
 | Shift+Enter | Insert a newline |
 | Command+, | Open Settings |
 
-In the list, r, x, y and p act on the session under the keyboard cursor. Project headers and Show More rows have no session actions. In the conversation, these keys act on the open session. For example, set `session_list.pin p` and `session_view.pin none` to allow pinning only from the list.
+In the list, r, x, y and p act on the session under the keyboard cursor. Project headers and Show More rows have no session actions. In the conversation, these keys act on the open session. For example, set `sessions.pin p` and `session_messages.pin none` to allow pinning only from the list.
 
 From the [prompt](keyboard/prompt.png), press Tab twice to reach the [model](keyboard/model.png) when all options are available. Space or Enter opens the model list. Use ↑ / ↓ to change the provider or reasoning effort when its control has focus. Shift+Tab from the prompt goes straight to the [conversation](keyboard/messages.png).
 

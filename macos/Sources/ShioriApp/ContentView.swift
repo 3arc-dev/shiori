@@ -62,7 +62,7 @@ private struct TurnOrigins: PreferenceKey {
 @MainActor
 func promptJumpStep(key: KeyEquivalent, modifiers: EventModifiers, composing: Bool) -> Int {
     guard !composing else { return 0 }
-    switch Keymap.current.action("session_view", KeyStroke(key, modifiers)) {
+    switch Keymap.current.action("session_messages", KeyStroke(key, modifiers)) {
     case "previousPrompt": return -1
     case "nextPrompt": return 1
     default: return 0
@@ -926,7 +926,7 @@ struct ContentView: View {
 
     private func handleSidebarKey(_ press: KeyPress, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard isSidebarSessionListFocused else { return .ignored }
-        let action = press.binding("session_list")
+        let action = press.binding("sessions")
         let ids = sidebarRowIds
         sidebarCursor.navigate(action, in: ids, selected: store.selectedThreadId,
                                halfPage: max(1, Int(sidebarVisibleFraction * CGFloat(ids.count) / 2)),
@@ -1790,7 +1790,7 @@ struct ContentView: View {
                                 // message focus. Keep pane traversal available there.
                                 if editorFocus != .messages {
                                     guard !(NSApp.keyWindow?.firstResponder is NSTextView),
-                                          let action = press.binding("session_view"),
+                                          let action = press.binding("session_messages"),
                                           ["prompt", "settings", "sessionList"].contains(action) else { return .ignored }
                                 }
                                 return handleMessageKey(press, thread: thread, compact: compactEditor)
@@ -2719,7 +2719,7 @@ struct ContentView: View {
     }
 
     private func handleMessageKey(_ press: KeyPress, thread: ThreadItem, compact: Bool) -> KeyPress.Result {
-        let action = press.binding("session_view")
+        let action = press.binding("session_messages")
         if action == "rewind", press.phase == .down, store.canRewindSelection(thread) {
             rewindTrigger += 1
             store.focusPromptTrigger += 1

@@ -854,34 +854,34 @@ func TestKeyboardBindings(t *testing.T) {
 		"rename": "r", "archive": "x", "copy": "y", "pin": "p", "shortcuts": "?",
 	} {
 		k, ok := parseStroke(key)
-		for _, scope := range []string{"session_list", "session_view"} {
+		for _, scope := range []string{"sessions", "session_messages"} {
 			if !ok || m.action(scope, k.key, k.mod) != action || m.label(scope+"."+action) != key {
 				t.Errorf("expected %s.%s on %s", scope, action, key)
 			}
 		}
 	}
-	if m.action("session_list", gdk.KEY_question, gdk.ShiftMask) != "shortcuts" ||
-		m.action("session_view", gdk.KEY_slash, gdk.ShiftMask) != "shortcuts" ||
+	if m.action("sessions", gdk.KEY_question, gdk.ShiftMask) != "shortcuts" ||
+		m.action("session_messages", gdk.KEY_slash, gdk.ShiftMask) != "shortcuts" ||
 		m.action("app", 'R', gdk.ControlMask|gdk.ShiftMask) != "rename" ||
 		m.action("app", gdk.KEY_Delete, gdk.ControlMask|gdk.ShiftMask) != "archive" {
 		t.Fatal("shifted question mark or app shortcuts failed")
 	}
-	if m.action("session_list", 'h', 0) != "left" || m.action("session_list", 'l', 0) != "right" {
+	if m.action("sessions", 'h', 0) != "left" || m.action("sessions", 'l', 0) != "right" {
 		t.Fatal("missing local shortcuts")
 	}
-	if m.action("session_view", 'K', gdk.ShiftMask|gdk.LockMask) != "previousPrompt" || m.action("prompt_field", gdk.KEY_ISO_Left_Tab, 0) != "previousField" ||
-		m.action("completion", gdk.KEY_KP_Enter, 0) != "confirm" || m.action("session_list", 'j', 0) != "down" || m.action("prompt_field", 'j', 0) != "" {
+	if m.action("session_messages", 'K', gdk.ShiftMask|gdk.LockMask) != "previousPrompt" || m.action("prompt_field", gdk.KEY_ISO_Left_Tab, 0) != "previousField" ||
+		m.action("completion", gdk.KEY_KP_Enter, 0) != "confirm" || m.action("sessions", 'j', 0) != "down" || m.action("prompt_field", 'j', 0) != "" {
 		t.Fatal("context or key normalization failed")
 	}
-	if m.action("session_list", gdk.KEY_Left, 0) != "left" || m.action("session_list", gdk.KEY_Right, 0) != "right" || m.action("session_list", 'l', gdk.ShiftMask) != "expandAll" || m.action("session_view", gdk.KEY_ISO_Left_Tab, 0) != "sessionList" {
+	if m.action("sessions", gdk.KEY_Left, 0) != "left" || m.action("sessions", gdk.KEY_Right, 0) != "right" || m.action("sessions", 'l', gdk.ShiftMask) != "expandAll" || m.action("session_messages", gdk.KEY_ISO_Left_Tab, 0) != "sessionList" {
 		t.Fatal("missing sidebar navigation")
 	}
-	if m.action("prompt_field", gdk.KEY_Escape, 0) != "messages" || m.action("session_view", gdk.KEY_Escape, 0) != "sessionList" ||
-		m.action("session_view", 'h', 0) != "sessionList" || m.action("session_view", 'i', 0) != "prompt" ||
-		m.action("session_view", 'R', gdk.ShiftMask) != "rewind" {
+	if m.action("prompt_field", gdk.KEY_Escape, 0) != "messages" || m.action("session_messages", gdk.KEY_Escape, 0) != "sessionList" ||
+		m.action("session_messages", 'h', 0) != "sessionList" || m.action("session_messages", 'i', 0) != "prompt" ||
+		m.action("session_messages", 'R', gdk.ShiftMask) != "rewind" {
 		t.Fatal("missing focus or rewind bindings")
 	}
-	for _, scope := range []string{"session_list", "session_view"} {
+	for _, scope := range []string{"sessions", "session_messages"} {
 		if m.action(scope, 's', 0) != "" || m.action(scope, 'm', 0) != "" {
 			t.Errorf("obsolete focus keys in %s", scope)
 		}
@@ -889,7 +889,7 @@ func TestKeyboardBindings(t *testing.T) {
 			t.Errorf("missing gg/G in %s", scope)
 		}
 	}
-	for _, bad := range []string{"session_view.shortcuts ?\nsession_view.search shift+/", "app.search", "app.search ctrl+f ctrl+h", "unknown.action b", "prompt_field.send ctrl+ctrl+j", "prompt_field.send none\nprompt_field.send tab", "session_list.down j\nsession_list.up J", "app.search ctrl+j\napp.quit CTRL+J", "prompt_field.send shfit+return"} {
+	for _, bad := range []string{"session_messages.shortcuts ?\nsession_messages.search shift+/", "app.search", "app.search ctrl+f ctrl+h", "unknown.action b", "prompt_field.send ctrl+ctrl+j", "prompt_field.send none\nprompt_field.send tab", "sessions.down j\nsessions.up J", "app.search ctrl+j\napp.quit CTRL+J", "prompt_field.send shfit+return"} {
 		if _, err := parseKeymap(bad); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
@@ -900,8 +900,8 @@ func TestKeyboardBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err = parseKeymap(loadPrefs().keySource())
-	if err != nil || m.label("app.prefix") != "" || m.action("app", gdk.KEY_space, gdk.ControlMask) != "" || m.label("session_list.search") != "/" || m.label("session_view.search") != "/" || m.action("session_view", gdk.KEY_space, 0) != "" ||
-		m.action("prompt_field", gdk.KEY_Return, gdk.ControlMask) != "send" || m.action("prompt_field", gdk.KEY_Return, 0) != "" || m.action("session_view", 'k', gdk.ControlMask) != "up" || m.label("session_list.up") != "" {
+	if err != nil || m.label("app.prefix") != "" || m.action("app", gdk.KEY_space, gdk.ControlMask) != "" || m.label("sessions.search") != "/" || m.label("session_messages.search") != "/" || m.action("session_messages", gdk.KEY_space, 0) != "" ||
+		m.action("prompt_field", gdk.KEY_Return, gdk.ControlMask) != "send" || m.action("prompt_field", gdk.KEY_Return, 0) != "" || m.action("session_messages", 'k', gdk.ControlMask) != "up" || m.label("sessions.up") != "" {
 		t.Fatal(err)
 	}
 }
@@ -909,13 +909,13 @@ func TestKeyboardBindings(t *testing.T) {
 func TestLegacyKeyboardBindings(t *testing.T) {
 	for _, tc := range []struct{ old, want string }{
 		{"session.sidebar s\nsession.messages m\nsession.shortcuts shift+/\nsidebar.search /\nmessages.sidebar h shift+tab\nmessages.rewind esc",
-			"session_list.shortcuts ?\nsession_view.shortcuts ?\nsession_list.search /\nsession_view.sessionList esc h shift+tab\nsession_view.rewind shift+r"},
+			"sessions.shortcuts ?\nsession_messages.shortcuts ?\nsessions.search /\nsession_messages.sessionList esc h shift+tab\nsession_messages.rewind shift+r"},
 		{"sidebar.search ctrl+j\nmessages.sidebar none\nmessages.rewind alt+r",
-			"session_list.search ctrl+j\nsession_view.sessionList none\nsession_view.rewind alt+r"},
+			"sessions.search ctrl+j\nsession_messages.sessionList none\nsession_messages.rewind alt+r"},
 		{"app.prefix ctrl+space\nsession.search space\nsession.copy /\nmessages.sidebar left\nmessages.rewind none",
-			"session_list.search space\nsession_view.search space\nsession_list.copy /\nsession_view.copy /\nsession_view.sessionList left\nsession_view.rewind none"},
+			"sessions.search space\nsession_messages.search space\nsessions.copy /\nsession_messages.copy /\nsession_messages.sessionList left\nsession_messages.rewind none"},
 		{"messages.sidebar h shift+tab\nmessages.rewind esc\nmessages.up shift+r",
-			"session_view.sessionList h shift+tab\nsession_view.rewind esc\nsession_view.up shift+r"},
+			"session_messages.sessionList h shift+tab\nsession_messages.rewind esc\nsession_messages.up shift+r"},
 	} {
 		source := preferences{Keyboard: &tc.old}.keySource()
 		if strings.TrimSpace(source) != tc.want || migrateKeymap(source) != source {
@@ -929,8 +929,8 @@ func TestLegacyKeyboardBindings(t *testing.T) {
 
 func TestPaneKeyboardBindings(t *testing.T) {
 	for _, tc := range []struct{ source, action, list, view string }{
-		{"session_list.copy a\nsession_view.copy b", "copy", "a", "b"},
-		{"session_list.copy none\nsession_view.copy y", "copy", "", "y"},
+		{"sessions.copy a\nsession_messages.copy b", "copy", "a", "b"},
+		{"sessions.copy none\nsession_messages.copy y", "copy", "", "y"},
 		{"sidebar.search /\nsession.search ctrl+j", "search", "ctrl+j", "ctrl+j"},
 		{"session.search ctrl+j\nsidebar.search alt+s", "search", "alt+s", "ctrl+j"},
 		{"session.search /\nsidebar.search none", "search", "", "/"},
@@ -938,7 +938,7 @@ func TestPaneKeyboardBindings(t *testing.T) {
 		{"messages.up y\nsession.copy y", "copy", "y", ""},
 	} {
 		m, err := parseKeymap(tc.source)
-		if err != nil || m.label("session_list."+tc.action) != tc.list || m.label("session_view."+tc.action) != tc.view {
+		if err != nil || m.label("sessions."+tc.action) != tc.list || m.label("session_messages."+tc.action) != tc.view {
 			t.Errorf("%q: labels %v, error %v", tc.source, m.labels, err)
 		}
 	}

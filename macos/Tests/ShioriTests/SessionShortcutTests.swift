@@ -13,9 +13,9 @@ final class SessionShortcutTests: XCTestCase {
         prompt.send ctrl+return
         app.stop none
         """)
-        XCTAssertEqual(map.action("session_list", KeyStroke("j", [])), "down")
-        XCTAssertEqual(map.action("session_list", KeyStroke(.downArrow, [])), "down")
-        XCTAssertEqual(map.action("session_view", KeyStroke("j", [])), "up")
+        XCTAssertEqual(map.action("sessions", KeyStroke("j", [])), "down")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.downArrow, [])), "down")
+        XCTAssertEqual(map.action("session_messages", KeyStroke("j", [])), "up")
         XCTAssertEqual(map.action("prompt_field", KeyStroke(.return, .control)), "send")
         XCTAssertNil(map.action("prompt_field", KeyStroke(.return, [])))
         XCTAssertNil(map.shortcut("app.stop"))
@@ -61,45 +61,45 @@ final class SessionShortcutTests: XCTestCase {
     }
 
     func testIndependentSessionActions() throws {
-        let map = try Keymap("session_list.pin p\nsession_view.pin z\nsession_view.copy p")
-        XCTAssertEqual(map.action("session_list", KeyStroke("p", [])), "pin")
-        XCTAssertEqual(map.action("session_view", KeyStroke("p", [])), "copy")
-        XCTAssertNil(map.action("session_list", KeyStroke("z", [])))
+        let map = try Keymap("sessions.pin p\nsession_messages.pin z\nsession_messages.copy p")
+        XCTAssertEqual(map.action("sessions", KeyStroke("p", [])), "pin")
+        XCTAssertEqual(map.action("session_messages", KeyStroke("p", [])), "copy")
+        XCTAssertNil(map.action("sessions", KeyStroke("z", [])))
     }
 
     func testLegacySearchLeavesSpaceForActivity() throws {
         let source = "session.search space\nactivity.toggle space return"
         let legacy = try Keymap("app.prefix ctrl+b\n" + source)
-        XCTAssertNil(legacy.action("session_view", KeyStroke(.space, [])))
+        XCTAssertNil(legacy.action("session_messages", KeyStroke(.space, [])))
         XCTAssertEqual(legacy.action("activity", KeyStroke(.space, [])), "toggle")
-        XCTAssertEqual(legacy.action("session_view", KeyStroke("/", [])), "search")
-        XCTAssertEqual(try Keymap(source).label("session_view.search"), "space")
-        XCTAssertEqual(try Keymap("app.prefix ctrl+b\n" + source + "\nsession.pin /").label("session_view.pin"), "/")
+        XCTAssertEqual(legacy.action("session_messages", KeyStroke("/", [])), "search")
+        XCTAssertEqual(try Keymap(source).label("session_messages.search"), "space")
+        XCTAssertEqual(try Keymap("app.prefix ctrl+b\n" + source + "\nsession.pin /").label("session_messages.pin"), "/")
     }
 
     func testPaneNavigationDefaults() throws {
         let map = try Keymap(Keymap.defaults)
         XCTAssertTrue(map.traversesSidebar)
-        XCTAssertNil(map.action("session_view", KeyStroke("s", [])))
-        XCTAssertNil(map.action("session_view", KeyStroke("m", [])))
-        XCTAssertEqual(map.label("session_view.shortcuts"), "?")
-        XCTAssertEqual(map.action("session_view", KeyStroke(.escape, [])), "sessionList")
-        XCTAssertEqual(map.action("session_list", KeyStroke("g", [])), "topTwice")
-        XCTAssertEqual(map.action("session_list", KeyStroke("g", .shift)), "bottom")
+        XCTAssertNil(map.action("session_messages", KeyStroke("s", [])))
+        XCTAssertNil(map.action("session_messages", KeyStroke("m", [])))
+        XCTAssertEqual(map.label("session_messages.shortcuts"), "?")
+        XCTAssertEqual(map.action("session_messages", KeyStroke(.escape, [])), "sessionList")
+        XCTAssertEqual(map.action("sessions", KeyStroke("g", [])), "topTwice")
+        XCTAssertEqual(map.action("sessions", KeyStroke("g", .shift)), "bottom")
         let old = try Keymap("session.sidebar s\nsession.messages m\nsidebar.down j\nmessages.sidebar h shift+tab\nmessages.rewind esc")
-        XCTAssertEqual(old.action("session_list", KeyStroke("j", [])), "down")
-        XCTAssertEqual(old.action("session_view", KeyStroke(.escape, [])), "sessionList")
-        XCTAssertEqual(old.action("session_view", KeyStroke("r", .shift)), "rewind")
+        XCTAssertEqual(old.action("sessions", KeyStroke("j", [])), "down")
+        XCTAssertEqual(old.action("session_messages", KeyStroke(.escape, [])), "sessionList")
+        XCTAssertEqual(old.action("session_messages", KeyStroke("r", .shift)), "rewind")
         XCTAssertFalse(try Keymap("messages.settings shift+tab").traversesSidebar)
         XCTAssertFalse(try Keymap("sidebar.messages none\nsidebar.previousField shift+tab").traversesSidebar)
-        XCTAssertEqual(map.action("session_list", KeyStroke(.tab, [])), "messages")
-        XCTAssertEqual(map.action("session_list", KeyStroke(.tab, .shift)), "previousField")
-        XCTAssertEqual(map.action("session_view", KeyStroke(.tab, .shift)), "sessionList")
-        XCTAssertEqual(map.action("session_view", KeyStroke("h", [])), "sessionList")
-        XCTAssertEqual(map.action("session_list", KeyStroke("h", [])), "left")
-        XCTAssertEqual(map.action("session_list", KeyStroke(.leftArrow, [])), "left")
-        XCTAssertEqual(map.action("session_list", KeyStroke("l", [])), "right")
-        XCTAssertEqual(map.action("session_list", KeyStroke(.rightArrow, [])), "right")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.tab, [])), "messages")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.tab, .shift)), "previousField")
+        XCTAssertEqual(map.action("session_messages", KeyStroke(.tab, .shift)), "sessionList")
+        XCTAssertEqual(map.action("session_messages", KeyStroke("h", [])), "sessionList")
+        XCTAssertEqual(map.action("sessions", KeyStroke("h", [])), "left")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.leftArrow, [])), "left")
+        XCTAssertEqual(map.action("sessions", KeyStroke("l", [])), "right")
+        XCTAssertEqual(map.action("sessions", KeyStroke(.rightArrow, [])), "right")
         XCTAssertEqual(map.action("completion", KeyStroke(.tab, [])), "confirm")
     }
 

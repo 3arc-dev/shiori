@@ -17,7 +17,7 @@ The native desktop UI for the Go version lets users recall sent messages from th
 
 ## Focus and Settings
 
-Configure session_list and session_view independently. Keep editing, IME composition and dialogs independent. Press Esc to move from the prompt to the conversation and again to reach the session list. Use l or → to enter the conversation and i to resume editing. Configure bindings in **Settings → Keyboard**.
+Configure sessions and session_messages independently. Keep editing, IME composition and dialogs independent. Press Esc to move from the prompt to the conversation and again to reach the session list. Use l or → to enter the conversation and i to resume editing. Configure bindings in **Settings → Keyboard**.
 
 ## Sent Messages and Drafts
 

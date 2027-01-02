@@ -127,7 +127,7 @@ var japaneseUI = map[string]string{
 	"%s is already assigned to %s":          "%s はすでに %s に割り当てられています",
 	"Line %d (%s) — %s":                     "%d 行目（%s）— %s",
 	"Using default shortcuts. ":             "初期設定のショートカットを使用します。",
-	"One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Configure session_list, session_view and prompt_field independently.": "1行に1つの操作を指定します。ctrl、alt、super、shift とキーを組み合わせられます。複数の候補はスペースで区切り、無効にする場合は none を指定します。セッション一覧（session_list）、メッセージ（session_view）、入力欄（prompt_field）は個別に設定できます。",
+	"One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Configure sessions, session_messages and prompt_field independently.": "1行に1つの操作を指定します。ctrl、alt、super、shift とキーを組み合わせられます。複数の候補はスペースで区切り、無効にする場合は none を指定します。セッション一覧（sessions）、メッセージ（session_messages）、入力欄（prompt_field）は個別に設定できます。",
 
 	"Draft":                             "下書き",
 	"Idle":                              "待機中",

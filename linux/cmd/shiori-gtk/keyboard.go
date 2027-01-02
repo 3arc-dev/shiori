@@ -40,59 +40,59 @@ app.nextPrompt alt+down
 app.refresh ctrl+r
 app.quit ctrl+q
 
-session_list.search /
-session_list.newSession n
-session_list.newProject shift+n
-session_list.back b
-session_list.forward f
-session_list.nextUnread u
-session_list.rename r
-session_list.archive x
-session_list.copy y
-session_list.pin p
-session_list.shortcuts ?
-session_list.up up k
-session_list.down down j
-session_list.prompt i
-session_list.open return
-session_list.left h left
-session_list.right l right
-session_list.collapseAll shift+h
-session_list.expandAll shift+l
-session_list.messages tab
-session_list.previousField shift+tab
-session_list.topTwice g
-session_list.bottom shift+g
-session_list.halfUp ctrl+u
-session_list.halfDown ctrl+d
+sessions.search /
+sessions.newSession n
+sessions.newProject shift+n
+sessions.back b
+sessions.forward f
+sessions.nextUnread u
+sessions.rename r
+sessions.archive x
+sessions.copy y
+sessions.pin p
+sessions.shortcuts ?
+sessions.up up k
+sessions.down down j
+sessions.prompt i
+sessions.open return
+sessions.left h left
+sessions.right l right
+sessions.collapseAll shift+h
+sessions.expandAll shift+l
+sessions.messages tab
+sessions.previousField shift+tab
+sessions.topTwice g
+sessions.bottom shift+g
+sessions.halfUp ctrl+u
+sessions.halfDown ctrl+d
 search.clear esc
 search.up up
 search.down down
 search.open return
 
-session_view.search /
-session_view.newSession n
-session_view.newProject shift+n
-session_view.back b
-session_view.forward f
-session_view.nextUnread u
-session_view.rename r
-session_view.archive x
-session_view.copy y
-session_view.pin p
-session_view.shortcuts ?
-session_view.up k
-session_view.down j
-session_view.halfUp ctrl+u
-session_view.halfDown ctrl+d
-session_view.previousPrompt shift+k
-session_view.nextPrompt shift+j
-session_view.topTwice g
-session_view.bottom shift+g
-session_view.prompt i tab
-session_view.settings none
-session_view.sessionList esc h shift+tab
-session_view.rewind shift+r
+session_messages.search /
+session_messages.newSession n
+session_messages.newProject shift+n
+session_messages.back b
+session_messages.forward f
+session_messages.nextUnread u
+session_messages.rename r
+session_messages.archive x
+session_messages.copy y
+session_messages.pin p
+session_messages.shortcuts ?
+session_messages.up k
+session_messages.down j
+session_messages.halfUp ctrl+u
+session_messages.halfDown ctrl+d
+session_messages.previousPrompt shift+k
+session_messages.nextPrompt shift+j
+session_messages.topTwice g
+session_messages.bottom shift+g
+session_messages.prompt i tab
+session_messages.settings none
+session_messages.sessionList esc h shift+tab
+session_messages.rewind shift+r
 activity.toggle space return
 
 prompt_field.send return
@@ -177,7 +177,7 @@ func migrateKeymap(source string) string {
 			shared = append(shared, i)
 			slashTaken = slashTaken || slices.Contains(words[1:], "/")
 		case "sidebar":
-			name = "session_list." + action
+			name = "sessions." + action
 			if action == "search" && keys == "/" {
 				sidebarSearch = i
 			}
@@ -188,7 +188,7 @@ func migrateKeymap(source string) string {
 					list = i
 				}
 			}
-			name = "session_view." + action
+			name = "session_messages." + action
 			if action == "rewind" && keys == "esc" {
 				rewind = i
 			}
@@ -203,7 +203,7 @@ func migrateKeymap(source string) string {
 		if name != words[0] {
 			lines[i] = strings.Replace(line, words[0], name, 1)
 		}
-		if strings.HasPrefix(name, "session_view.") && i != rewind {
+		if strings.HasPrefix(name, "session_messages.") && i != rewind {
 			for _, word := range words[1:] {
 				escTaken = escTaken || strings.EqualFold(word, "esc")
 				rewindTaken = rewindTaken || strings.EqualFold(word, "shift+r")
@@ -219,17 +219,17 @@ func migrateKeymap(source string) string {
 		}
 	}
 	if rewind >= 0 && !rewindTaken {
-		lines[rewind] = "session_view.rewind shift+r"
+		lines[rewind] = "session_messages.rewind shift+r"
 	}
 	if list >= 0 && !escTaken && (rewind < 0 || !rewindTaken) {
-		lines[list] = "session_view.sessionList esc h shift+tab"
+		lines[list] = "session_messages.sessionList esc h shift+tab"
 	}
 
 	// A local action overrides its inherited binding. Other local actions
 	// mask only the individual strokes they use in this pane.
 	if len(shared) > 0 {
 		copies := make(map[int][]string)
-		for _, scope := range []string{"session_list.", "session_view."} {
+		for _, scope := range []string{"sessions.", "session_messages."} {
 			local := map[string]bool{}
 			taken := map[keyStroke]bool{}
 			for _, line := range lines {
@@ -373,7 +373,7 @@ func shortcutText(title, name string) string {
 }
 
 func (w *window) keyboardSettings(_ *gtk.Window, panel *gtk.Box) {
-	panel.Append(paragraph(tr("One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Configure session_list, session_view and prompt_field independently."), "dim-label"))
+	panel.Append(paragraph(tr("One action per line. Combine ctrl, alt, super or shift with a key. Separate alternatives with spaces. Use none to disable a binding. Configure sessions, session_messages and prompt_field independently."), "dim-label"))
 	editor, area := textArea(w.prefs.keySource(), 220)
 	area.SetVExpand(true)
 	area.SetHasFrame(true)
@@ -648,7 +648,7 @@ func (w *window) shortcuts() {
 		}
 		if w.chatScroll.HasFocus() {
 			adj := w.chatScroll.VAdjustment()
-			switch command := bindings.action("session_view", key, state); command {
+			switch command := bindings.action("session_messages", key, state); command {
 			case "down":
 				adj.SetValue(adj.Value() + max(18, adj.StepIncrement()))
 			case "up":
@@ -691,7 +691,7 @@ func (w *window) shortcuts() {
 			return true
 		}
 		if i := w.sideFocus(); i >= 0 {
-			switch command := bindings.action("session_list", key, state); command {
+			switch command := bindings.action("sessions", key, state); command {
 			case "left", "right":
 				w.sideDirection(i, command == "right")
 				return true
@@ -773,9 +773,9 @@ func (w *window) sessionAction(command string, s *session) func() {
 
 func (w *window) showShortcuts(sideIndex int) {
 	target := w.shortcutTarget(sideIndex)
-	scope := "session_view."
+	scope := "session_messages."
 	if sideIndex >= 0 {
-		scope = "session_list."
+		scope = "sessions."
 	}
 	sessionEntry := func(title, command string) action {
 		return action{shortcutText(title, scope+command), w.sessionAction(command, target)}
@@ -797,10 +797,10 @@ func (w *window) showShortcuts(sideIndex int) {
 	if w.canRewind() {
 		rewind = w.pickRewind
 	}
-	focus := entry(tr("Focus session list"), "session_view.sessionList", true)
-	rewindTitle := shortcutText(tr("Rewind…"), "session_view.rewind")
+	focus := entry(tr("Focus session list"), "session_messages.sessionList", true)
+	rewindTitle := shortcutText(tr("Rewind…"), "session_messages.rewind")
 	if sideIndex >= 0 {
-		focus = action{shortcutText(tr("Focus messages"), "session_list.messages"), w.focusMessages}
+		focus = action{shortcutText(tr("Focus messages"), "sessions.messages"), w.focusMessages}
 		rewindTitle = tr("Rewind…")
 	}
 	pop := actionMenu([]action{
@@ -835,7 +835,7 @@ func (w *window) hideOptions() {
 }
 
 func (w *window) traverseSidebar() bool {
-	return bindings.action("session_list", gdk.KEY_Tab, 0) == "messages" && bindings.action("session_list", gdk.KEY_Tab, gdk.ShiftMask) == "previousField" &&
+	return bindings.action("sessions", gdk.KEY_Tab, 0) == "messages" && bindings.action("sessions", gdk.KEY_Tab, gdk.ShiftMask) == "previousField" &&
 		len(w.sideControls) > 0 && w.sidebar.Visible() && !w.preview.Visible()
 }
 

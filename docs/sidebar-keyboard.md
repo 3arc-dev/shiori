@@ -6,7 +6,7 @@ highlighted completion first. Moving focus from the list with Tab leaves
 the current session open. Tab skips the list during a compact file preview
 and when a saved keymap lacks either list traversal binding. To use the new
 keys with an older custom keymap, copy the new bindings from the defaults
-and remove the old Shift+Tab binding for `session_view.settings`.
+and remove the old Shift+Tab binding for `session_messages.settings`.
 
 From the prompt, press Esc to focus messages and Esc again to reach the list.
 Press l or → on a session to read its messages, then i to type a prompt.
@@ -23,14 +23,14 @@ The outline tracks the keyboard cursor. The filled row marks the open session.
   rows outside search, either key moves to the project header. Press it there to
   collapse the project.
   Archived rows have no project header. Search keeps child sessions visible.
-  To enable both arrows in a custom keymap, use `session_list.left h left` and
-  `session_list.right l right`.
+  To enable both arrows in a custom keymap, use `sessions.left h left` and
+  `sessions.right l right`.
 - Press Shift+L or click `<>` beside search to expand all projects. Once all
   projects are open, press it again to show subsessions under visible parents.
   Shift+H or `><` collapses visible subsessions first, then projects.
   These controls are disabled during search.
-  For an existing custom keymap, add `session_list.collapseAll shift+h` and
-  `session_list.expandAll shift+l` or choose other keys.
+  For an existing custom keymap, add `sessions.collapseAll shift+h` and
+  `sessions.expandAll shift+l` or choose other keys.
 - Press / to open the session search panel. Type a query and press Enter to
   search. Press Enter again to open the highlighted session.
 - Press Command+F to filter the sidebar. Type a query and press Enter to apply it.

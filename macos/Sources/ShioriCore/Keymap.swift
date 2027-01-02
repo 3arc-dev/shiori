@@ -56,55 +56,55 @@ package struct Keymap {
     app.stop cmd+.
     app.archive cmd+delete
 
-    session_list.up up k
-    session_list.down down j
-    session_list.prompt i
-    session_list.open return
-    session_list.left h left
-    session_list.right l right
-    session_list.collapseAll shift+h
-    session_list.expandAll shift+l
-    session_list.messages tab
-    session_list.previousField shift+tab
-    session_list.topTwice g
-    session_list.bottom shift+g
-    session_list.halfUp ctrl+u
-    session_list.halfDown ctrl+d
-    session_list.search /
-    session_list.newSession n
-    session_list.newProject shift+n
-    session_list.back b
-    session_list.forward f
-    session_list.nextUnread u
-    session_list.rename r
-    session_list.archive x
-    session_list.copy y
-    session_list.pin p
-    session_list.shortcuts ?
+    sessions.up up k
+    sessions.down down j
+    sessions.prompt i
+    sessions.open return
+    sessions.left h left
+    sessions.right l right
+    sessions.collapseAll shift+h
+    sessions.expandAll shift+l
+    sessions.messages tab
+    sessions.previousField shift+tab
+    sessions.topTwice g
+    sessions.bottom shift+g
+    sessions.halfUp ctrl+u
+    sessions.halfDown ctrl+d
+    sessions.search /
+    sessions.newSession n
+    sessions.newProject shift+n
+    sessions.back b
+    sessions.forward f
+    sessions.nextUnread u
+    sessions.rename r
+    sessions.archive x
+    sessions.copy y
+    sessions.pin p
+    sessions.shortcuts ?
 
-    session_view.up k
-    session_view.down j
-    session_view.halfUp ctrl+u
-    session_view.halfDown ctrl+d
-    session_view.previousPrompt shift+k
-    session_view.nextPrompt shift+j
-    session_view.topTwice g
-    session_view.bottom shift+g
-    session_view.prompt i tab
-    session_view.settings none
-    session_view.sessionList esc h shift+tab
-    session_view.rewind shift+r
-    session_view.search /
-    session_view.newSession n
-    session_view.newProject shift+n
-    session_view.back b
-    session_view.forward f
-    session_view.nextUnread u
-    session_view.rename r
-    session_view.archive x
-    session_view.copy y
-    session_view.pin p
-    session_view.shortcuts ?
+    session_messages.up k
+    session_messages.down j
+    session_messages.halfUp ctrl+u
+    session_messages.halfDown ctrl+d
+    session_messages.previousPrompt shift+k
+    session_messages.nextPrompt shift+j
+    session_messages.topTwice g
+    session_messages.bottom shift+g
+    session_messages.prompt i tab
+    session_messages.settings none
+    session_messages.sessionList esc h shift+tab
+    session_messages.rewind shift+r
+    session_messages.search /
+    session_messages.newSession n
+    session_messages.newProject shift+n
+    session_messages.back b
+    session_messages.forward f
+    session_messages.nextUnread u
+    session_messages.rename r
+    session_messages.archive x
+    session_messages.copy y
+    session_messages.pin p
+    session_messages.shortcuts ?
 
     prompt_field.send return
     prompt_field.newline shift+return
@@ -155,8 +155,11 @@ package struct Keymap {
 
     // Preserve pane-specific overrides when splitting a saved session binding.
     package static func upgraded(_ source: String) -> String {
-        guard ["session.", "sidebar.", "messages.", "prompt.", "app.prefix"].contains(where: source.contains)
-        else { return source }
+        let legacy = ["session.", "sidebar.", "messages.", "prompt.", "app.prefix"]
+        guard source.split(separator: "\n").contains(where: { line in
+            let binding = line.drop(while: \.isWhitespace)
+            return legacy.contains { binding.hasPrefix($0) }
+        }) else { return source }
         var lines = source.components(separatedBy: "\n").map { $0 == "# Second key after app.prefix" ? "" : $0 }
         let rows = lines.map { $0.split(whereSeparator: \.isWhitespace).map(String.init) }
         let prefix = rows.contains { $0.first == "app.prefix" }
@@ -176,13 +179,13 @@ package struct Keymap {
                 lines[index] = ""
                 continue
             case "messages.sidebar":
-                action = "session_view.sessionList"
+                action = "session_messages.sessionList"
                 if keys == ["h", "shift+tab"], !viewKeys.contains("esc"),
                    moveRewind || !rows.contains(where: { $0.first == "messages.rewind" && $0.contains("esc") }) {
                     keys.insert("esc", at: 0)
                 }
             case "messages.rewind":
-                action = "session_view.rewind"
+                action = "session_messages.rewind"
                 if moveRewind { keys = ["shift+r"] }
             case "sidebar.search" where hasSearch && keys == ["/"]:
                 lines[index] = ""
@@ -194,8 +197,8 @@ package struct Keymap {
                     shared.append((index, String(name.dropFirst(8)), keys))
                     continue
                 }
-                if name.hasPrefix("sidebar.") { action = "session_list." + name.dropFirst(8) }
-                else if name.hasPrefix("messages.") { action = "session_view." + name.dropFirst(9) }
+                if name.hasPrefix("sidebar.") { action = "sessions." + name.dropFirst(8) }
+                else if name.hasPrefix("messages.") { action = "session_messages." + name.dropFirst(9) }
                 else if name.hasPrefix("prompt.") { action = "prompt_field." + name.dropFirst(7) }
                 else { action = name }
             }
@@ -203,7 +206,7 @@ package struct Keymap {
             if name != action { lines[index] = ([action] + keys).joined(separator: " ") }
         }
         for (index, suffix, keys) in shared {
-            lines[index] = ["session_list.", "session_view."].compactMap { scope -> String? in
+            lines[index] = ["sessions.", "session_messages."].compactMap { scope -> String? in
                 guard local[scope + suffix] == nil else { return nil }
                 let available = keys.filter { key in
                     guard let stroke = KeyStroke(key) else { return true }
@@ -249,8 +252,8 @@ package struct Keymap {
 
     // Saved keymaps may predate list traversal or explicitly disable it.
     package var traversesSidebar: Bool {
-        action("session_list", KeyStroke(.tab, [])) == "messages"
-            && action("session_list", KeyStroke(.tab, .shift)) == "previousField"
+        action("sessions", KeyStroke(.tab, [])) == "messages"
+            && action("sessions", KeyStroke(.tab, .shift)) == "previousField"
     }
 
     package func label(_ action: String) -> String { labels[action] ?? "—" }

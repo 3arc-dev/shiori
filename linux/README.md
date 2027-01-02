@@ -130,7 +130,7 @@ With the sidebar or messages focused, press **/** to search, **N** for a new ses
 
 Use **R** to rename, **X** to archive after confirmation, **Y** to copy the session reference (including the machine prefix when shown), and **P** to pin or unpin. In the sidebar these keys act on the focused session without opening it. They do nothing on group or Show more/fewer rows. In messages they act on the open session. Press **?** in either pane, including on group rows, to open the keyboard shortcuts menu for the focused pane.
 
-Edit **Settings → Keyboard**, then **Save**. Configure the session list (`session_list`), conversation (`session_view`) and editor (`prompt_field`) independently. For example, `session_list.search /` and `session_view.search ctrl+j` give search a different key in each pane. Use `prompt_field.send ctrl+return` to change how you send a prompt.
+Edit **Settings → Keyboard**, then **Save**. Configure the session list (`sessions`), conversation (`session_messages`) and editor (`prompt_field`) independently. For example, `sessions.search /` and `session_messages.search ctrl+j` give search a different key in each pane. Use `prompt_field.send ctrl+return` to change how you send a prompt.
 
 Older maps automatically move `sidebar.*`, `messages.*` and `prompt.*` to the corresponding contexts. Each pane inherits `session.*` shortcuts except for keys already in use there. A custom sidebar search binding takes precedence in the list. The old default `sidebar.search /` yields to `session.search` when present.
 

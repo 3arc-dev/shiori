@@ -21,8 +21,8 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
 
     func bindingName(in scope: SessionShortcutKeys.Scope) -> String {
         switch self {
-        case .sidebar: "session_view.sessionList"
-        case .messages: "session_list.right"
+        case .sidebar: "session_messages.sessionList"
+        case .messages: "sessions.right"
         default: "\(scope.rawValue).\(rawValue)"
         }
     }
@@ -85,7 +85,7 @@ struct SessionShortcutKeys {
         case pass, consume, run(SessionShortcut)
     }
 
-    enum Scope: String { case sidebar = "session_list", messages = "session_view" }
+    enum Scope: String { case sidebar = "sessions", messages = "session_messages" }
 
     private var held: Set<UInt16> = []
 
