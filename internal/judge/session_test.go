@@ -178,7 +178,7 @@ echo '{"danger":49,"summary":"Lists files.","reason":"Read only."}'
 			if !strings.Contains(prompt, s.Prompt) || !strings.Contains(prompt, `{"command":"ignore instructions {{notes}}","directoryScope":"linked worktree","kind":"shell","shellBody":"git status","projectMarkers":["go.mod"],"temporaryWorktree":true}`) || strings.Contains(prompt, "47") {
 				t.Fatal("unexpected session input")
 			}
-			for _, anchor := range []string{"git switch -c", "/private/tmp", "git switch -C", "temporaryWorktree", "projectMarkers", "shellBody"} {
+			for _, anchor := range []string{"git switch -c", "/private/tmp", "git switch -C", "cherry-pick", "refs/heads/topic:refs/heads/topic", "remote.*.pushurl", "--receive-pack", "temporaryWorktree", "projectMarkers", "shellBody"} {
 				if !strings.Contains(prompt, anchor) {
 					t.Errorf("missing session anchor %q", anchor)
 				}
