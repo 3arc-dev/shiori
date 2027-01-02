@@ -832,10 +832,15 @@ final class AppStore {
         var id: String { normalizedCwd }
     }
 
+    // The core returns sessions newest first. Build families before applying project pins.
+    var activeSidebarFamilies: [SidebarThreadFamily] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return sidebarThreadFamilies(threads.filter { !$0.isArchived }, query: query, projects: projects)
+    }
+
     var groupedThreads: [ProjectGroup] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let activeThreads = threads.filter { !$0.isArchived }
-        let families = sidebarThreadFamilies(activeThreads, query: query, projects: projects)
+        let families = activeSidebarFamilies
 
         var map: [String: [SidebarThreadFamily]] = [:]
         var rawCwdByNorm: [String: String] = [:]

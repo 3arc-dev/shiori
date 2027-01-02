@@ -1,5 +1,11 @@
 # macOS session list navigation
 
+Choose **Projects** for the project tree or **Recent** for sessions across
+projects, newest update first. Shiori remembers the view. In Recent, pins
+do not change the order, and subsessions stay under their parent. Choose
+**Show More** to reveal about another screen of older sessions. Filtering
+shows all matching families. Archived sessions stay in their own section.
+
 Tab cycles through the session list, messages, prompt and available provider,
 model and effort controls. Shift+Tab reverses the order. Tab accepts a
 highlighted completion first. Moving focus from the list with Tab leaves
@@ -21,7 +27,7 @@ The outline tracks the keyboard cursor. The filled row marks the open session.
 - Use l or → to expand a project or a parent session. On an expanded parent
   or a session without children, either key opens the session and focuses messages.
 - Use h or ← to collapse an expanded parent session. On other active session
-  rows outside search, either key moves to the project header. Press it there to
+  rows in Projects outside search, either key moves to the project header. Press it there to
   collapse the project.
   Archived rows have no project header. Search keeps child sessions visible.
   To enable both arrows in a custom keymap, use `sidebar.left h left` and
@@ -29,6 +35,7 @@ The outline tracks the keyboard cursor. The filled row marks the open session.
 - Press Shift+L or click `<>` beside search to expand all projects. Once all
   projects are open, press it again to show subsessions under visible parents.
   Shift+H or `><` collapses visible subsessions first, then projects.
+  In Recent, these controls only expand or collapse subsessions.
   These controls are disabled during search.
   For an existing custom keymap, add `sidebar.collapseAll shift+h` and
   `sidebar.expandAll shift+l` or choose other keys.

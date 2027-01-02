@@ -30,6 +30,35 @@ final class SubagentTests: XCTestCase {
         XCTAssertFalse(parent.shouldToggleDisclosure("open", expanded: false))
     }
 
+    @MainActor
+    func testRecentSessionsPageAcrossProjectsWithoutSplittingFamilies() {
+        let store = AppStore()
+        store.threads = [
+            thread("child", parent: "parent"), thread("newest", cwd: "/other"),
+            thread("archived", archived: true), thread("parent"), thread("older", cwd: "/other"),
+            thread("old"), thread("oldest")
+        ]
+        let families = store.activeSidebarFamilies
+        let first = RecentSessions(families, pageSize: 2, additionalRows: 0)
+        XCTAssertEqual(first.rows.map(\.id), ["newest", "parent"])
+        XCTAssertEqual(first.rows.last?.children.map(\.id), ["child"])
+        XCTAssertEqual(first.next.map(\.id), ["older", "old"])
+        let second = RecentSessions(families, pageSize: 2, additionalRows: first.next.count)
+        XCTAssertEqual(second.next.map(\.id), ["oldest"])
+        let last = RecentSessions(families, pageSize: 2, additionalRows: 3)
+        XCTAssertEqual(last.rows.map(\.id), ["newest", "parent", "older", "old", "oldest"])
+        XCTAssertTrue(last.next.isEmpty)
+
+        store.sidebarExpansion.expandedIds = ["/other"]
+        func step(_ expanding: Bool) -> String? {
+            store.changeSidebarLevel(expanding: expanding, groups: [], visibleRows: first.rows, cursor: "child")
+        }
+        XCTAssertEqual(step(true), "child")
+        XCTAssertEqual(step(false), "parent")
+        XCTAssertEqual(step(false), "child")
+        XCTAssertEqual(store.sidebarExpansion.expandedIds, ["/other"])
+    }
+
     func testSidebarShowsAllRemainingFamiliesAndKeepsThemOnReopen() {
         let families = sidebarThreadFamilies((1...12).map { thread("s\($0)") })
         let preview = sidebarPreviewFamilies(families, selectedId: nil)
