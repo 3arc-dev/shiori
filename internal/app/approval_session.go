@@ -109,17 +109,12 @@ func (shell approvalShell) checks(r GuardRequest, s state.JudgeSettings) judge.R
 // shell remains session-only, even with a catch-all static rule.
 var tempCleanup = regexp.MustCompile(`^(rmdir|git worktree remove) ((?:/private)?/tmp/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(?:/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)?)$`)
 
-var localMainMerge = regexp.MustCompile(`^git merge (--ff-only |--no-edit |--no-commit )?(origin/)?main$`)
-
 func (shell approvalShell) sessionException(r GuardRequest, s state.JudgeSettings) bool {
 	if !s.Enabled || s.Preset != "session" || domain.ProviderDisabled(s.Provider) || r.ProjectID == "" {
 		return false
 	}
 	if !shell.valid || len(shell.calls) != 1 || shell.calls[0].raw != shell.display {
 		return false
-	}
-	if localMainMerge.MatchString(shell.display) {
-		return true
 	}
 	m := tempCleanup.FindStringSubmatch(shell.display)
 	if m == nil {
@@ -290,7 +285,7 @@ func staticApprovalArgs(args []string) bool {
 				return false
 			}
 		case "git":
-			if reason := manualGitReason(args, true); reason != "" {
+			if !staticGitArgs(args) {
 				return false
 			}
 		case "git-merge", "git-tag", "git-reset", "git-rebase", "git-restore", "git-clean", "git-checkout":
@@ -334,44 +329,29 @@ func longOptionMatches(key string, options ...string) bool {
 	return false
 }
 
-func manualGitReason(args []string, static bool) string {
-	const manual = "This Git operation requires manual approval."
-	if static {
-		for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-			switch args[0] {
-			case "--no-pager", "-P", "--paginate", "-p", "--no-optional-locks", "--literal-pathspecs":
-				args = args[1:]
-			default:
-				return manual
-			}
+func staticGitArgs(args []string) bool {
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		switch args[0] {
+		case "--no-pager", "-P", "--paginate", "-p", "--no-optional-locks", "--literal-pathspecs":
+			args = args[1:]
+		default:
+			return false
 		}
 	}
 	if len(args) == 0 {
-		return ""
+		return true
 	}
 	command := args[0]
 	switch command {
-	case "tag":
-		if !static && (len(args) == 1 || args[1] == "-l" || args[1] == "--list") {
-			return ""
-		}
-		return manual
-	case "stash", "reflog":
-		if !static && (len(args) == 1 && command == "reflog" || len(args) > 1 && (args[1] == "list" || args[1] == "show")) {
-			return ""
-		}
-		return manual
-	case "add":
-		if !static {
-			return ""
-		}
+	case "tag", "stash", "reflog":
+		return false
 	case "worktree":
 		if len(args) > 1 && args[1] != "list" {
-			return "Changing worktrees requires manual approval."
+			return false
 		}
 	case "merge", "send-email", "push", "reset", "rebase", "restore", "checkout", "clean",
 		"filter-branch", "filter-repo", "replace", "update-ref", "pull", "cherry-pick", "revert":
-		return manual
+		return false
 	}
 	for i, opt := range args[1:] {
 		if opt == "--" {
@@ -382,14 +362,14 @@ func manualGitReason(args []string, static bool) string {
 			break
 		}
 		key, _, _ := strings.Cut(opt, "=")
-		if static && longOptionMatches(key, "--output", "--work-tree", "--git-dir") {
-			return "A custom Git output path or worktree requires manual approval."
+		if longOptionMatches(key, "--output", "--work-tree", "--git-dir") {
+			return false
 		}
 		if slices.Contains([]string{"log", "diff", "show", "status"}, command) {
 			continue
 		}
 		if longOptionMatches(key, "--amend", "--discard-changes", "--force", "--delete", "--force-create", "--force-move", "--force-copy") {
-			return manual
+			return false
 		}
 		if strings.HasPrefix(opt, "-") && !strings.HasPrefix(opt, "--") {
 			if opt == "-f" || opt == "-D" || opt == "-C" ||
@@ -397,11 +377,11 @@ func manualGitReason(args []string, static bool) string {
 				command == "rm" && strings.Contains(opt, "r") ||
 				command == "branch" && strings.ContainsAny(opt, "fdDMC") ||
 				command == "switch" && strings.ContainsAny(opt, "fC") {
-				return manual
+				return false
 			}
 		}
 	}
-	return ""
+	return true
 }
 
 // gh accepts repository flags before or between its subcommands.
