@@ -1753,6 +1753,19 @@ final class ShioriTests: XCTestCase {
         relaunched.selectThread(second)
         _ = try await waitForSelection(in: relaunched, after: first)
         XCTAssertEqual(relaunched.draftPrompt, "second saved draft")
+
+        let group = try XCTUnwrap(relaunched.groupedThreads.first { $0.project == project })
+        XCTAssertGreaterThan(group.threads.count, 1)
+        relaunched.requestArchiveGroup(group)
+        relaunched.confirmPendingAction()
+        let deadline = Date().addingTimeInterval(5)
+        while (relaunched.projects.contains(project) || relaunched.threads.contains { !$0.isArchived && $0.cwd == project.cwd })
+            && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(relaunched.alertMessage)
+        XCTAssertFalse(relaunched.projects.contains(project))
+        XCTAssertEqual(Set(relaunched.threads.filter(\.isArchived).map(\.id)), Set(group.threads.map(\.id)))
     }
 
     @MainActor

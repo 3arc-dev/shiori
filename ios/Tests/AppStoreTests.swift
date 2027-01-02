@@ -784,6 +784,24 @@ private actor OwnerTransport: TestRPCTransport {
         XCTAssertTrue(store.inboxSections(for: .init(query: "", projectID: "other", scope: .active)).isEmpty)
     }
 
+    func testArchiveGroupChecksForBusySessionsAndMembershipChanges() async throws {
+        let store = AppStore(transport: InboxTransport(finishedTurnCount: 1), defaults: .standard)
+        let thread = ThreadItem(id: "t", title: "One", provider: .codex, cwd: "/demo",
+                                createdAt: "now", updatedAt: "now", status: .idle)
+        var second = thread
+        second.id = "second"
+        second.cwd = "/demo/sub"
+        store.threads = [thread, second]
+        let group = try XCTUnwrap(store.archiveGroup(for: thread))
+        XCTAssertEqual(group.ids, ["t"])
+        store.threads[1].cwd = thread.cwd
+        await store.archive(group)
+        XCTAssertNotNil(store.message)
+        XCTAssertEqual(store.archiveGroup(for: thread)?.ids, ["second", "t"])
+        store.threads[1].status = .running
+        XCTAssertNil(store.archiveGroup(for: thread))
+    }
+
     func testArchiveReturnsToInboxAndReloadsArchivedThread() async throws {
         let suite = "shiori.ios.tests.archive.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

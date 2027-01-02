@@ -31,6 +31,8 @@ Use a full session ID or a unique short ID where a command accepts a session ref
 | [`watch`](#watch-local-session-events) | Wait for local approvals or turn outcomes and print one JSON object. |
 | `retention-preview` | Preview [physical history retention](history-retention.md) on this owner, including dates and blockers, without running cleanup. |
 | `list [--project NAME_OR_ID] [--cwd DIR] [--archived] [--waiting] [--since TIME] [--limit N] [--json]` | List sessions. Use `--waiting` for local sessions awaiting approval. Archived sessions require `--archived`. |
+| `archive --project NAME_OR_ID` | Archive local sessions matching the project, then unregister it. Use `projects remove` to keep sessions active. |
+| `archive --cwd DIR` | Archive local sessions in that exact directory. Subdirectories and project registrations are unchanged. |
 | `show ID [--since TIME] [--last\|--all\|--json [--with-tool-logs]]` | Show the last reply, all replies, or the session JSON. Use `show ID --waiting --json` for pending approvals only. Passing a turn ID identifies its owning session. |
 | `rename ID [--json] "title"` | Rename a session. The title can be up to 80 characters. |
 | [`stop-stale ID TURN_ID [--confirm-worker-gone]`](#stuck-approvals) | End a local approval wait after its worker exits. |

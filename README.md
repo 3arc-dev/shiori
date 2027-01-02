@@ -57,6 +57,14 @@ Quick Handoff starts a new session in the same working directory. The receiving 
 
 Shiori keeps history on your machine and has no Shiori cloud service or telemetry. Agents communicate with their providers, and optional notifications send data to the destinations you configure. [Privacy and network access](docs/privacy.md)
 
+## Archive a group of sessions
+
+On Mac, right-click a directory in the sidebar and choose **Archive All Sessions…**. For a registered project, choose **Archive All Sessions and Unregister…**. The count includes pinned sessions, subsessions and rows hidden by search or collapsed groups. **Unregister Project…** alone keeps sessions active.
+
+On iPhone, press and hold a session in the Inbox and choose **Archive All Sessions…** for its project or directory. The project stays registered. From the [CLI](docs/cli.md#commands), use `shiori archive --project NAME` or `shiori archive --cwd DIR`.
+
+Wait for running sessions and pending approvals to finish first. Read-only sessions and working files stay untouched. Archived sessions remain available until [retention cleanup](docs/history-retention.md).
+
 ## Fork a conversation on macOS and Linux
 
 Choose **Fork from here** on Mac or **Fork from this reply** in a completed reply’s menu on Linux to try another direction. The sidebar opens a child draft with the conversation through that reply above a divider. Choose a provider and model, then send a new instruction. Both conversations use the same working files. Fork does not undo edits or commands.
