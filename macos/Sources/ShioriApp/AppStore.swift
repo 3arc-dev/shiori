@@ -2313,15 +2313,25 @@ final class AppStore {
         guard let pending = pendingSave, let api else { return saved }
         let generation = saveGeneration
         let usesDraftGeneration = daemonConnected
+        let turnLimit = pending.thread.hasEarlierTurns ? Self.recentTurnLimit : nil
         pendingSave = nil
         // Shutdown blocks the main actor, so the RPC must be able to finish independently.
         let request = Task.detached {
-            try await api.saveDraft(id: pending.id, draft: pending.draft, cwd: pending.cwd, expectedDraftGeneration: usesDraftGeneration ? pending.generation : nil, fallback: pending.thread, refresh: !forSend)
+            try await api.saveDraft(
+                id: pending.id, draft: pending.draft, cwd: pending.cwd,
+                expectedDraftGeneration: usesDraftGeneration ? pending.generation : nil,
+                fallback: pending.thread, refresh: !forSend, turnLimit: turnLimit
+            )
         }
         let task = Task {
             defer { self.inFlightSave = nil }
             do {
-                let updated = try await request.value
+                var updated = try await request.value
+                // The reader may have loaded earlier turns while the draft was saving.
+                if !forSend, updated.hasEarlierTurns, let current = selectedThread,
+                   current.id == updated.id, !current.hasEarlierTurns {
+                    _ = updated.restoreExpandedHistory(from: current)
+                }
                 if pendingSave?.id == pending.id, pendingSave?.generation == pending.generation,
                    let savedGeneration = updated.draftGeneration {
                     pendingSave?.generation = savedGeneration
