@@ -51,7 +51,7 @@ Sign in to Codex and the unified `grok` CLI (2.x) on your Mac. Shiori uses those
 Quick Handoff starts a new session in the same working directory. The receiving agent gets recent turns, Git status when available, and a reference to the local transcript. Check what you’re sharing before switching providers. [Handoff options](docs/cli.md#handoff)
 
 1. In a sample task list project, send Codex “Add a function that returns only completed tasks.” Wait for Codex to finish.
-2. Choose **Hand Off → Quick (use recent turns)**, then select **Grok Build** and a model.
+2. Open **Session Actions (…)** in the session header, choose **Hand Off → Quick (use recent turns)**, then select **Grok Build** and a model.
 3. Enter “Review this change without editing the code.” Choose **Start Quick Handoff**.
 4. Read the review, then follow **Continued from** back to the Codex session. Both conversations remain available.
 
