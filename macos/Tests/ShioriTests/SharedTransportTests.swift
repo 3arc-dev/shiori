@@ -1042,12 +1042,11 @@ final class SharedTransportTests: XCTestCase {
         await transport.setDraftVisible(true)
         await store.refreshList()
         XCTAssertEqual(store.selectedThreadId, "other")
-        XCTAssertEqual(store.incomingDraftBanner?.id, "t")
+        XCTAssertTrue(store.threads.contains { $0.id == "t" })
 
         store.openIncomingDraft(threadId: "t")
         for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(store.selectedThread?.id, "t")
-        XCTAssertNil(store.incomingDraftBanner)
     }
 
     @MainActor
@@ -1089,7 +1088,6 @@ final class SharedTransportTests: XCTestCase {
         await store.refreshList()
         XCTAssertEqual(store.draftPrompt, "local edit")
         XCTAssertEqual(store.selectedThread?.draftGeneration, 3)
-        XCTAssertNil(store.incomingDraftBanner)
     }
 
     @MainActor
@@ -1132,7 +1130,6 @@ final class SharedTransportTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(store.selectedThreadId, "other")
         XCTAssertEqual(store.focusPromptTrigger, focus)
-        XCTAssertNil(store.incomingDraftBanner)
         store.selectThread("t", focusPrompt: false)
         for _ in 0..<100 where store.selectedThread?.id != "t" { try await Task.sleep(for: .milliseconds(10)) }
         store.draftPrompt = "sending local"
@@ -1141,7 +1138,6 @@ final class SharedTransportTests: XCTestCase {
         await store.refreshList()
         XCTAssertEqual(store.draftPrompt, "sending local")
         XCTAssertEqual(store.selectedThread?.draftGeneration, 3)
-        XCTAssertNil(store.incomingDraftBanner)
     }
 
     @MainActor

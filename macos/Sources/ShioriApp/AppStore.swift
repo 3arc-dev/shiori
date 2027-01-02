@@ -490,7 +490,6 @@ final class AppStore {
     private(set) var opencodeGoKeyConfigured = false
     /// Default permission modes by provider, stored as defaultPermissionModes in local/config.json.
     private(set) var defaultPermissionModes: [ProviderKind: PermissionMode] = [:]
-    var incomingDraftBanner: ThreadItem?
     var handoffNotice: String?
     var isHandoffRunning: Bool = false
     var coreStatus: CoreStatus?
@@ -1211,7 +1210,6 @@ final class AppStore {
                       self.sharedSelectionMatches(threadId, detail: latest),
                       !recent || self.selectedThread?.hasEarlierTurns == true,
                       self.saveGeneration == revision, self.inFlightSave == nil, !self.isSending else { return }
-                self.incomingDraftBanner = nil
                 self.conflictedDraftEdits[threadId] = nil
                 self.activeDraftEdits[threadId] = nil
                 self.selectedThread = latest
@@ -1221,10 +1219,6 @@ final class AppStore {
         } else {
             selectThread(threadId, historyTarget: nil, adoptingIncomingDraft: true)
         }
-    }
-
-    func dismissIncomingDraftBanner() {
-        incomingDraftBanner = nil
     }
 
     func dismissHandoffNotice() {
@@ -1318,10 +1312,7 @@ final class AppStore {
         }
         if selectedThreadId == thread.id, !sharedSelectionMatches(thread.id, detail: thread) { return }
         notifyIncomingDraft(thread)
-        guard selectedThreadId == thread.id else {
-            incomingDraftBanner = thread
-            return
-        }
+        guard selectedThreadId == thread.id else { return }
         if daemonConnected {
             Task { await refreshSelectedDetail(id: thread.id) }
             return
@@ -1488,9 +1479,6 @@ final class AppStore {
                 }
                 self.revealSubagent(id: thread.id)
                 self.updateCachedPermissions(for: thread)
-                if self.incomingDraftBanner?.id == thread.id {
-                    self.incomingDraftBanner = nil
-                }
                 if adoptingIncomingDraft {
                     self.conflictedDraftEdits[thread.id] = nil
                     self.activeDraftEdits[thread.id] = nil
@@ -2330,9 +2318,6 @@ final class AppStore {
                 if let savedGeneration = updated.draftGeneration {
                     locallySavedGenerations[updated.id] = savedGeneration
                     if loadedEditorThreadId == updated.id { loadedEditorDraftGeneration = savedGeneration }
-                    if incomingDraftBanner?.id == updated.id, incomingDraftBanner?.draftGeneration == savedGeneration {
-                        incomingDraftBanner = nil
-                    }
                 }
                 // Send fetches the full detail after starting the turn. Still commit the editor state now.
                 if !forSend {

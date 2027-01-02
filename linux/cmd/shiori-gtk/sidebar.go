@@ -100,18 +100,6 @@ func (w *window) buildSidebar() {
 	w.sidebar.SetHExpand(false)
 }
 
-func (w *window) showDraftBanner(s session) {
-	w.bannerID = s.ID
-	clear(w.draftBanner)
-	w.draftBanner.SetVisible(s.ID != "")
-	if s.ID == "" {
-		return
-	}
-	w.draftBanner.Append(line(tr("New draft  ·  ") + s.name()))
-	w.draftBanner.Append(button(tr("Open"), func() { w.open(s.ID) }, "flat"))
-	w.draftBanner.Append(icon("window-close", tr("Dismiss new draft"), func() { w.showDraftBanner(session{}) }))
-}
-
 // The label also drives unread markers, even when desktop delivery is muted.
 func (w *window) notification(s session) (string, bool) {
 	prev, known := w.seen[s.ID]
@@ -157,9 +145,6 @@ func (w *window) trackChanges(list []session) {
 			continue
 		}
 		event, notify := w.notification(s)
-		if event != "" && s.Status == "draft" && w.bannerID == "" && s.ID != w.pendingRef {
-			w.showDraftBanner(s)
-		}
 		if event != "" {
 			w.unread[s.ID] = true
 			if notify && !w.win.IsActive() && w.app.DBusConnection() != nil {
@@ -168,11 +153,6 @@ func (w *window) trackChanges(list []session) {
 				n.SetDefaultAction("app.open-session::" + s.ID)
 				w.app.SendNotification(s.ID, n)
 			}
-		}
-	}
-	if w.bannerID != "" {
-		if s, found := seen[w.bannerID]; !found || s.archived() || s.Status != "draft" {
-			w.showDraftBanner(session{})
 		}
 	}
 	for id := range w.unread {
