@@ -27,11 +27,11 @@ final class SessionShortcutTests: XCTestCase {
     }
 
     @MainActor
-    func testPrefixRebindingConsumesOnlyOneCommandAndItsRepeats() throws {
+    func testSessionKeysRespectFocusLocalBindingsAndRepeats() throws {
         _ = NSApplication.shared
         var keys = SessionShortcutKeys()
         let standard = try Keymap(Keymap.defaults)
-        let custom = try Keymap(Keymap.defaults.replacingOccurrences(of: "ctrl+b", with: "ctrl+g"))
+        let custom = try Keymap("app.prefix ctrl+b\nsession.search j\nsidebar.down j\nsession.newSession none")
 
         func key(_ value: String, _ code: UInt16, _ time: TimeInterval,
                  modifiers: NSEvent.ModifierFlags = [], type: NSEvent.EventType = .keyDown,
@@ -41,29 +41,22 @@ final class SessionShortcutTests: XCTestCase {
                 context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: repeats, keyCode: code
             ))
         }
-        for shortcut in [SessionShortcut.sidebar, .messages] {
-            let command = try key(shortcut == .sidebar ? "s" : "m", shortcut == .sidebar ? 1 : 46, 0.2)
-            let prefix = try key("b", 11, 0.1, modifiers: .control)
-            XCTAssertEqual(keys.handle(command, map: standard, enabled: true), .pass)
-            XCTAssertEqual(keys.handle(prefix, map: standard, enabled: true), .consume)
-            XCTAssertEqual(keys.handle(command, map: standard, enabled: false), .pass)
-            XCTAssertEqual(keys.handle(command, map: standard, enabled: true), .pass)
-            XCTAssertEqual(keys.handle(prefix, map: standard, enabled: true), .consume)
-            XCTAssertEqual(keys.handle(command, map: standard, enabled: true), .run(shortcut))
+        let commands: [(String, SessionShortcut)] = [
+            ("s", .sidebar), ("m", .messages), ("/", .search), ("n", .newSession),
+            ("N", .newProject), ("b", .back), ("f", .forward), ("u", .nextUnread)
+        ]
+        for (value, shortcut) in commands {
+            let event = try key(value, 45, 1, modifiers: value == "N" ? .shift : [])
+            XCTAssertEqual(keys.handle(event, map: standard, scope: nil), .pass)
+            XCTAssertEqual(keys.handle(event, map: standard, scope: .messages), .run(shortcut))
+            XCTAssertEqual(keys.handle(event, map: standard, scope: .sidebar), value == "/" ? .pass : .run(shortcut))
         }
-        XCTAssertEqual(keys.handle(try key("b", 11, 1, modifiers: .control), map: custom, enabled: true), .pass)
-        XCTAssertEqual(keys.handle(try key("g", 5, 2, modifiers: .control), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("g", 5, 2.1, type: .keyUp), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key(" ", 49, 2.2), map: custom, enabled: true), .run(.search))
-        XCTAssertEqual(keys.handle(try key(" ", 49, 2.3, repeats: true), map: custom, enabled: false), .consume)
-        XCTAssertEqual(keys.handle(try key(" ", 49, 2.4, type: .keyUp), map: custom, enabled: false), .consume)
-        XCTAssertEqual(keys.handle(try key("n", 45, 2.5), map: custom, enabled: true), .pass)
-
-        XCTAssertEqual(keys.handle(try key("g", 5, 3, modifiers: .control), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("g", 5, 3.1, type: .keyUp), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("N", 45, 3.2, modifiers: .shift), map: custom, enabled: true), .run(.newProject))
-        XCTAssertEqual(keys.handle(try key("g", 5, 4, modifiers: .control), map: custom, enabled: true), .consume)
-        XCTAssertEqual(keys.handle(try key("f", 3, 5.6), map: custom, enabled: true), .pass)
+        XCTAssertEqual(keys.handle(try key("u", 45, 2, repeats: true), map: standard, scope: nil), .consume)
+        XCTAssertEqual(keys.handle(try key("u", 45, 3, type: .keyUp), map: standard, scope: nil), .consume)
+        XCTAssertEqual(keys.handle(try key("b", 11, 4, modifiers: .control), map: standard, scope: .messages), .pass)
+        XCTAssertEqual(keys.handle(try key("j", 38, 5), map: custom, scope: .sidebar), .pass)
+        XCTAssertEqual(keys.handle(try key("j", 38, 6), map: custom, scope: .messages), .run(.search))
+        XCTAssertEqual(keys.handle(try key("n", 45, 7), map: custom, scope: .messages), .pass)
     }
 
     func testPaneNavigationDefaults() throws {

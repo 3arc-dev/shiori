@@ -327,7 +327,6 @@ struct ContentView: View {
         _previewThemes = State(initialValue: initialPreviewThemes)
     }
     @Environment(\.appearsActive) private var appearsActive
-    @AppStorage(Keymap.setting) private var bindings = Keymap.initial
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     @State private var keyboardPanel: KeyboardPanel?
     @State private var keyboardPanelFocus: NSResponder?
@@ -427,8 +426,7 @@ struct ContentView: View {
         .frame(minWidth: 820, minHeight: 560)
         .background {
             SessionShortcutMonitor(
-                source: bindings,
-                enabled: keyboardPanel == nil && canRunSessionShortcuts,
+                scope: sessionKeyScope,
                 run: runSessionShortcut
             )
         }
@@ -525,6 +523,7 @@ struct ContentView: View {
         .onChange(of: store.selectedThreadId) { _, newId in
             previewedFile = nil
             reviewing = false
+            if isSidebarSessionListFocused { sidebarCursor.id = newId }
             sidebarScrollTarget = newId
             guard let newId else { return }
             if isSidebarSearching && !sidebarRowIds.contains(newId) {
@@ -570,6 +569,12 @@ struct ContentView: View {
     }
 
     private var canPresentRename: Bool { keyboardPanel == nil && canRunSessionShortcuts && !store.renameBlocked }
+
+    private var sessionKeyScope: SessionShortcutKeys.Scope? {
+        guard keyboardPanel == nil, canRunSessionShortcuts, !isSearchFocused else { return nil }
+        if isSidebarSessionListFocused { return .sidebar }
+        return editorFocus == .messages ? .messages : nil
+    }
 
     private var canRunSessionShortcuts: Bool {
         !store.isBooting && store.fatalError == nil && !store.showsSettings && !showQuota && !showCoreStatus
@@ -662,7 +667,7 @@ struct ContentView: View {
         case .back: store.visitSession(older: true)
         case .forward: store.visitSession(older: false)
         case .nextUnread:
-            if let id = store.nextUnreadId { store.selectThread(id) }
+            if let id = store.nextUnreadId { store.selectThread(id, focusPrompt: false) }
         }
     }
 
@@ -1903,7 +1908,7 @@ struct ContentView: View {
                                 HStack {
                                     Text(shortcut.localizedTitle(UILanguage(rawValue: languageRaw) ?? .system))
                                     Spacer(minLength: 20)
-                                    Text(Keymap.current.label("app.prefix") + " → " + Keymap.current.label("session.\(shortcut.rawValue)"))
+                                    Text(Keymap.current.label("session.\(shortcut.rawValue)"))
                                         .shioriFont(.caption, design: .monospaced)
                                         .foregroundStyle(.secondary)
                                 }

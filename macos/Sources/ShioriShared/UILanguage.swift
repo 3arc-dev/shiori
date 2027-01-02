@@ -335,7 +335,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case settings, close, display, keyboard, notifications
     case sessionProviders, visibleQuotas
     case permissionsApprovals, aiQuotas, providerCLIs, desktopUpdates, settingsCategories, fontFamily, textSize
-    case shortcutPrefix, prefixKey, notifyApproval, notifyCompletion, notifyDraft
+    case notifyApproval, notifyCompletion, notifyDraft
     case newDraft, thread, searchThreads, rename, stopRun, archive
     case runningThreads, quitConfirmation, quit, cancel
     case searchPlaceholder, enterSessionID, noMatchingSessions, untitled, searchSessions
@@ -1750,8 +1750,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .settingsCategories: "設定カテゴリ"
             case .fontFamily: "フォント"
             case .textSize: "文字サイズ"
-            case .shortcutPrefix: "ショートカットのプレフィックス"
-            case .prefixKey: "プレフィックスキー"
             case .notifyApproval: "承認が必要なときに通知"
             case .notifyCompletion: "タスクの完了または失敗を通知"
             case .notifyDraft: "新しい下書きを通知"
@@ -2621,8 +2619,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .settingsCategories: "Settings Categories"
             case .fontFamily: "Font"
             case .textSize: "Text Size"
-            case .shortcutPrefix: "Shortcut Prefix"
-            case .prefixKey: "Prefix Key"
             case .notifyApproval: "Notify when approval is required"
             case .notifyCompletion: "Notify when tasks complete or fail"
             case .notifyDraft: "Notify about new drafts"

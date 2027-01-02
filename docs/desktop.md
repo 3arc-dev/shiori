@@ -50,33 +50,32 @@ The app includes 374 offline [Base16 themes from Tinted Theming](https://github.
 
 ## Keyboard shortcuts
 
-The session prefix is **Ctrl+B** by default. Release it before pressing the next key. The table below shows the defaults.
+Press **Esc** to leave the prompt and **i** to resume typing. Session shortcuts work directly in the session list and conversation. Text fields keep their usual editing keys.
 
-Open **Settings → Keyboard** to edit the complete list, then choose **Save**. For example, change these lines in place to use Ctrl+Space as the prefix, move down with either ↓ or Ctrl+J, and send with Command+Return:
+Open [Settings → Keyboard](keyboard/session-keys.png) to edit the complete list, then choose **Save**. For example, change these lines in place to use u or Ctrl+J for the next unread session, move down with either ↓ or j, and send with Command+Return:
 
 ```text
-app.prefix ctrl+space
-sidebar.down down ctrl+j
+session.nextUnread u ctrl+j
+sidebar.down down j
 prompt.send cmd+return
 ```
 
 Use one action per line. Lines starting with `#` are comments. Combine `cmd`, `ctrl`, `opt` and `shift` with a letter, digit, punctuation mark or a named key (`return`, `tab`, `esc`, `space`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`). Use explicit `shift` for uppercase letters. Separate alternatives with spaces except for app and dialog commands, which accept one key. A missing action or `none` disables the binding. **Restore Defaults** replaces the draft. Save to apply it.
 
-The part before the dot identifies the context. Session keys follow the prefix. Press the key for `messages.topTwice` twice. Completion and rewind bindings take priority while their lists are open. System text editing, input methods and macOS shortcuts can take precedence.
+The part before the dot identifies the context. Pane-specific bindings take priority over session keys. Saved session bindings now work directly. Old `app.prefix` lines are ignored. Press the key for `messages.topTwice` twice. Completion and rewind bindings take priority while their lists are open. System text editing, input methods and macOS shortcuts can take precedence.
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+B, s | Focus the session list. Move the outline with ↑ / ↓ or k / j, then press Enter to expand or collapse a project, open a session, or activate **Show N More** / **Show Fewer**. The filled row shows the open session. Press i to focus an editable prompt. |
+| s | Focus the session list. Move the outline with ↑ / ↓ or k / j, then press Enter to expand or collapse a project, open a session, or activate **Show N More** / **Show Fewer**. The filled row shows the open session. Press i to focus an editable prompt. |
 | h / l or ← / → | In the session list, h or ← collapses an expanded parent session or project, or moves to the project header. Press l or → to expand a project or parent session, or to open messages for a session with no hidden children. From messages, press h to return to the list. |
 | Shift+H / Shift+L | Shift+H (`><`) collapses visible subsessions first, then projects. Shift+L (`<>`) expands projects first, then subsessions under visible parents. Both are disabled during search. |
-| / | Search sessions from the list |
-| Ctrl+B, m | Focus messages |
-| Ctrl+B, Space | Search sessions |
-| Ctrl+B, n | Create a session |
-| Ctrl+B, Shift+n | Create a project |
-| Ctrl+B, b | Go back to the previous session |
-| Ctrl+B, f | Go forward to the next session |
-| Ctrl+B, u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
+| m | Focus messages |
+| / | Search sessions |
+| n | Create a session |
+| Shift+n | Create a project |
+| b | Go back to the previous session |
+| f | Go forward to the next session |
+| u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
 | Esc | Focus the conversation from the prompt. Esc dismisses suggestions first. Press Esc twice quickly to open the rewind picker when available. |
 | Tab / Shift+Tab | Move forward / backward through the session list, conversation, prompt, provider, model and reasoning effort. Unavailable controls are skipped. Tab accepts a highlighted completion first. With prompt suggestions enabled in [Assistant Model](keyboard/assistant-model.png), Tab inserts the gray suggestion in an empty prompt without sending. Esc dismisses it. |
 | j / k | Scroll down / up one line while the conversation has focus |
@@ -98,9 +97,9 @@ Type `/` to complete skills from the project and provider directories. Suggestio
 
 Create a project to keep its working directory and additional directories together. Select an agent, compose a prompt, and send it. You can attach images with the attachment button or paste them. Long pasted text becomes an expandable attachment. Shiori stores attachments with drafts and sent history.
 
-**New Draft** (Command+N, Ctrl+B then n, or the project’s + button) focuses the prompt immediately. The header shows the machine, working directory, and Git branch when available. Start with the current machine, directory, and model or choose another destination in the header. Changing machines for an existing conversation opens the handoff flow. An empty draft in the same directory on the same machine can be reused. **Keep Draft** reserves a draft in the sidebar even if you clear its contents later.
+**New Draft** (Command+N, n from the list or conversation, or the project’s + button) focuses the prompt immediately. The header shows the machine, working directory, and Git branch when available. Start with the current machine, directory, and model or choose another destination in the header. Changing machines for an existing conversation opens the handoff flow. An empty draft in the same directory on the same machine can be reused. **Keep Draft** reserves a draft in the sidebar even if you clear its contents later.
 
-Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID. On macOS, press Ctrl+B then Space to open the search panel. Type a query or paste a full session UUID without `#:`. Press Return to search, then Return again to open the highlighted session. If no session ID matches, Shiori still searches titles for the UUID.
+Search for sessions by title, project, provider, or path. Combine words to narrow the results, or type `#:` followed by the start of a session ID. On macOS, press / in the list or conversation to open the search panel. Type a query or paste a full session UUID without `#:`. Press Return to search, then Return again to open the highlighted session. If no session ID matches, Shiori still searches titles for the UUID.
 
 Click the session number beside the title to copy a reference such as `#:7a`. On Mac and iPhone, a reference in a prompt or reply opens the session when it matches exactly one displayed ID. In `Fix #123 in #:123`, only `#:123` opens a session. Older references containing letters, such as `#7a`, still work.
 

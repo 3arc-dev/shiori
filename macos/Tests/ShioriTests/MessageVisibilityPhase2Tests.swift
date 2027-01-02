@@ -299,7 +299,14 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertTrue(waitForLayout { window.firstResponder === editor })
         key("\u{1b}", 53) // Dismiss the rewind picker.
         XCTAssertTrue(window.firstResponder === editor)
+        key("n", 45)
+        XCTAssertEqual(editor.string, "n")
         key("\u{1b}", 53)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        key("s", 1)
+        XCTAssertTrue(waitForLayout { monitor.scope == .sidebar })
+        key("m", 46)
+        XCTAssertTrue(waitForLayout { monitor.scope == .messages })
         key("k", 40)
         key("i", 34)
         XCTAssertTrue(window.firstResponder === editor)
@@ -358,7 +365,6 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         key("\u{f700}", 126, .function)
         XCTAssertEqual(store.draftEffort, .low)
 
-        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
         monitor.run?(.sidebar)
         pumpRunLoop()
         key("k", 40)

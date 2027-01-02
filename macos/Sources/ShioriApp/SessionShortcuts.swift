@@ -80,67 +80,40 @@ struct SessionShortcutKeys {
         case pass, consume, run(SessionShortcut)
     }
 
-    private var deadline: TimeInterval?
+    enum Scope: String { case sidebar, messages }
+
     private var held: Set<UInt16> = []
 
-    mutating func reset() {
-        deadline = nil
-        held.removeAll()
-    }
-
-    mutating func cancelPrefix() {
-        deadline = nil
-    }
-
-    mutating func handle(_ event: NSEvent, map: Keymap, enabled: Bool) -> Result {
+    mutating func handle(_ event: NSEvent, map: Keymap, scope: Scope?) -> Result {
         if event.type == .keyUp {
             return held.remove(event.keyCode) == nil ? .pass : .consume
         }
-        if event.isARepeat && held.contains(event.keyCode) { return .consume }
-        if !event.isARepeat { held.remove(event.keyCode) }
-        guard enabled else {
-            cancelPrefix()
-            return .pass
-        }
-        let waiting = deadline.map { event.timestamp < $0 } ?? false
-        let stroke = KeyStroke(event)
-        if waiting {
-            cancelPrefix()
-            held.insert(event.keyCode)
-            guard !event.isARepeat, let name = map.action("session", stroke),
-                  let action = SessionShortcut(rawValue: name)
-            else { return .consume }
-            return .run(action)
-        }
-        cancelPrefix()
-        guard !event.isARepeat, map.action("app", stroke) == "prefix" else { return .pass }
-        deadline = event.timestamp + 1.5
+        if event.isARepeat { return held.contains(event.keyCode) ? .consume : .pass }
+        held.remove(event.keyCode)
+        guard let scope, let stroke = KeyStroke(event),
+              map.action("app", stroke) == nil, map.action(scope.rawValue, stroke) == nil,
+              let name = map.action("session", stroke), let action = SessionShortcut(rawValue: name)
+        else { return .pass }
         held.insert(event.keyCode)
-        return .consume
+        return .run(action)
     }
 }
 
 struct SessionShortcutMonitor: NSViewRepresentable {
-    let source: String
-    let enabled: Bool
+    let scope: SessionShortcutKeys.Scope?
     let run: (SessionShortcut) -> Void
 
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
 
     func updateNSView(_ view: MonitorView, context: Context) {
-        if view.source != source || !enabled {
-            view.keys.cancelPrefix()
-        }
-        view.source = source
-        view.enabled = enabled
+        view.scope = scope
         view.run = run
     }
 
     static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.stopMonitoring() }
 
     final class MonitorView: NSView {
-        var source = ""
-        var enabled = false
+        var scope: SessionShortcutKeys.Scope?
         var run: ((SessionShortcut) -> Void)?
         var keys = SessionShortcutKeys()
         private var monitor: Any?
@@ -155,8 +128,9 @@ struct SessionShortcutMonitor: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
                 guard let self, let window = self.window else { return event }
                 let composing = (window.firstResponder as? NSTextInputClient)?.hasMarkedText() == true
-                let enabled = self.enabled && event.window === window && window.isKeyWindow && !composing
-                switch self.keys.handle(event, map: Keymap.current, enabled: enabled) {
+                let enabled = event.window === window && window.attachedSheet == nil && !composing
+                    && !(window.firstResponder is NSTextView)
+                switch self.keys.handle(event, map: Keymap.current, scope: enabled ? self.scope : nil) {
                 case .pass: return event
                 case .consume: return nil
                 case .run(let action):
@@ -166,7 +140,7 @@ struct SessionShortcutMonitor: NSViewRepresentable {
             }
         }
 
-        @objc private func windowResigned() { keys.cancelPrefix() }
+        @objc private func windowResigned() { keys = SessionShortcutKeys() }
 
         func stopMonitoring() {
             if let monitor {
@@ -174,7 +148,7 @@ struct SessionShortcutMonitor: NSViewRepresentable {
                 self.monitor = nil
             }
             NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
-            keys.reset()
+            keys = SessionShortcutKeys()
         }
     }
 }

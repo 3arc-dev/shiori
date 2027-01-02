@@ -48,7 +48,6 @@ package struct Keymap {
     package static let setting = "keyboardBindings"
     package static let defaults = """
     # One action per line. Use none to disable.
-    app.prefix ctrl+b
     app.settings cmd+,
     app.newSession cmd+n
     app.search cmd+f
@@ -56,10 +55,10 @@ package struct Keymap {
     app.stop cmd+.
     app.archive cmd+delete
 
-    # Second key after app.prefix
+    # Direct keys in the session list and conversation
     session.sidebar s
     session.messages m
-    session.search space
+    session.search /
     session.newSession n
     session.newProject shift+n
     session.back b
@@ -131,11 +130,6 @@ package struct Keymap {
     dialog.refresh cmd+r
     """
 
-    package static var initial: String {
-        let prefix = UserDefaults.standard.string(forKey: "sessionShortcutPrefix") ?? "B"
-        return defaults.replacingOccurrences(of: "app.prefix ctrl+b", with: "app.prefix ctrl+" + prefix.lowercased())
-    }
-
     private static let known = Set(defaults.split(separator: "\n").compactMap { line in
         line.first == "#" ? nil : line.split(separator: " ").first.map(String.init)
     })
@@ -152,6 +146,8 @@ package struct Keymap {
             let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
             guard let action = words.first, !action.hasPrefix("#") else { continue }
             func invalid(_ reason: String) -> Invalid { Invalid(message: "Line \(index + 1) — \(reason)") }
+            // Older saved maps include a prefix before their session bindings.
+            if action == "app.prefix" { continue }
             guard Self.known.contains(action) else { throw invalid("Unknown action \(action)") }
             guard bindings[action] == nil else { throw invalid("Repeated action \(action)") }
             let scope = String(action.prefix { $0 != "." }) + "."
@@ -172,7 +168,7 @@ package struct Keymap {
 
     @MainActor private static var cache: (String, Keymap)?
     @MainActor package static var current: Keymap {
-        let source = UserDefaults.standard.string(forKey: setting) ?? initial
+        let source = UserDefaults.standard.string(forKey: setting) ?? defaults
         if let cache, cache.0 == source { return cache.1 }
         let map = (try? Keymap(source)) ?? (try! Keymap(defaults))
         cache = (source, map)

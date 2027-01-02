@@ -1382,7 +1382,7 @@ final class AppStore {
 
     func visitSession(older: Bool) {
         guard canVisitSession(older: older), let target = sessionVisits.target(older: older) else { return }
-        selectThread(target.id, historyTarget: (target.index, older), expectedRef: target.ref)
+        selectThread(target.id, focusPrompt: false, historyTarget: (target.index, older), expectedRef: target.ref)
     }
 
     func openHandoff(_ ref: ThreadRef) {
