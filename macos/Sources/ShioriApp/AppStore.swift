@@ -607,8 +607,8 @@ final class AppStore {
         return ThreadReadPosition(thread).turnCount > (readTurnCounts[thread.id] ?? 0)
     }
 
-    var nextUnreadId: String? {
-        let ordered = groupedThreads.flatMap(\.threads)
+    func nextUnreadId(recent: Bool) -> String? {
+        let ordered = recent ? activeSidebarFamilies.flatMap(\.allThreads) : groupedThreads.flatMap(\.threads)
         let start = ordered.firstIndex { $0.id == selectedThreadId }.map { $0 + 1 } ?? 0
         for offset in ordered.indices {
             let thread = ordered[(start + offset) % ordered.count]
@@ -836,13 +836,25 @@ final class AppStore {
         var id: String { normalizedCwd }
     }
 
+    private var sidebarQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    // The core returns sessions newest first. Build families before applying project pins.
+    var activeSidebarFamilies: [SidebarThreadFamily] {
+        activeSidebarFamilies(query: sidebarQuery)
+    }
+
+    private func activeSidebarFamilies(query: String) -> [SidebarThreadFamily] {
+        sidebarThreadFamilies(threads.filter { !$0.isArchived }, query: query, projects: projects)
+    }
+
     var groupedThreads: [ProjectGroup] {
-        groupedThreads(query: searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        groupedThreads(query: sidebarQuery)
     }
 
     private func groupedThreads(query: String) -> [ProjectGroup] {
-        let activeThreads = threads.filter { !$0.isArchived }
-        let families = sidebarThreadFamilies(activeThreads, query: query, projects: projects)
+        let families = activeSidebarFamilies(query: query)
 
         var map: [String: [SidebarThreadFamily]] = [:]
         var rawCwdByNorm: [String: String] = [:]
@@ -904,7 +916,7 @@ final class AppStore {
     }
 
     var archivedThreads: [ThreadItem] {
-        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let query = sidebarQuery
         let archived = threads.filter(\.isArchived)
         return sidebarThreadFamilies(archived, query: query, projects: projects).flatMap(\.allThreads)
     }

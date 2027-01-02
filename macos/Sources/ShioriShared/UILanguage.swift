@@ -376,6 +376,7 @@ public enum UIString: String, CaseIterable, Sendable {
     case deleteThreadInfo
     case unregisterInfo
     case switchProviderInfo
+    case sidebarViewMode, sidebarProjects, sidebarRecent
     case searchThreadsPlain
     case searchThreadsEllipsis
     case clearSearch
@@ -1286,6 +1287,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .deleteThreadInfo: "セッションとその下書きをアプリから削除します。過去のメッセージはローカル履歴に残ることがあります。"
             case .unregisterInfo: "セッションとローカルファイルは引き続き利用できます。"
             case .switchProviderInfo: "次のメッセージで、直近の最大 3 ターンを引き継いだ新しいセッションを開始します。会話履歴は引き続きここに表示されます。"
+            case .sidebarViewMode: "セッションの表示方法"
+            case .sidebarProjects: "プロジェクト"
+            case .sidebarRecent: "最近"
             case .searchThreadsPlain: "セッションを検索"
             case .searchThreadsEllipsis: "セッションを検索…"
             case .clearSearch: "検索をクリア"
@@ -2161,6 +2165,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .deleteThreadInfo: "This removes the session and its draft from the app. Earlier messages can remain in local history."
             case .unregisterInfo: "Your sessions and local files will remain available."
             case .switchProviderInfo: "Your next message will start a new session with up to three recent turns. Your conversation history will still appear here."
+            case .sidebarViewMode: "Session view"
+            case .sidebarProjects: "Projects"
+            case .sidebarRecent: "Recent"
             case .searchThreadsPlain: "Search sessions"
             case .searchThreadsEllipsis: "Search sessions…"
             case .clearSearch: "Clear search"

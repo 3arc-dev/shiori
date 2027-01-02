@@ -175,6 +175,33 @@ private struct RenameThreadSheetTarget: Identifiable {
     let thread: ThreadItem
 }
 
+struct RecentSessions {
+    static let moreRowId = "more:recent"
+    let rows: [SidebarThreadFamily]
+    let hidden: [SidebarThreadFamily]
+    let next: ArraySlice<SidebarThreadFamily>
+    let nextAdditionalRows: Int
+
+    init(_ families: [SidebarThreadFamily], pageSize: Int, additionalRows: Int, selectedId: String? = nil) {
+        let limit = pageSize + additionalRows
+        var visible = Array(families.prefix(limit))
+        var older = Array(families.dropFirst(limit))
+        // History, search and notifications can open a session outside the current page.
+        if let selectedId, let index = older.firstIndex(where: { $0.id == selectedId || $0.depths[selectedId] != nil }) {
+            visible.append(older.remove(at: index))
+        }
+        rows = visible
+        hidden = older
+        next = older.prefix(pageSize)
+        // Advance through the original order even when the selection was inside the next page.
+        if let last = next.last, let index = families.firstIndex(where: { $0.id == last.id }) {
+            nextAdditionalRows = index + 1 - pageSize
+        } else {
+            nextAdditionalRows = additionalRows
+        }
+    }
+}
+
 private extension AppStore.ProjectGroup {
     var headerRowId: String { "project:" + id }
     var moreRowId: String { "more:" + id }
@@ -203,6 +230,7 @@ extension AppStore {
             expandedSubagentParentIds.subtract(openParents.map(\.id))
             return openParents.first { $0.children.contains { $0.id == cursor } }?.id ?? cursor
         }
+        guard !groups.isEmpty else { return cursor }
         sidebarExpansion.expandedIds = []
         return groups.first { $0.moreRowId == cursor || $0.threads.contains { $0.id == cursor } }?.headerRowId ?? cursor
     }
@@ -360,6 +388,10 @@ struct ContentView: View {
     @State private var showArchivedSection = false
     @State private var sidebarCursor = SidebarCursor()
     @State private var sidebarVisibleFraction: CGFloat = 0
+    @AppStorage("sidebarRecent") private var showsRecent = false
+    @AppStorage("fontSize") private var sidebarFontSize: Double = 13
+    @State private var recentPageSize = 12
+    @State private var additionalRecentRows = 0
     @State private var previousFieldTrigger = 0
     @State private var sidebarScrollTarget: String?
     @State private var previewedFile: FilePreviewTarget?
@@ -603,7 +635,7 @@ struct ContentView: View {
         case .newSession: return !store.isSelectingThread && !store.isSending
         case .back: return store.canVisitSession(older: true)
         case .forward: return store.canVisitSession(older: false)
-        case .nextUnread: return !store.isSelectingThread && store.nextUnreadId != nil
+        case .nextUnread: return !store.isSelectingThread && store.nextUnreadId(recent: showsRecent) != nil
         }
     }
 
@@ -695,7 +727,7 @@ struct ContentView: View {
         case .back: store.visitSession(older: true)
         case .forward: store.visitSession(older: false)
         case .nextUnread:
-            if let id = store.nextUnreadId { store.selectThread(id, focusPrompt: false) }
+            if let id = store.nextUnreadId(recent: showsRecent) { store.selectThread(id, focusPrompt: false) }
         }
     }
 
@@ -769,10 +801,29 @@ struct ContentView: View {
 
     // MARK: - Sidebar
 
+    private var sidebarGroups: [AppStore.ProjectGroup] {
+        showsRecent ? [] : store.groupedThreads
+    }
+
+    private var recentSessions: RecentSessions? {
+        guard showsRecent else { return nil }
+        let families = store.activeSidebarFamilies
+        return RecentSessions(families, pageSize: isSidebarSearching ? families.count : recentPageSize,
+                              additionalRows: additionalRecentRows, selectedId: store.selectedThreadId)
+    }
+
+    private func showOlderSessions(_ page: RecentSessions) {
+        guard let first = page.next.first else { return }
+        additionalRecentRows = page.nextAdditionalRows
+        if isSidebarSessionListFocused { sidebarCursor.id = first.id }
+        sidebarScrollTarget = first.id
+    }
+
     private func changeSidebarLevel(expanding: Bool) {
         guard !isSidebarSearching else { return }
-        let groups = store.groupedThreads
-        let rows = groups.filter { store.sidebarExpansion.expandedIds.contains($0.id) }
+        let groups = sidebarGroups
+        let recent = recentSessions
+        let rows = recent?.rows ?? groups.filter { store.sidebarExpansion.expandedIds.contains($0.id) }
             .flatMap { sidebarThreadList(for: $0).rows }
         sidebarCursor.id = store.changeSidebarLevel(
             expanding: expanding, groups: groups, visibleRows: rows, cursor: sidebarCursor.id
@@ -795,8 +846,22 @@ struct ContentView: View {
     }
 
     private var sidebarView: some View {
-        let groups = store.groupedThreads
+        let groups = sidebarGroups
+        let recent = recentSessions
         return VStack(spacing: 0) {
+            Picker(UIString.sidebarViewMode.text(language), selection: $showsRecent) {
+                Text(UIString.sidebarProjects.text(language)).tag(false)
+                Text(UIString.sidebarRecent.text(language)).tag(true)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+            .onChange(of: showsRecent) {
+                additionalRecentRows = 0
+                sidebarScrollTarget = sidebarRowIds.first
+            }
+
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
@@ -815,7 +880,7 @@ struct ContentView: View {
                     sidebarLevelButton(expanding: true)
                 }
                 .buttonStyle(.borderless)
-                .disabled(isSidebarSearching || groups.isEmpty)
+                .disabled(isSidebarSearching || (recent?.rows.isEmpty ?? groups.isEmpty))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -831,14 +896,18 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         let selectedGroupId = selectedSidebarGroupId(in: groups)
-                        if groups.isEmpty && store.archivedThreads.isEmpty {
+                        if (recent?.rows.isEmpty ?? groups.isEmpty) && store.archivedThreads.isEmpty {
                             Text(isSidebarSearching ? UIString.noMatchingThreads.text(language) : UIString.noThreadsYet.text(language))
                                 .shioriFont(.callout)
                                 .foregroundStyle(.secondary)
                                 .padding(16)
                         } else {
-                            ForEach(groups) { group in
-                                sidebarProjectSection(group, selectedGroupId: selectedGroupId)
+                            if let recent {
+                                recentSessionSection(recent)
+                            } else {
+                                ForEach(groups) { group in
+                                    sidebarProjectSection(group, selectedGroupId: selectedGroupId)
+                                }
                             }
                             if !store.archivedThreads.isEmpty {
                                 Divider()
@@ -862,6 +931,10 @@ struct ContentView: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .onGeometryChange(for: Int.self) { [sidebarFontSize] geometry in
+                    // Reserve room for Show More and estimate two lines plus row padding.
+                    max(1, Int((geometry.size.height - 42) / (18 + 2.2 * sidebarFontSize)))
+                } action: { recentPageSize = $0 }
                 .coordinateSpace(name: sidebarThreadDragSpace)
                 .onPreferenceChange(PinnedThreadRowBoundsKey.self) { pinnedThreadRowBounds = $0 }
                 .onPreferenceChange(PinnedProjectRowBoundsKey.self) { pinnedProjectRowBounds = $0 }
@@ -943,15 +1016,19 @@ struct ContentView: View {
             if press.phase == .down { changeSidebarLevel(expanding: action == "expandAll") }
         case "open", "left", "right":
             guard press.phase == .down, let id = sidebarCursor.id, ids.contains(id) else { return .handled }
-            let groups = store.groupedThreads
-            if let group = groups.first(where: { $0.headerRowId == id }) {
+            let groups = sidebarGroups
+            let recent = recentSessions
+            if let recent, id == RecentSessions.moreRowId {
+                if action != "left" { showOlderSessions(recent) }
+            } else if let group = groups.first(where: { $0.headerRowId == id }) {
                 let selected = selectedSidebarGroupId(in: groups)
                 let expanded = isSidebarProjectExpanded(group, selectedGroupId: selected)
                 if action == "open" || (action == "left" && expanded) || (action == "right" && !expanded) {
                     store.sidebarExpansion.toggle(groupId: group.id, selectedGroupId: selected)
                 }
             } else if action != "open", !isSidebarSearching,
-                      let family = groups.lazy.flatMap(\.families).first(where: { $0.id == id })
+                      let family = recent?.rows.first(where: { $0.id == id })
+                        ?? groups.lazy.flatMap(\.families).first(where: { $0.id == id })
                         ?? (isSidebarArchiveExpanded ? sidebarThreadFamilies(store.archivedThreads).first { $0.id == id } : nil),
                       family.shouldToggleDisclosure(action, expanded: isSubagentExpanded(family)) {
                 toggleSubagentDisclosure(family)
@@ -1024,9 +1101,14 @@ struct ContentView: View {
     }
 
     private var sidebarRowIds: [String] {
-        let groups = store.groupedThreads
+        let groups = sidebarGroups
+        let recent = recentSessions
         let selectedGroupId = selectedSidebarGroupId(in: groups)
         var ids: [String] = []
+        if let recent {
+            ids = visibleThreads(in: recent.rows).map(\.id)
+            if !recent.next.isEmpty { ids.append(RecentSessions.moreRowId) }
+        }
         for group in groups {
             if !isSidebarSearching { ids.append(group.headerRowId) }
             guard isSidebarProjectExpanded(group, selectedGroupId: selectedGroupId) else { continue }
@@ -1043,6 +1125,33 @@ struct ContentView: View {
     private func sidebarControlRing(_ id: String) -> some View {
         KeyboardFocusRing(focused: isSidebarSessionListFocused && sidebarCursor.id == id,
                           surface: palette?[1] ?? .windowBackgroundColor)
+    }
+
+    private func recentSessionSection(_ page: RecentSessions) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(page.rows) { family in
+                sidebarThreadFamily(family)
+                    .padding(.leading, sidebarSessionRowLeadingPadding)
+            }
+            if !page.next.isEmpty {
+                Button {
+                    showOlderSessions(page)
+                } label: {
+                    HStack {
+                        Text(String(format: UIString.showMore.text(language), Int64(page.next.count)))
+                        HiddenSessionBadges(threads: page.hidden.flatMap(\.allThreads), isUnread: store.isThreadUnread, language: language)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .shioriFont(.callout)
+                .foregroundStyle(Color.accentColor)
+                .id(RecentSessions.moreRowId)
+                .overlay { sidebarControlRing(RecentSessions.moreRowId) }
+            }
+        }
     }
 
     private func sidebarProjectSection(_ group: AppStore.ProjectGroup, selectedGroupId: String?) -> some View {
@@ -1488,7 +1597,8 @@ struct ContentView: View {
             SidebarSessionLabel(
                 thread: thread, selected: isSelected, unread: isUnread, isChild: isChild,
                 childCount: children.count, hidden: hidden, isUnread: store.isThreadUnread,
-                time: relativeTimeString(thread.updatedAt), language: language
+                time: relativeTimeString(thread.updatedAt), language: language,
+                showProject: showsRecent && !thread.isArchived && !isChild
             )
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -4192,6 +4302,7 @@ struct SidebarSessionLabel: View {
     let isUnread: (ThreadItem) -> Bool
     let time: String
     let language: UILanguage
+    var showProject = false
 
     var body: some View {
         let status = thread.desktopStatus
@@ -4214,9 +4325,15 @@ struct SidebarSessionLabel: View {
             .frame(width: ceil(titleSize * 1.5))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(state)
-            Text(thread.title)
-                .shioriFont(.callout, weight: selected || unread ? .semibold : .regular)
-                .frame(minWidth: titleSize * 2, maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(thread.title)
+                    .shioriFont(.callout, weight: selected || unread ? .semibold : .regular)
+                if showProject {
+                    Text(thread.project?.name ?? URL(fileURLWithPath: thread.cwd).lastPathComponent)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(minWidth: titleSize * 2, maxWidth: .infinity, alignment: .leading)
             if childCount > 0 {
                 Text("\(childCount)")
                     .help(String(format: UIString.childThreadCount.text(language), Int64(childCount)))
@@ -4251,7 +4368,7 @@ struct SidebarSessionLabel: View {
         .foregroundStyle(Color(nsColor: palette.map { $0.text(on: selected ? $0.selection : $0[1]) } ?? .labelColor))
         .shioriFont(.caption2)
         .lineLimit(1)
-        .frame(height: ceil(titleSize * 1.5))
+        .frame(height: showProject ? nil : ceil(titleSize * 1.5))
     }
 
     private var sessionID: some View {

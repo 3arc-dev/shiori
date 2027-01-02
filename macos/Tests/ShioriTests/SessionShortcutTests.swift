@@ -150,9 +150,16 @@ final class SessionShortcutTests: XCTestCase {
         let unread = store.groupedThreads.flatMap(\.threads).filter(store.isThreadUnread)
         XCTAssertEqual(unread.count, 2)
         store.selectedThreadId = unread.last?.id
-        XCTAssertEqual(store.nextUnreadId, unread.first?.id)
+        XCTAssertEqual(store.nextUnreadId(recent: false), unread.first?.id)
         store.markThreadRead(ThreadReadPosition(try XCTUnwrap(unread.first)))
-        XCTAssertNil(store.nextUnreadId)
+        XCTAssertNil(store.nextUnreadId(recent: false))
+
+        store.threads[1].cwd = "/tmp/other"
+        store.threads[1].finishedTurnCount = 2
+        store.threads[2].finishedTurnCount = 2
+        store.selectedThreadId = "a"
+        XCTAssertEqual(store.nextUnreadId(recent: true), "b")
+        XCTAssertEqual(store.nextUnreadId(recent: false), "c")
     }
 
     func testSharedHandoffVisitRetainsOwnerAcrossRefreshAndHistoryNavigation() {
