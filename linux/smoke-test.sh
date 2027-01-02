@@ -88,6 +88,18 @@ key Tab shift+Tab
 wait_for has_input 'first prompt'
 key Escape i
 wait_for has_input 'first prompt'
+# Copy the focused row, then cancel an unpinned archive from messages.
+key Escape s y
+copied_ref() {
+    [[ "$(timeout 1 xclip -selection clipboard -o 2>/dev/null)" == "#:${id:0:2}" ]]
+}
+wait_for copied_ref
+key m x
+wait_for xdotool search --onlyvisible --name '^Archive session[?]$'
+modal=$(xdotool search --onlyvisible --name '^Archive session[?]$')
+xdotool windowfocus --sync "$modal"
+key Escape
+xdotool windowfocus --sync "$wid"
 key ctrl+f
 xdotool type "$id"
 key Return

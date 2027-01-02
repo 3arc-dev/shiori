@@ -351,6 +351,7 @@ var japaneseUI = map[string]string{
 	"Approve pairing?":            "ペアリングを承認しますか？",
 	"Approve…":                    "承認…",
 	"Archive":                     "アーカイブ",
+	"Archive session?":            "セッションをアーカイブしますか？",
 	"Archive pinned session?":     "ピン留めしたセッションをアーカイブしますか？",
 	"Archived session":            "アーカイブ済みのセッション",
 	"Archiving this session also removes its pin.": "このセッションをアーカイブすると、ピン留めも解除されます。",

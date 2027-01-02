@@ -43,10 +43,11 @@ final class SessionShortcutTests: XCTestCase {
         }
         let commands: [(String, SessionShortcut)] = [
             ("s", .sidebar), ("m", .messages), ("/", .search), ("n", .newSession),
-            ("N", .newProject), ("b", .back), ("f", .forward), ("u", .nextUnread)
+            ("N", .newProject), ("b", .back), ("f", .forward), ("u", .nextUnread),
+            ("r", .rename), ("x", .archive), ("y", .copy), ("p", .pin), ("?", .shortcuts)
         ]
         for (value, shortcut) in commands {
-            let event = try key(value, 45, 1, modifiers: value == "N" ? .shift : [])
+            let event = try key(value, 45, 1, modifiers: value == "N" || value == "?" ? .shift : [])
             XCTAssertEqual(keys.handle(event, map: standard, scope: nil), .pass)
             XCTAssertEqual(keys.handle(event, map: standard, scope: .messages), .run(shortcut))
             XCTAssertEqual(keys.handle(event, map: standard, scope: .sidebar), value == "/" ? .pass : .run(shortcut))

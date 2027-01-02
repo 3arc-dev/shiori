@@ -116,6 +116,39 @@ final class MessageVisibilityPhase2Tests: XCTestCase {
         XCTAssertEqual(store.sidebarExpansion.expandedIds, [groups[1].id])
     }
 
+    func testSidebarArchiveKeyConfirmsCursorSession() throws {
+        let current = ThreadItem(id: "current", title: "Current", provider: .codex, cwd: "/tmp",
+                                 createdAt: "", updatedAt: "2026-01-01", status: .idle)
+        let other = ThreadItem(id: "other", title: "Other", provider: .codex, cwd: "/tmp",
+                               createdAt: "", updatedAt: "", status: .idle)
+        let store = makeTestStore(thread: current)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("local"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try store.loadThreadPins(root: root)
+        store.threads = [current, other]
+        store.sidebarExpansion.expandedIds.insert(try XCTUnwrap(store.groupedThreads.first).id)
+        let (window, hosting) = makeHostedWindow(rootView: ContentView(store: store))
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        let monitor = try XCTUnwrap(allDescendants(of: SessionShortcutMonitor.MonitorView.self, in: hosting).first)
+        monitor.run?(.sidebar)
+        pumpRunLoop()
+        sendKey(window, "k", 40)
+        sendKey(window, "x", 7)
+        XCTAssertNil(store.pendingConfirmation)
+        sendKey(window, "j", 38)
+        sendKey(window, "j", 38)
+        sendKey(window, "p", 35)
+        XCTAssertEqual(store.pinnedThreadIds, [other.id])
+        sendKey(window, "p", 35)
+        XCTAssertTrue(store.pinnedThreadIds.isEmpty)
+        sendKey(window, "x", 7)
+        XCTAssertEqual(store.pendingConfirmation, .archiveThread(other))
+        XCTAssertEqual(store.selectedThreadId, current.id)
+        store.pendingConfirmation = nil
+    }
+
     func testSidebarSwitchFocusesMessages() throws {
         let previous = ThreadItem(id: "previous", title: "Previous session", provider: .codex, cwd: "/tmp",
                                   createdAt: "", updatedAt: "2026-01-01", status: .idle)

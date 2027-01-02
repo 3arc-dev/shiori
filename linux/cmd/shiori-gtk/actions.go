@@ -35,7 +35,8 @@ func (w *window) mutate(method string, args params, done func(mutation)) {
 func (w *window) renderHeader() {
 	clear(w.header)
 	w.header.Append(icon("sidebar-show", tr("Toggle sidebar"), func() { w.sidebar.SetVisible(!w.sidebar.Visible()) }))
-	defer w.header.Append(w.shortcutMenu())
+	w.shortcutButton = icon("input-keyboard", shortcutText(tr("Keyboard shortcuts"), "session.shortcuts"), func() { w.showShortcuts(w.detail) })
+	defer w.header.Append(w.shortcutButton)
 	s := w.detail
 	if s == nil {
 		title := tr("New session")
@@ -74,6 +75,12 @@ func (w *window) saved(id string) bool {
 	return true
 }
 
+// Pin a family by its root. An existing child pin can still be removed.
+func (w *window) canTogglePin(s session, pinned bool) bool {
+	parent, nested := w.seen[s.sidebarParent()]
+	return !s.archived() && (pinned || !nested || parent.sidebarGroup() != s.sidebarGroup())
+}
+
 func (w *window) sessionActions(s session) []action {
 	id := s.ID
 	args := params{"id": id}
@@ -86,9 +93,7 @@ func (w *window) sessionActions(s session) []action {
 		{tr("Copy session reference"), func() { copyText(s.ref()) }},
 		{tr("Copy session link"), func() { copyText("shiori://session/" + id) }},
 	}
-	// Pin a family by its root. An existing child pin can still be removed.
-	parent, nested := w.seen[s.sidebarParent()]
-	if !s.archived() && (pinned || !nested || parent.sidebarGroup() != s.sidebarGroup()) {
+	if w.canTogglePin(s, pinned) {
 		actions = append(actions, action{pin, func() { w.pin(id, !pinned) }})
 	}
 	if targets := w.peerHandoffActions(s); len(targets) > 0 {
@@ -145,7 +150,7 @@ func (w *window) sessionActions(s session) []action {
 					})
 				}})
 			}
-			actions = append(actions, action{tr("Archive"), func() { w.archive(s) }})
+			actions = append(actions, action{tr("Archive"), func() { w.archive(s, false) }})
 		}
 	}
 	if !s.Running() {
@@ -170,13 +175,19 @@ func (w *window) sessionActions(s session) []action {
 	return actions
 }
 
-func (w *window) archive(s session) {
+func (w *window) archive(s session, ask bool) {
 	if !s.writable() || s.Running() || !w.saved(s.ID) {
 		return
 	}
 	archive := func() { w.mutate("threads.archive", params{"id": s.ID}, nil) }
 	if slices.Contains(w.prefs.Pinned, s.ID) {
-		confirm(w.win, tr("Archive pinned session?"), tr("Archiving this session also removes its pin."), tr("Archive"), archive)
+		message := tr("Archiving this session also removes its pin.")
+		if ask {
+			message = s.ref() + "  " + s.name() + "\n" + message
+		}
+		confirm(w.win, tr("Archive pinned session?"), message, tr("Archive"), archive)
+	} else if ask {
+		confirm(w.win, tr("Archive session?"), s.ref()+"  "+s.name(), tr("Archive"), archive)
 	} else {
 		archive()
 	}

@@ -6,7 +6,7 @@ package struct KeyStroke: Equatable {
     let modifiers: EventModifiers
 
     package init(_ key: KeyEquivalent, _ flags: EventModifiers) {
-        let character = key.character
+        let character: Character = key.character == "?" && flags.contains(.shift) ? "/" : key.character
         self.key = character == "\u{19}" ? "\t" : character.lowercased().first ?? character
         modifiers = flags.intersection([.command, .control, .option, .shift])
     }
@@ -64,6 +64,11 @@ package struct Keymap {
     session.back b
     session.forward f
     session.nextUnread u
+    session.rename r
+    session.archive x
+    session.copy y
+    session.pin p
+    session.shortcuts shift+/
 
     sidebar.up up k
     sidebar.down down j

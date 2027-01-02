@@ -76,6 +76,11 @@ The part before the dot identifies the context. Pane-specific bindings take prio
 | b | Go back to the previous session |
 | f | Go forward to the next session |
 | u | Jump to the next unread session in sidebar order, wrapping to the top. Archived sessions and sessions outside the current search are skipped. |
+| r | Rename the session |
+| x | Ask before archiving the session |
+| y | Copy the session reference, including its machine prefix when shared |
+| p | Pin or unpin the session |
+| ? (Shift+/) | [Show keyboard shortcuts](keyboard/shortcuts.png) |
 | Esc | Focus the conversation from the prompt. Esc dismisses suggestions first. Press Esc twice quickly to open the rewind picker when available. |
 | Tab / Shift+Tab | Move forward / backward through the session list, conversation, prompt, provider, model and reasoning effort. Unavailable controls are skipped. Tab accepts a highlighted completion first. With prompt suggestions enabled in [Assistant Model](keyboard/assistant-model.png), Tab inserts the gray suggestion in an empty prompt without sending. Esc dismisses it. |
 | j / k | Scroll down / up one line while the conversation has focus |
@@ -88,6 +93,8 @@ The part before the dot identifies the context. Pane-specific bindings take prio
 | ↑ / ↓ | Browse previous prompts from an empty composer. Typing or editing pauses history until you clear the text. |
 | Shift+Enter | Insert a newline |
 | Command+, | Open Settings |
+
+In the list, r, x, y and p act on the session under the keyboard cursor. Project headers and Show More rows have no session actions. In the conversation, these keys act on the open session. To add them to a saved keymap, use `session.rename r`, `session.archive x`, `session.copy y`, `session.pin p` and `session.shortcuts shift+/` on separate lines.
 
 From the [prompt](keyboard/prompt.png), press Tab twice to reach the [model](keyboard/model.png) when all options are available. Space or Enter opens the model list. Use ↑ / ↓ to change the provider or reasoning effort when its control has focus. Shift+Tab from the prompt goes straight to the [conversation](keyboard/messages.png).
 

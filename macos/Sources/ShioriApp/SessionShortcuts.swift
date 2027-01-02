@@ -11,23 +11,15 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
     case back
     case forward
     case nextUnread
+    case rename
+    case archive
+    case copy
+    case pin
+    case shortcuts
 
     var id: Self { self }
 
-    var title: String {
-        switch self {
-        case .sidebar: "Focus Session List"
-        case .messages: "Focus Messages"
-        case .search: "Search Sessions"
-        case .newSession: "New Session"
-        case .newProject: "Create Project"
-        case .back: "Go to Previous Session"
-        case .forward: "Go to Next Session"
-        case .nextUnread: "Go to Next Unread Session"
-        }
-    }
-
-    func localizedTitle(_ language: UILanguage) -> String {
+    func localizedTitle(_ language: UILanguage, pinned: Bool = false) -> String {
         switch self {
         case .sidebar: UIString.focusSessionList.text(language)
         case .messages: UIString.focusMessages.text(language)
@@ -37,6 +29,11 @@ enum SessionShortcut: String, CaseIterable, Identifiable {
         case .back: UIString.previousSession.text(language)
         case .forward: UIString.nextSession.text(language)
         case .nextUnread: UIString.nextUnread.text(language)
+        case .rename: UIString.renameSession.text(language)
+        case .archive: UIString.archive.text(language)
+        case .copy: UIString.copySessionNumber.text(language)
+        case .pin: (pinned ? UIString.unpin : UIString.pin).text(language)
+        case .shortcuts: UIString.showShortcuts.text(language)
         }
     }
 }

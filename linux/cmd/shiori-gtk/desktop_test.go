@@ -817,6 +817,30 @@ func TestNestedSidebarLevel(t *testing.T) {
 	}
 }
 
+func TestSessionShortcutTarget(t *testing.T) {
+	open := session{Thread: domain.Thread{ID: "open"}}
+	child := session{Thread: domain.Thread{ID: "abcd", ShortID: "ab", OwnerPrefix: "M", ForkFrom: open.ID}}
+	w := window{
+		sel: open.ID, detail: &open,
+		seen:         map[string]session{open.ID: open, child.ID: child},
+		sideControls: []sideControl{{key: "session:abcd"}, {key: "group:other"}, {key: "more:other"}, {key: "session:missing"}},
+	}
+	if got := w.shortcutTarget(0); got == nil || got.ref() != "M#:ab" {
+		t.Fatal("sidebar must target the cursor row with its machine prefix")
+	}
+	for i := 1; i < len(w.sideControls); i++ {
+		if w.shortcutTarget(i) != nil {
+			t.Fatalf("unexpected target for %s", w.sideControls[i].key)
+		}
+	}
+	if w.shortcutTarget(-1) != &open {
+		t.Fatal("messages must target the open session")
+	}
+	if !w.canTogglePin(open, false) || w.canTogglePin(child, false) || !w.canTogglePin(child, true) {
+		t.Fatal("only roots can be newly pinned, existing child pins can be removed")
+	}
+}
+
 func TestKeyboardBindings(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := loadPrefs()
@@ -827,11 +851,17 @@ func TestKeyboardBindings(t *testing.T) {
 	for action, key := range map[string]string{
 		"sidebar": "s", "messages": "m", "search": "/", "newSession": "n",
 		"newProject": "shift+n", "back": "b", "forward": "f", "nextUnread": "u",
+		"rename": "r", "archive": "x", "copy": "y", "pin": "p", "shortcuts": "shift+/",
 	} {
 		k, ok := parseStroke(key)
 		if !ok || m.action("session", k.key, k.mod) != action || m.label("session."+action) != key {
 			t.Errorf("expected session.%s on %s", action, key)
 		}
+	}
+	if m.action("session", gdk.KEY_question, gdk.ShiftMask) != "shortcuts" ||
+		m.action("app", 'R', gdk.ControlMask|gdk.ShiftMask) != "rename" ||
+		m.action("app", gdk.KEY_Delete, gdk.ControlMask|gdk.ShiftMask) != "archive" {
+		t.Fatal("shifted question mark or app shortcuts failed")
 	}
 	if m.action("sidebar", '/', 0) != "search" || m.action("sidebar", 'h', 0) != "left" || m.action("sidebar", 'l', 0) != "right" {
 		t.Fatal("missing local shortcuts")

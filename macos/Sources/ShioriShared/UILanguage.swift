@@ -554,8 +554,8 @@ public enum UIString: String, CaseIterable, Sendable {
     case subsessionsFor
     case oneSubsession
     case subsessionCount
-    case copySessionMenu
-    case archivePinnedQuestion
+    case copySessionMenu, copySessionNumber
+    case archiveQuestion
     case archivePinnedInfo
     case archiveDeletes
     case incomingDraft
@@ -1459,8 +1459,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .subsessionsFor: "%@ · %@ のサブセッション"
             case .oneSubsession: "サブセッション 1 件"
             case .subsessionCount: "サブセッション %lld 件"
+            case .copySessionNumber: "セッション番号をコピー"
             case .copySessionMenu: "セッション番号をコピー（%@）"
-            case .archivePinnedQuestion: "「%@」をアーカイブしますか？"
+            case .archiveQuestion: "「%@」をアーカイブしますか？"
             case .archivePinnedInfo: "アーカイブするとピン留めも解除されます。"
             case .archiveDeletes: "アーカイブ（%@ 日後に削除）"
             case .incomingDraft: "新しい下書きを受信: %@（%@）"
@@ -2328,8 +2329,9 @@ public enum UIString: String, CaseIterable, Sendable {
             case .subsessionsFor: "%@ subsessions for %@"
             case .oneSubsession: "1 subsession"
             case .subsessionCount: "%lld subsessions"
+            case .copySessionNumber: "Copy Session Number"
             case .copySessionMenu: "Copy Session Number (%@)"
-            case .archivePinnedQuestion: "Archive “%@”?"
+            case .archiveQuestion: "Archive “%@”?"
             case .archivePinnedInfo: "Archiving this session will also unpin it."
             case .archiveDeletes: "Archive (deletes after %@ days)"
             case .incomingDraft: "New draft received: %@ (%@)"

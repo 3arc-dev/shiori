@@ -329,6 +329,7 @@ struct ContentView: View {
     @Environment(\.appearsActive) private var appearsActive
     @AppStorage(UILanguage.defaultsKey) private var languageRaw = UILanguage.system.rawValue
     @State private var keyboardPanel: KeyboardPanel?
+    @State private var shortcutTargetId: String?
     @State private var keyboardPanelFocus: NSResponder?
     @State private var showQuota = false
     @State private var showCoreStatus = false
@@ -582,12 +583,26 @@ struct ContentView: View {
             && store.pendingConfirmation == nil && store.alertMessage == nil
     }
 
+    private var shortcutTarget: ThreadItem? {
+        let id = keyboardPanel == .shortcuts ? shortcutTargetId
+            : isSidebarSessionListFocused ? sidebarCursor.id : store.selectedThreadId
+        guard let id else { return nil }
+        if let current = store.selectedThread, current.id == id {
+            return store.threads.first { $0.id == id && $0.ownerMachineId == current.ownerMachineId } ?? current
+        }
+        return store.threads.first { $0.id == id }
+    }
+
     private func canRun(_ shortcut: SessionShortcut) -> Bool {
         guard canRunSessionShortcuts else { return false }
         switch shortcut {
         case .sidebar: return !hasRightPane || !isCompactForFilePreview
         case .messages: return store.canFocusMessages
-        case .search, .newProject: return true
+        case .search, .newProject, .shortcuts: return true
+        case .rename: return shortcutTarget?.readOnly == false && !store.renameBlocked
+        case .archive: return shortcutTarget.map(store.canArchive) ?? false
+        case .copy: return shortcutTarget != nil
+        case .pin: return shortcutTarget.map { store.canToggleThreadPin($0.id) } ?? false
         case .newSession: return !store.isSelectingThread && !store.isSending
         case .back: return store.canVisitSession(older: true)
         case .forward: return store.canVisitSession(older: false)
@@ -601,6 +616,7 @@ struct ContentView: View {
                 $0.isFieldEditor ? $0.delegate as? NSView : nil
             } ?? NSApp.keyWindow?.firstResponder
         }
+        if panel == .shortcuts { shortcutTargetId = shortcutTarget?.id }
         keyboardPanel = panel
     }
 
@@ -653,7 +669,8 @@ struct ContentView: View {
             dismissKeyboardPanel(restoreFocus: false)
             return
         }
-        if shortcut != .search { dismissKeyboardPanel(restoreFocus: false) }
+        let target = shortcutTarget
+        if shortcut != .search && shortcut != .shortcuts { dismissKeyboardPanel(restoreFocus: false) }
         switch shortcut {
         case .sidebar:
             sidebarVisibility = .all
@@ -664,6 +681,17 @@ struct ContentView: View {
         case .newSession:
             store.createNewDraft()
         case .newProject: openProjectCreation()
+        case .shortcuts:
+            if keyboardPanel == .shortcuts { dismissKeyboardPanel(restoreFocus: true) }
+            else { showKeyboardPanel(.shortcuts) }
+        case .rename:
+            if let target { presentRename(target) }
+        case .archive:
+            if let target { store.pendingConfirmation = .archiveThread(target) }
+        case .copy:
+            if let target { copyToPasteboard(target.sidebarSessionID) }
+        case .pin:
+            if let target { store.toggleThreadPin(target.id) }
         case .back: store.visitSession(older: true)
         case .forward: store.visitSession(older: false)
         case .nextUnread:
@@ -692,8 +720,8 @@ struct ContentView: View {
 
     private var confirmationTitle: String {
         switch store.pendingConfirmation {
-        case .archivePinnedThread(let thread):
-            return String(format: UIString.archivePinnedQuestion.text(language), thread.title)
+        case .archiveThread(let thread):
+            return String(format: UIString.archiveQuestion.text(language), thread.title)
         case .deleteThread(let thread):
             return String(format: UIString.deleteThreadQuestion.text(language), thread.title)
         case .deleteProject(let project):
@@ -707,7 +735,7 @@ struct ContentView: View {
 
     private var confirmationButtonLabel: String {
         switch store.pendingConfirmation {
-        case .archivePinnedThread: return UIString.archive.text(language)
+        case .archiveThread: return UIString.archive.text(language)
         case .deleteThread: return UIString.deleteThread.text(language)
         case .deleteProject: return UIString.unregister.text(language)
         case .switchProvider: return UIString.switchProvider.text(language)
@@ -717,8 +745,9 @@ struct ContentView: View {
 
     private var confirmationMessage: String {
         switch store.pendingConfirmation {
-        case .archivePinnedThread:
-            return UIString.archivePinnedInfo.text(language)
+        case .archiveThread(let thread):
+            if store.pinnedThreadIds.contains(thread.id) { return UIString.archivePinnedInfo.text(language) }
+            return String(format: UIString.archiveRetention.text(language), ThreadItem.archiveRetentionDays().formatted())
         case .deleteThread:
             return UIString.deleteThreadInfo.text(language)
         case .deleteProject:
@@ -1887,11 +1916,7 @@ struct ContentView: View {
             }
             ToolbarItem(placement: .automatic) {
                 Button {
-                    if keyboardPanel == nil {
-                        showKeyboardPanel(.shortcuts)
-                    } else {
-                        dismissKeyboardPanel(restoreFocus: true)
-                    }
+                    runSessionShortcut(.shortcuts)
                 } label: {
                     Label(UIString.shortcuts.text(language), systemImage: "keyboard")
                 }
@@ -1900,13 +1925,14 @@ struct ContentView: View {
                     get: { keyboardPanel == .shortcuts },
                     set: { if !$0 && keyboardPanel == .shortcuts { dismissKeyboardPanel(restoreFocus: true) } }
                 )) {
+                    let pinned = shortcutTarget.map { store.pinnedThreadIds.contains($0.id) } ?? false
                     VStack(spacing: 4) {
                         ForEach(SessionShortcut.allCases) { shortcut in
                             Button {
                                 runSessionShortcut(shortcut)
                             } label: {
                                 HStack {
-                                    Text(shortcut.localizedTitle(UILanguage(rawValue: languageRaw) ?? .system))
+                                    Text(shortcut.localizedTitle(language, pinned: pinned))
                                     Spacer(minLength: 20)
                                     Text(Keymap.current.label("session.\(shortcut.rawValue)"))
                                         .shioriFont(.caption, design: .monospaced)

@@ -49,6 +49,11 @@ session.newProject shift+n
 session.back b
 session.forward f
 session.nextUnread u
+session.rename r
+session.archive x
+session.copy y
+session.pin p
+session.shortcuts shift+/
 
 sidebar.up up k
 sidebar.down down j
@@ -139,6 +144,10 @@ func (p preferences) keySource() string {
 
 func stroke(key uint, mods gdk.ModifierType) keyStroke {
 	switch key {
+	case gdk.KEY_question:
+		if mods&gdk.ShiftMask != 0 {
+			key = gdk.KEY_slash
+		}
 	case gdk.KEY_ISO_Left_Tab:
 		key, mods = gdk.KEY_Tab, mods|gdk.ShiftMask
 	case gdk.KEY_KP_Enter:
@@ -385,15 +394,39 @@ func (w *window) runShortcut(action string) {
 		}
 	case "archive":
 		if w.detail != nil && !w.detail.ReadOnly {
-			w.archive(*w.detail)
+			w.archive(*w.detail, false)
 		}
 	}
 }
 
-func (w *window) sessionShortcut(key uint, state gdk.ModifierType, sidebar bool) bool {
+func (w *window) shortcutTarget(sideIndex int) *session {
+	if sideIndex < 0 {
+		return w.detail
+	}
+	id, row := strings.CutPrefix(w.sideControls[sideIndex].key, "session:")
+	if s, ok := w.seen[id]; row && ok {
+		return &s
+	}
+	return nil
+}
+
+func (w *window) sessionShortcut(key uint, state gdk.ModifierType, sideIndex int) bool {
 	command := bindings.action("session", key, state)
-	if command == "" {
+	switch command {
+	case "":
 		return false
+	case "shortcuts":
+		if w.shortcutButton == nil {
+			return false
+		}
+		w.showShortcuts(w.shortcutTarget(sideIndex))
+		return true
+	case "rename", "archive", "copy", "pin":
+		run := w.sessionAction(command, w.shortcutTarget(sideIndex))
+		if run != nil {
+			run()
+		}
+		return true
 	}
 	previous := w.sel
 	w.runShortcut(command)
@@ -402,7 +435,7 @@ func (w *window) sessionShortcut(key uint, state gdk.ModifierType, sidebar bool)
 	}
 	switch command {
 	case "back", "forward", "nextUnread":
-		if sidebar {
+		if sideIndex >= 0 {
 			w.focusSidebar("session:" + w.sel)
 		} else {
 			w.focusMessages()
@@ -540,7 +573,7 @@ func (w *window) shortcuts() {
 					w.escapeUntil = now.Add(650 * time.Millisecond)
 				}
 			default:
-				return w.sessionShortcut(key, state, false)
+				return w.sessionShortcut(key, state, -1)
 			}
 			return true
 		}
@@ -592,7 +625,7 @@ func (w *window) shortcuts() {
 				}
 				return true
 			default:
-				return w.sessionShortcut(key, state, true)
+				return w.sessionShortcut(key, state, i)
 			}
 			b := w.sideControls[i].button
 			b.GrabFocus()
@@ -604,7 +637,38 @@ func (w *window) shortcuts() {
 	w.win.AddController(control)
 }
 
-func (w *window) shortcutMenu() *gtk.MenuButton {
+func (w *window) sessionAction(command string, s *session) func() {
+	if s == nil {
+		return nil
+	}
+	switch command {
+	case "rename":
+		if s.writable() {
+			return func() { w.rename(*s) }
+		}
+	case "archive":
+		if s.writable() && !s.Running() {
+			return func() { w.archive(*s, true) }
+		}
+	case "copy":
+		return func() { copyText(s.ref()) }
+	case "pin":
+		pinned := slices.Contains(w.prefs.Pinned, s.ID)
+		if w.canTogglePin(*s, pinned) {
+			return func() { w.pin(s.ID, !pinned) }
+		}
+	}
+	return nil
+}
+
+func (w *window) showShortcuts(target *session) {
+	sessionEntry := func(title, command string) action {
+		return action{shortcutText(title, "session."+command), w.sessionAction(command, target)}
+	}
+	pin := tr("Pin session")
+	if target != nil && slices.Contains(w.prefs.Pinned, target.ID) {
+		pin = tr("Unpin session")
+	}
 	entry := func(title, key string, enabled bool) action {
 		_, name, _ := strings.Cut(key, ".")
 		item := action{label: shortcutText(title, key)}
@@ -618,7 +682,7 @@ func (w *window) shortcutMenu() *gtk.MenuButton {
 	if w.canRewind() {
 		rewind = w.pickRewind
 	}
-	return menu("input-keyboard-symbolic", tr("Keyboard shortcuts"),
+	pop := actionMenu([]action{
 		entry(tr("Focus session list"), "session.sidebar", true),
 		entry(tr("Focus messages"), "session.messages", true),
 		entry(tr("Search"), "session.search", true),
@@ -627,9 +691,15 @@ func (w *window) shortcutMenu() *gtk.MenuButton {
 		entry(tr("Back"), "session.back", w.visits.target(-1, w.sessions) >= 0),
 		entry(tr("Forward"), "session.forward", w.visits.target(1, w.sessions) >= 0),
 		entry(tr("Next unread"), "session.nextUnread", len(w.unread) > 0),
-		action{}, entry(tr("Previous prompt"), "app.previousPrompt", prompts), entry(tr("Next prompt"), "app.nextPrompt", prompts),
+		{}, sessionEntry(tr("Rename…"), "rename"), sessionEntry(tr("Archive"), "archive"),
+		sessionEntry(tr("Copy session reference"), "copy"), sessionEntry(pin, "pin"),
+		{}, entry(tr("Previous prompt"), "app.previousPrompt", prompts), entry(tr("Next prompt"), "app.nextPrompt", prompts),
 		action{shortcutText(tr("Rewind…"), "messages.rewind"), rewind},
-		action{}, entry(tr("Settings"), "app.settings", true))
+		{}, entry(tr("Settings"), "app.settings", true),
+	})
+	pop.SetParent(w.shortcutButton)
+	pop.ConnectClosed(func() { pop.Unparent() })
+	pop.Popup()
 }
 
 // Keep the normal composer compact. Expand the three fields in place while

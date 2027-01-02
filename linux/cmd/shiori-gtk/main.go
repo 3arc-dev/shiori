@@ -153,6 +153,7 @@ type window struct {
 	retry                            *gtk.Button
 	sidebarOrder                     []string
 	showRefs, showTimes              bool
+	shortcutButton                   *gtk.Button
 	shortcutTips                     map[*gtk.Button][2]string
 	renaming, focusWhenReady         bool
 	searchReturn                     string

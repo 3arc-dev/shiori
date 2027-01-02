@@ -1816,7 +1816,7 @@ final class ShioriTests: XCTestCase {
         store.scheduleDraftSave()
         store.toggleThreadPin(threadId)
         store.archiveThread(originallySelected)
-        XCTAssertEqual(store.pendingConfirmation, .archivePinnedThread(originallySelected))
+        XCTAssertEqual(store.pendingConfirmation, .archiveThread(originallySelected))
         store.pendingConfirmation = nil
         XCTAssertTrue(store.pinnedThreadIds.contains(threadId))
         store.archiveThread(originallySelected)

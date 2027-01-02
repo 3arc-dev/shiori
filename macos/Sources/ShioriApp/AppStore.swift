@@ -24,7 +24,7 @@ extension ThreadItem {
 }
 
 enum PendingConfirmation: Equatable {
-    case archivePinnedThread(ThreadItem)
+    case archiveThread(ThreadItem)
     case deleteThread(ThreadItem)
     case deleteProject(ProjectItem)
     case switchProvider(threadId: String, from: ProviderKind, to: ProviderKind, choice: LastModelSettings? = nil)
@@ -665,10 +665,14 @@ final class AppStore {
         }
     }
 
+    func canToggleThreadPin(_ threadId: String) -> Bool {
+        pinnedThreadIds.contains(threadId) || groupedThreads.contains { $0.families.contains { $0.id == threadId } }
+    }
+
     func toggleThreadPin(_ threadId: String) {
         if pinnedThreadIds.contains(threadId) {
             saveThreadPins(pinnedThreadIds.filter { $0 != threadId })
-        } else if groupedThreads.contains(where: { $0.families.contains { $0.id == threadId } }) {
+        } else if canToggleThreadPin(threadId) {
             saveThreadPins(pinnedThreadIds + [threadId])
         }
     }
@@ -1875,7 +1879,7 @@ final class AppStore {
         guard let action = pendingConfirmation else { return }
         pendingConfirmation = nil
         switch action {
-        case .archivePinnedThread(let thread):
+        case .archiveThread(let thread):
             archiveThread(thread, confirmed: true)
         case .deleteThread(let thread):
             deleteThread(thread)
@@ -3146,7 +3150,7 @@ final class AppStore {
     func archiveThread(_ target: ThreadItem, confirmed: Bool = false) {
         guard let api, canArchive(target) else { return }
         if !confirmed && pinnedThreadIds.contains(target.id) {
-            pendingConfirmation = .archivePinnedThread(target)
+            pendingConfirmation = .archiveThread(target)
             return
         }
         let flatIds = groupedThreads.flatMap { $0.threads.map(\.id) }
