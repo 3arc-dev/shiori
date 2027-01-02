@@ -1620,34 +1620,6 @@ struct ContentView: View {
     @ViewBuilder
     private func detailView(compactEditor: Bool) -> some View {
         VStack(spacing: 0) {
-            if let incoming = store.incomingDraftBanner {
-                HStack(spacing: 10) {
-                    Image(systemName: "tray.and.arrow.down.fill")
-                        .foregroundStyle(Color.accentColor)
-                    Text(String(format: UIString.incomingDraft.text(language), incoming.title, incoming.provider.displayName))
-                        .shioriFont(.callout, weight: .medium)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer()
-                    Button(UIString.openAction.text(language)) {
-                        store.openIncomingDraft(threadId: incoming.id)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    Button {
-                        store.dismissIncomingDraftBanner()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .shioriFont(.caption)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(UIString.dismissBanner.text(language))
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.accentColor.opacity(0.12))
-                Divider()
-            }
             if let notice = store.handoffNotice {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.triangle.2.circlepath")

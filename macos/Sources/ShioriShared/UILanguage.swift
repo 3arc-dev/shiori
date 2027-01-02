@@ -419,7 +419,6 @@ public enum UIString: String, CaseIterable, Sendable {
     case resizePreview
     case previewWidth
     case openAction
-    case dismissBanner
     case dismissNotification
     case checkStatus
     case dismissCoreWarning
@@ -565,7 +564,6 @@ public enum UIString: String, CaseIterable, Sendable {
     case archivePinnedQuestion
     case archivePinnedInfo
     case archiveDeletes
-    case incomingDraft
     case coreNotice
     case daysRemaining
     case archivedWithExpiration
@@ -1331,7 +1329,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .resizePreview: "ドラッグしてプレビューの幅を変更"
             case .previewWidth: "プレビューの幅"
             case .openAction: "開く"
-            case .dismissBanner: "バナーを閉じる"
             case .dismissNotification: "通知を閉じる"
             case .checkStatus: "状態を確認"
             case .dismissCoreWarning: "core の警告を閉じる"
@@ -1477,7 +1474,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .archivePinnedQuestion: "「%@」をアーカイブしますか？"
             case .archivePinnedInfo: "アーカイブするとピン留めも解除されます。"
             case .archiveDeletes: "アーカイブ（%@ 日後に削除）"
-            case .incomingDraft: "新しい下書きを受信: %@（%@）"
             case .coreNotice: "Core: %@"
             case .daysRemaining: " · あと %lld 日で削除"
             case .archivedWithExpiration: "アーカイブ済み%@"
@@ -2209,7 +2205,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .resizePreview: "Drag to resize the preview"
             case .previewWidth: "Preview width"
             case .openAction: "Open"
-            case .dismissBanner: "Dismiss banner"
             case .dismissNotification: "Dismiss notification"
             case .checkStatus: "Check Status"
             case .dismissCoreWarning: "Dismiss core warning"
@@ -2355,7 +2350,6 @@ public enum UIString: String, CaseIterable, Sendable {
             case .archivePinnedQuestion: "Archive “%@”?"
             case .archivePinnedInfo: "Archiving this session will also unpin it."
             case .archiveDeletes: "Archive (deletes after %@ days)"
-            case .incomingDraft: "New draft received: %@ (%@)"
             case .coreNotice: "Core: %@"
             case .daysRemaining: " · Deletes in %lld days"
             case .archivedWithExpiration: "Archived%@"

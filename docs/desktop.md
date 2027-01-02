@@ -122,6 +122,4 @@ Under **Provider Executables**, enter the absolute path of a trusted executable 
 
 The quota panel keeps the last reading and update time during refresh and after a failed request. Use **Retry** after a failure or press Command+R in the overview to refresh. Stale and missing readings do not count as zero. A positive amount under 1% appears as `<1%`. A low-quota warning appears at 10% or less for the selected model when quota data is available. At 0%, Shiori pauses sending and the queue while retaining drafts and queued messages.
 
-The new draft banner appears only for other sessions. Opening the session clears its banner.
-
 Settings controls local notifications for approvals, completion, errors, and new drafts. The app must be running and have macOS notification permission. [Completion webhooks](configuration.md#completion-webhooks) and [iPhone notifications](iphone.md#optional-notifications) have separate settings.

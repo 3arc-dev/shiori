@@ -147,8 +147,6 @@ type window struct {
 	back, forward, selectedRow         *gtk.Button
 	header, alert, mainPane, preview   *gtk.Box
 	previewEpoch                       uint64
-	draftBanner                        *gtk.Box
-	bannerID                           string
 	alertText, connection              *gtk.Label
 	retry                              *gtk.Button
 	sidebarOrder                       []string
@@ -196,10 +194,7 @@ func newWindow(app *gtk.Application) *window {
 	w.alert = row(8, w.alertText, w.retry, icon("window-close", tr("Dismiss"), func() { w.alert.SetVisible(false) }))
 	w.alert.AddCSSClass("notice")
 	w.alert.SetVisible(false)
-	w.draftBanner = row(8)
-	w.draftBanner.AddCSSClass("notice")
-	w.draftBanner.SetVisible(false)
-	w.mainPane = column(0, w.header, w.alert, w.draftBanner, w.chatPane, w.approvalDock, w.composePane)
+	w.mainPane = column(0, w.header, w.alert, w.chatPane, w.approvalDock, w.composePane)
 	w.mainPane.SetHExpand(true)
 	pane := gtk.NewPaned(gtk.OrientationHorizontal)
 	pane.SetStartChild(w.sidebar)
@@ -660,9 +655,6 @@ func (w *window) choose(id string) {
 	delete(w.requestedTurns, w.sel)
 	w.sel = id
 	w.detail = nil
-	if id == w.bannerID {
-		w.showDraftBanner(session{})
-	}
 	w.search.SetText("")
 	w.showSelection()
 	w.resetChat()
