@@ -555,6 +555,13 @@ public enum UIString: String, CaseIterable, Sendable {
     case oneSubsession
     case subsessionCount
     case copySessionMenu
+    case archiveGroupMenu
+    case removeGroupMenu
+    case archiveGroupQuestion
+    case removeGroupQuestion
+    case archiveGroupInfo
+    case archiveGroupBusy
+    case removeGroupAction
     case archivePinnedQuestion
     case archivePinnedInfo
     case archiveDeletes
@@ -1460,6 +1467,13 @@ public enum UIString: String, CaseIterable, Sendable {
             case .oneSubsession: "サブセッション 1 件"
             case .subsessionCount: "サブセッション %lld 件"
             case .copySessionMenu: "セッション番号をコピー（%@）"
+            case .archiveGroupMenu: "セッションを一括アーカイブ…"
+            case .removeGroupMenu: "一括アーカイブして登録解除…"
+            case .archiveGroupQuestion: "「%@」のセッションをアーカイブしますか？"
+            case .removeGroupQuestion: "「%@」のセッションをアーカイブして登録を解除しますか？"
+            case .archiveGroupInfo: "ピン留めを含む %lld 件をアーカイブします。他のマシンのセッションは対象外です。フォルダとファイルは残ります。"
+            case .archiveGroupBusy: "対象が変わったか、処理中のセッションがあります。一覧を確認してからやり直してください。"
+            case .removeGroupAction: "アーカイブして登録解除"
             case .archivePinnedQuestion: "「%@」をアーカイブしますか？"
             case .archivePinnedInfo: "アーカイブするとピン留めも解除されます。"
             case .archiveDeletes: "アーカイブ（%@ 日後に削除）"
@@ -2331,6 +2345,13 @@ public enum UIString: String, CaseIterable, Sendable {
             case .oneSubsession: "1 subsession"
             case .subsessionCount: "%lld subsessions"
             case .copySessionMenu: "Copy Session Number (%@)"
+            case .archiveGroupMenu: "Archive All Sessions…"
+            case .removeGroupMenu: "Archive All Sessions and Unregister…"
+            case .archiveGroupQuestion: "Archive sessions in “%@”?"
+            case .removeGroupQuestion: "Archive sessions and unregister “%@”?"
+            case .archiveGroupInfo: "This will archive %lld sessions, including pinned sessions. Other computers’ sessions and local files are unaffected."
+            case .archiveGroupBusy: "The group changed or a session is busy. Check the list and try again."
+            case .removeGroupAction: "Archive and Unregister"
             case .archivePinnedQuestion: "Archive “%@”?"
             case .archivePinnedInfo: "Archiving this session will also unpin it."
             case .archiveDeletes: "Archive (deletes after %@ days)"

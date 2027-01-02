@@ -288,6 +288,27 @@ final class SubagentTests: XCTestCase {
     }
 
     @MainActor
+    func testArchiveGroupIncludesHiddenSessionsButRejectsBusyOrChangedGroups() throws {
+        let store = AppStore()
+        var remote = thread("peer")
+        remote.readOnly = true
+        store.threads = [thread("parent"), thread("child", parent: "parent"), thread("hidden"),
+                         thread("outside", cwd: "/repo/sub"), remote, thread("old", archived: true)]
+        store.searchQuery = "child"
+        let group = try XCTUnwrap(store.groupedThreads.first)
+        store.requestArchiveGroup(group)
+        XCTAssertEqual(store.pendingConfirmation, .archiveGroup(cwd: "/repo", project: nil, ids: ["child", "hidden", "parent"]))
+        store.threads.append(thread("new"))
+        store.confirmPendingAction()
+        XCTAssertNotNil(store.alertMessage)
+        store.alertMessage = nil
+        store.threads.append(thread("busy", status: .waitingPermission))
+        store.requestArchiveGroup(group)
+        XCTAssertNil(store.pendingConfirmation)
+        XCTAssertNotNil(store.alertMessage)
+    }
+
+    @MainActor
     func testStoreGroupsSearchedChildrenUnderParentsProjectEvenWithDifferentCwd() throws {
         let store = AppStore()
         let parent = thread("parent")

@@ -687,6 +687,9 @@ struct ContentView: View {
 
     private var confirmationTitle: String {
         switch store.pendingConfirmation {
+        case .archiveGroup(let cwd, let project, _):
+            let key: UIString = project == nil ? .archiveGroupQuestion : .removeGroupQuestion
+            return String(format: key.text(language), project?.name ?? cwd)
         case .archivePinnedThread(let thread):
             return String(format: UIString.archivePinnedQuestion.text(language), thread.title)
         case .deleteThread(let thread):
@@ -702,6 +705,8 @@ struct ContentView: View {
 
     private var confirmationButtonLabel: String {
         switch store.pendingConfirmation {
+        case .archiveGroup(_, let project, _):
+            return (project == nil ? UIString.archive : .removeGroupAction).text(language)
         case .archivePinnedThread: return UIString.archive.text(language)
         case .deleteThread: return UIString.deleteThread.text(language)
         case .deleteProject: return UIString.unregister.text(language)
@@ -712,6 +717,9 @@ struct ContentView: View {
 
     private var confirmationMessage: String {
         switch store.pendingConfirmation {
+        case .archiveGroup(_, _, let ids):
+            return String(format: UIString.archiveGroupInfo.text(language), Int64(ids.count)) + "\n"
+                + String(format: UIString.archiveRetention.text(language), ThreadItem.archiveRetentionDays().formatted())
         case .archivePinnedThread:
             return UIString.archivePinnedInfo.text(language)
         case .deleteThread:
@@ -1184,6 +1192,12 @@ struct ContentView: View {
                 } else {
                     Button(UIString.registerProjectMenu.text(language)) {
                         projectSheet = ProjectSheetTarget(existing: nil, initialCwd: group.cwd)
+                    }
+                }
+                if group.threads.contains(where: { !$0.readOnly }) {
+                    Divider()
+                    Button((group.project == nil ? UIString.archiveGroupMenu : .removeGroupMenu).text(language), role: .destructive) {
+                        store.requestArchiveGroup(group)
                     }
                 }
             }

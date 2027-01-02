@@ -25,6 +25,7 @@ extension ThreadItem {
 
 enum PendingConfirmation: Equatable {
     case archivePinnedThread(ThreadItem)
+    case archiveGroup(cwd: String, project: ProjectItem?, ids: [String])
     case deleteThread(ThreadItem)
     case deleteProject(ProjectItem)
     case switchProvider(threadId: String, from: ProviderKind, to: ProviderKind, choice: LastModelSettings? = nil)
@@ -833,7 +834,10 @@ final class AppStore {
     }
 
     var groupedThreads: [ProjectGroup] {
-        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        groupedThreads(query: searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    private func groupedThreads(query: String) -> [ProjectGroup] {
         let activeThreads = threads.filter { !$0.isArchived }
         let families = sidebarThreadFamilies(activeThreads, query: query, projects: projects)
 
@@ -1877,6 +1881,12 @@ final class AppStore {
         switch action {
         case .archivePinnedThread(let thread):
             archiveThread(thread, confirmed: true)
+        case .archiveGroup(let cwd, let project, let ids):
+            guard groupArchiveAction(cwd: cwd) == action else {
+                alertMessage = UIString.archiveGroupBusy.text(UILanguage.stored())
+                return
+            }
+            archiveSessions(ids, groupCwd: cwd, project: project)
         case .deleteThread(let thread):
             deleteThread(thread)
         case .deleteProject(let project):
@@ -3153,43 +3163,70 @@ final class AppStore {
             && !(isSending && selectedThreadId == target.id)
     }
 
+    private func groupArchiveAction(cwd: String) -> PendingConfirmation? {
+        guard let group = groupedThreads(query: "").first(where: { $0.id == cwd }) else { return nil }
+        let local = group.threads.filter { !$0.readOnly }
+        guard !local.isEmpty, local.allSatisfy({ canArchive($0) }) else { return nil }
+        return .archiveGroup(cwd: cwd, project: group.project, ids: local.map(\.id).sorted())
+    }
+
+    func requestArchiveGroup(_ group: ProjectGroup) {
+        guard let action = groupArchiveAction(cwd: group.id) else {
+            alertMessage = UIString.archiveGroupBusy.text(UILanguage.stored())
+            return
+        }
+        pendingConfirmation = action
+    }
+
     func archiveThread(_ target: ThreadItem, confirmed: Bool = false) {
-        guard let api, canArchive(target) else { return }
+        guard canArchive(target) else { return }
         if !confirmed && pinnedThreadIds.contains(target.id) {
             pendingConfirmation = .archivePinnedThread(target)
             return
         }
+        archiveSessions([target.id])
+    }
+
+    private func archiveSessions(_ ids: [String], groupCwd: String? = nil, project: ProjectItem? = nil) {
+        guard let api else { return }
+        let targets = Set(ids)
         let flatIds = groupedThreads.flatMap { $0.threads.map(\.id) }
-        var nextId: String?
-        if selectedThreadId == target.id, let idx = flatIds.firstIndex(of: target.id) {
-            if idx + 1 < flatIds.count {
-                nextId = flatIds[idx + 1]
-            } else if idx > 0 {
-                nextId = flatIds[idx - 1]
-            }
+        let nextId = selectedThreadId.flatMap { id -> String? in
+            guard targets.contains(id), let index = flatIds.firstIndex(of: id) else { return nil }
+            return flatIds[index...].first { !targets.contains($0) }
+                ?? flatIds[..<index].last { !targets.contains($0) }
         }
         Task {
-            if pendingSave?.id == target.id, !(await flushPendingSave()) {
-                alertMessage = UIString.storeArchiveCanceled.text(UILanguage.stored())
-                return
-            }
+            var deselected = false
             do {
-                _ = try await api.archiveThread(id: target.id)
-                let wasSelected = (self.selectedThreadId == target.id)
-                if wasSelected {
-                    self.detailPollingTask?.cancel()
-                    self.selectedThreadId = nil
-                    self.selectedThread = nil
-                    self.detailFailure = nil
-                    self.loadedEditorThreadId = nil
-                    self.loadedEditorTurnCount = -1
+                for id in ids {
+                    if pendingSave?.id == id || inFlightSave != nil {
+                        guard await flushPendingSave() else {
+                            throw APIError.invalidResponse(UIString.storeArchiveCanceled.text(UILanguage.stored()))
+                        }
+                    }
+                    try await api.requestThreadArchive(id: id)
+                    if selectedThreadId == id {
+                        detailPollingTask?.cancel()
+                        selectedThreadId = nil
+                        selectedThread = nil
+                        detailFailure = nil
+                        loadedEditorThreadId = nil
+                        loadedEditorTurnCount = -1
+                        deselected = true
+                    }
                 }
-                await self.refreshList()
-                if wasSelected, let nextId, self.threads.contains(where: { $0.id == nextId && !$0.isArchived }) {
-                    self.selectThread(nextId, focusPrompt: false)
+                if let project {
+                    try await api.deleteProject(id: project.id)
+                    await loadProjects()
                 }
+                if let groupCwd, isProjectPinned(groupCwd) { toggleProjectPin(groupId: groupCwd) }
             } catch {
-                self.alertMessage = error.localizedDescription
+                alertMessage = error.localizedDescription
+            }
+            await refreshList()
+            if deselected, selectedThreadId == nil, let nextId, threads.contains(where: { $0.id == nextId && !$0.isArchived }) {
+                selectThread(nextId, focusPrompt: false)
             }
         }
     }

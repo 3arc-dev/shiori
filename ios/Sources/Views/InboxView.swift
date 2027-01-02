@@ -9,6 +9,7 @@ struct InboxView: View {
     @State private var scope: InboxScope = .active
     @State private var showingSettings = false
     @State private var showingNew = false
+    @State private var archiveGroup: AppStore.ArchiveGroup?
 
     var body: some View {
         let language = store.language
@@ -66,7 +67,17 @@ struct InboxView: View {
                 }
             }
             .navigationTitle("Inbox")
-            .onChange(of: store.device?.machineID) { projectID = "" }
+            .onChange(of: store.device?.machineID) { projectID = ""; archiveGroup = nil }
+            .confirmationDialog(
+                String(format: UIString.archiveGroupQuestion.text(language), archiveGroup?.name ?? ""),
+                isPresented: Binding(get: { archiveGroup != nil }, set: { if !$0 { archiveGroup = nil } }),
+                titleVisibility: .visible, presenting: archiveGroup
+            ) { group in
+                Button(UIString.archive.text(language), role: .destructive) { Task { await store.archive(group) } }
+            } message: { group in
+                Text(String(format: UIString.archiveGroupInfo.text(language), Int64(group.ids.count)) + "\n" +
+                    (japanese ? "保存期間が過ぎると削除されます。" : "Archived sessions are deleted after the retention period."))
+            }
             .searchable(text: $searchQuery, prompt: japanese ? "タイトル、プロジェクト、プロバイダー、パス、#:ID" : "Title, project, provider, path, or #:ID")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { Button(UIString.settings.text(language), systemImage: "gear") { showingSettings = true } }
@@ -138,6 +149,15 @@ struct InboxView: View {
             }
         }
         .padding(.leading, CGFloat(min(depth, 5)) * 14)
+        .contextMenu {
+            if !thread.isArchived && !thread.readOnly && (thread.project != nil || !thread.cwd.isEmpty) {
+                Button(UIString.archiveGroupMenu.text(store.language), role: .destructive) {
+                    archiveGroup = store.archiveGroup(for: thread)
+                    if archiveGroup == nil { store.message = UIString.archiveGroupBusy.text(store.language) }
+                }
+                .disabled(store.busy || store.connection != .online)
+            }
+        }
     }
 
     @ViewBuilder private func statusIcon(for status: SessionStatus) -> some View {
