@@ -2266,6 +2266,7 @@ struct ContentView: View {
     private func threadHeader(_ thread: ThreadItem) -> some View {
         let listed = store.threads.first { $0.id == thread.id && $0.ownerMachineId == thread.ownerMachineId }
         let sessionNumber = (listed ?? thread).sidebarSessionID
+        let showHandoff = canHandoff(thread)
         let copiedShortId = (copiedHeaderShortId == thread.id)
 
         return HStack(alignment: .top, spacing: 14) {
@@ -2347,39 +2348,40 @@ struct ContentView: View {
                 }
 
                 SessionLocation(store: store, thread: thread, ownerName: listed?.ownerDisplayName, language: language,
-                                canHandoff: canHandoff(thread))
+                                canHandoff: showHandoff)
                 .shioriFont(.caption)
                 .foregroundStyle(Color(nsColor: palette.map { $0.text(on: $0[1], secondary: true) } ?? .secondaryLabelColor))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if canHandoff(thread) {
-                Button {
-                    store.presentHandoff(thread, preferredMode: nil)
-                } label: {
-                    Label(UIString.handOff.text(language), systemImage: "arrow.triangle.branch")
-                }
-                .help(UIString.handoffHelp.text(language))
-                .disabled(store.isSending)
-            }
-
-            if !thread.readOnly {
+            if !thread.readOnly || showHandoff {
                 Menu {
-                    forkMenuButton(thread)
-                    Button(UIString.renameEllipsis.text(language)) {
-                        presentRename(thread)
+                    if showHandoff {
+                        Button {
+                            store.presentHandoff(thread, preferredMode: nil)
+                        } label: {
+                            Label(UIString.handOff.text(language), systemImage: "arrow.right.circle")
+                        }
+                        .help(UIString.handoffHelp.text(language))
+                        .disabled(store.isSending)
                     }
-                    .disabled(!canPresentRename)
-                    Divider()
-                    if thread.isArchived {
-                        Button(UIString.deleteThreadEllipsis.text(language), role: .destructive) {
-                            store.requestDeleteThread(thread)
+                    if !thread.readOnly {
+                        forkMenuButton(thread)
+                        Button(UIString.renameEllipsis.text(language)) {
+                            presentRename(thread)
                         }
-                    } else {
-                        Button(UIString.archiveTitle.text(language)) {
-                            store.archiveThread(thread)
+                        .disabled(!canPresentRename)
+                        Divider()
+                        if thread.isArchived {
+                            Button(UIString.deleteThreadEllipsis.text(language), role: .destructive) {
+                                store.requestDeleteThread(thread)
+                            }
+                        } else {
+                            Button(UIString.archiveTitle.text(language)) {
+                                store.archiveThread(thread)
+                            }
+                            .disabled(!store.canArchive(thread) || store.isSending)
                         }
-                        .disabled(!store.canArchive(thread) || store.isSending)
                     }
                 } label: {
                     Label(UIString.threadActions.text(language), systemImage: "ellipsis.circle")
